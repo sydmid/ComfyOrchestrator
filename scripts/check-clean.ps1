@@ -5,7 +5,6 @@ Push-Location $repoRoot
 try {
     $issues = @()
 
-    # 1. Check for stray scratch files (.cjs, .mjs, .tmp, .orig) outside node_modules / dist / .angular
     $allowedPatterns = @(
         '\\node_modules\\',
         '\\web\\dist\\',
@@ -16,15 +15,15 @@ try {
 
     $strayFiles = Get-ChildItem -Path $repoRoot -Recurse -File -Force -ErrorAction SilentlyContinue |
         Where-Object {
-            $_.Extension -in @('.cjs', '.mjs', '.tmp', '.orig') -and
-            -not ($allowedPatterns | Where-Object { $_.FullName -match $_ })
+            $full = $_.FullName
+            ($_.Extension -in @('.cjs', '.mjs', '.tmp', '.orig')) -and
+            -not ($allowedPatterns | Where-Object { $full -match $_ })
         }
 
     foreach ($f in $strayFiles) {
         $issues += "Stray scratch file found: $($f.FullName)"
     }
 
-    # 2. Check for leftover E2E temp/output dirs
     foreach ($dirName in @('.e2e-tmp', 'test-results', 'web\test-results', 'web\.e2e-tmp')) {
         $p = Join-Path $repoRoot $dirName
         if (Test-Path $p) {
@@ -32,13 +31,12 @@ try {
         }
     }
 
-    # 3. Check for stray DB files outside .data
     $strayDbs = Get-ChildItem -Path $repoRoot -Recurse -File -Force -ErrorAction SilentlyContinue |
         Where-Object {
+            $full = $_.FullName
             ($_.Extension -in @('.db', '.db-wal', '.db-shm', '.db-journal')) -and
-            ($_.FullName -notmatch '\\\.data\\') -and
-            ($_.FullName -notmatch '\\bin\\') -and
-            ($_.FullName -notmatch '\\obj\\')
+            ($full -notmatch '\\\.data\\') -and
+            -not ($allowedPatterns | Where-Object { $full -match $_ })
         }
 
     foreach ($db in $strayDbs) {

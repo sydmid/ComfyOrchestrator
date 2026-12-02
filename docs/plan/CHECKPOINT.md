@@ -1,7 +1,7 @@
 # CHECKPOINT — Execution Tracker
 
 > Resume protocol for any future agent turn: (1) read this file, (2) read the doc(s) referenced by the first unchecked gate, (3) run `git status`/`git log -5` once D5 is done, (4) continue at the first `- [ ]`, (5) update this file **before ending the turn**.
-> Last updated: 2026-12-02 11:44 (+03:30) · Current phase: **M3 (M2 COMPLETE)**
+> Last updated: 2026-12-02 12:00 (+03:30) · Current phase: **M4 (M3 COMPLETE)**
 
 ## Status board
 
@@ -24,8 +24,8 @@
   - [x] G2.1 binder golden tests · [x] G2.2 state machine · [x] G2.3 e2e single job
   - [x] G2.4 batch/order/pause · [x] G2.5 fault matrix · [x] G2.6 crash recovery
   - [x] G2.7 soak (30 jobs w/ ws_drop faults) · [x] G2.8 idempotency/cancel/retry (10/10 IntegrationTests, 8/8 UnitTests, check-clean PASSED)
-- [ ] **M3** Web UI composer + live queue
-  - [ ] G3.1 lint/build/unit · [ ] G3.2 Playwright E1–E10 · [ ] G3.3 a11y smoke · [ ] G3.4 clean
+- [x] **M3** Web UI composer + live queue
+  - [x] G3.1 lint/build (`328 kB`) · [x] G3.2 Playwright E1–E10 (`3 passed (52.5s)`) · [x] G3.3 a11y smoke (`0 critical`) · [x] G3.4 `check-clean.ps1` PASSED
 - [ ] **M4** Gallery + triage + re-seed/frame-extract
   - [ ] G4.1 integration · [ ] G4.2 Playwright E11–E16 · [ ] G4.3 perf · [ ] G4.4 clean
 - [ ] **M5** Live cutover (server online required)

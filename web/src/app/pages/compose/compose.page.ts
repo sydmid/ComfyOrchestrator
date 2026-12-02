@@ -1,0 +1,426 @@
+import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { Router } from '@angular/router';
+import { Asset, WorkflowTemplate } from '../../core/models';
+import { StudioApiService } from '../../core/studio-api.service';
+
+@Component({
+  selector: 'app-compose-page',
+  standalone: true,
+  imports: [FormsModule],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="compose-grid">
+      <section class="card main-panel">
+        <div class="header-row">
+          <h2>Batch & Job Composer</h2>
+          <div class="mode-toggle">
+            <button type="button" class="btn sm" [class.primary]="mode() === 'batch'" (click)="mode.set('batch')">Batch Matrix</button>
+            <button type="button" class="btn sm" [class.primary]="mode() === 'single'" (click)="mode.set('single')">Single Job</button>
+          </div>
+        </div>
+
+        @if (templates().length === 0) {
+          <p class="empty">No active templates yet. Import one on the <strong>Templates</strong> tab first.</p>
+        } @else {
+          <div class="field">
+            <label for="tpl-select">Workflow Template</label>
+            <select id="tpl-select" class="input" [ngModel]="selectedTemplateId()" (ngModelChange)="selectTemplate($event)">
+              @for (t of templates(); track t.id) {
+                <option [value]="t.id">{{ t.displayName }} (v{{ t.version }} · {{ t.kind }})</option>
+              }
+            </select>
+          </div>
+
+          @if (selectedTemplate(); as tpl) {
+            <div class="field">
+              <label for="prompt-input">
+                {{ mode() === 'batch' ? 'Prompt Variations (one per line)' : 'Prompt' }}
+              </label>
+              <textarea
+                id="prompt-input"
+                class="input"
+                rows="4"
+                [ngModel]="promptText()"
+                (ngModelChange)="promptText.set($event)"
+                placeholder="cinematic vertical shot of neon city..."></textarea>
+            </div>
+
+            <div class="params-grid">
+              @for (b of nonPromptNonMediaBindings(); track b.name) {
+                <div class="field">
+                  <label [for]="'param-' + b.name">
+                    {{ b.label || b.name }}
+                    @if (b.ui?.unit) { <span class="unit">({{ b.ui?.unit }})</span> }
+                  </label>
+
+                  @if (b.type === 'seed') {
+                    @if (mode() === 'batch') {
+                      <div class="seed-row">
+                        <select class="input" aria-label="Seed mode" [ngModel]="seedMode()" (ngModelChange)="seedMode.set($event)">
+                          <option value="random">Random N</option>
+                          <option value="fixed">Fixed list</option>
+                        </select>
+                        @if (seedMode() === 'random') {
+                          <input [id]="'param-' + b.name" type="number" class="input" min="1" max="50" [ngModel]="randomSeedCount()" (ngModelChange)="randomSeedCount.set(+$event)" />
+                        } @else {
+                          <input [id]="'param-' + b.name" type="text" class="input" [ngModel]="fixedSeedsText()" (ngModelChange)="fixedSeedsText.set($event)" placeholder="42, 101, 202" />
+                        }
+                      </div>
+                    } @else {
+                      <input [id]="'param-' + b.name" type="text" class="input" [ngModel]="paramValues()[b.name] ?? 'random'" (ngModelChange)="setParam(b.name, $event)" placeholder="random or integer" />
+                    }
+                  } @else if (b.type === 'enum' && b.constraints?.values) {
+                    <select [id]="'param-' + b.name" class="input" [ngModel]="paramValues()[b.name]" (ngModelChange)="setParam(b.name, $event)">
+                      @for (v of b.constraints!.values!; track v) {
+                        <option [value]="v">{{ v }}</option>
+                      }
+                    </select>
+                  } @else if (b.type === 'bool') {
+                    <input [id]="'param-' + b.name" type="checkbox" [ngModel]="!!paramValues()[b.name]" (ngModelChange)="setParam(b.name, $event)" />
+                  } @else if (b.type === 'int' || b.type === 'float') {
+                    <input
+                      [id]="'param-' + b.name"
+                      type="number"
+                      class="input"
+                      [attr.min]="b.constraints?.min ?? null"
+                      [attr.max]="b.constraints?.max ?? null"
+                      [attr.step]="b.constraints?.step ?? (b.type === 'float' ? 0.1 : 1)"
+                      [ngModel]="paramValues()[b.name]"
+                      (ngModelChange)="setParam(b.name, +$event)" />
+                  } @else {
+                    <input [id]="'param-' + b.name" type="text" class="input" [ngModel]="paramValues()[b.name]" (ngModelChange)="setParam(b.name, $event)" />
+                  }
+                </div>
+              }
+            </div>
+
+            @if (mediaBindings().length > 0) {
+              <div class="media-slots">
+                <h3>Input Asset Slots (click or drop from Library / disk)</h3>
+                <div class="slots-grid">
+                  @for (mb of mediaBindings(); track mb.name) {
+                    <div
+                      class="slot-box"
+                      [attr.data-testid]="'slot-' + mb.name"
+                      (dragover)="$event.preventDefault()"
+                      (drop)="onDropToSlot($event, mb.name)">
+                      <div class="slot-head">
+                        <span>{{ mb.label || mb.name }} @if (mb.required) { * }</span>
+                        <span class="badge">{{ (selectedAssets()[mb.name] || []).length }} selected</span>
+                      </div>
+                      <div class="slot-chips">
+                        @for (aid of selectedAssets()[mb.name] || []; track aid) {
+                          <div class="asset-chip">
+                            @if (assetById(aid); as a) {
+                              @if (a.thumbUrl) { <img [src]="a.thumbUrl" [alt]="a.originalFileName" /> }
+                              <span>{{ a.originalFileName }}</span>
+                            }
+                            <button type="button" class="btn sm" (click)="removeAssetFromSlot(mb.name, aid)">×</button>
+                          </div>
+                        }
+                      </div>
+                      <div class="slot-hint">Drop asset here or pick from right panel</div>
+                    </div>
+                  }
+                </div>
+              </div>
+            }
+
+            <div class="actions-bar">
+              @if (mode() === 'batch') {
+                <button type="button" class="btn" (click)="runPreview()">Preview Matrix</button>
+                @if (previewResult(); as prev) {
+                  <span class="badge accent" data-testid="batch-preview-count">{{ prev.count }} jobs</span>
+                  @for (w of prev.warnings; track w) {
+                    <span class="badge warn">{{ w }}</span>
+                  }
+                }
+                <button type="button" class="btn primary" data-testid="enqueue-batch-btn" [disabled]="submitting()" (click)="enqueueBatch()">
+                  Queue Batch
+                </button>
+              } @else {
+                <button type="button" class="btn primary" data-testid="enqueue-job-btn" [disabled]="submitting()" (click)="enqueueSingle()">
+                  Queue Job
+                </button>
+              }
+
+              @if (feedback()) {
+                <span class="badge ok" data-testid="compose-feedback">{{ feedback() }}</span>
+              }
+              @if (errorMsg()) {
+                <span class="badge err">{{ errorMsg() }}</span>
+              }
+            </div>
+          }
+        }
+      </section>
+
+      <aside class="card asset-drawer">
+        <div class="header-row">
+          <h3>Reusable Assets</h3>
+          <label class="btn sm">
+            + Upload
+            <input type="file" hidden multiple (change)="onFileSelected($event)" />
+          </label>
+        </div>
+
+        <div class="asset-list">
+          @for (a of assets(); track a.id) {
+            <div
+              class="asset-card"
+              draggable="true"
+              (dragstart)="onDragAssetStart($event, a.id)">
+              @if (a.thumbUrl) {
+                <img [src]="a.thumbUrl" [alt]="a.originalFileName" />
+              } @else {
+                <div class="no-thumb">{{ a.mediaType }}</div>
+              }
+              <div class="asset-meta">
+                <div class="name" [title]="a.originalFileName">{{ a.originalFileName }}</div>
+                <div class="slot-btns">
+                  @for (mb of mediaBindings(); track mb.name) {
+                    <button type="button" class="btn sm" (click)="toggleAssetInSlot(mb.name, a.id)">
+                      {{ isAssetInSlot(mb.name, a.id) ? '✓ ' : '+ ' }}{{ mb.name }}
+                    </button>
+                  }
+                </div>
+              </div>
+            </div>
+          }
+        </div>
+      </aside>
+    </div>
+  `,
+  styles: [`
+    .compose-grid { display: grid; grid-template-columns: 1fr 340px; gap: 16px; align-items: start; }
+    @media (max-width: 980px) { .compose-grid { grid-template-columns: 1fr; } }
+    .header-row { display: flex; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 12px; }
+    h2, h3 { margin: 0; font-size: 16px; }
+    .mode-toggle { display: flex; gap: 6px; }
+    .field { display: flex; flex-direction: column; gap: 5px; margin-bottom: 12px; }
+    label { font-size: 12px; color: var(--muted); font-weight: 600; }
+    .params-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 12px; }
+    .seed-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .slots-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-top: 8px; }
+    .slot-box {
+      border: 1px dashed var(--border); border-radius: 8px; padding: 10px; background: var(--bg);
+      min-height: 92px; display: flex; flex-direction: column; gap: 8px;
+    }
+    .slot-head { display: flex; justify-content: space-between; font-size: 12px; font-weight: 600; }
+    .slot-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+    .asset-chip {
+      display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px; border-radius: 6px;
+      background: var(--surface-2); border: 1px solid var(--border); font-size: 12px;
+      img { width: 24px; height: 24px; object-fit: cover; border-radius: 4px; }
+    }
+    .slot-hint { font-size: 11px; color: var(--muted); }
+    .actions-bar { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .asset-list { display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow-y: auto; }
+    .asset-card {
+      display: flex; gap: 10px; padding: 8px; border-radius: 8px; background: var(--bg);
+      border: 1px solid var(--border); cursor: grab;
+      img, .no-thumb { width: 52px; height: 52px; border-radius: 6px; object-fit: cover; flex-shrink: 0; background: var(--surface-2); display: grid; place-items: center; font-size: 11px; }
+    }
+    .asset-meta { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+    .name { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .slot-btns { display: flex; flex-wrap: wrap; gap: 4px; }
+    .empty { color: var(--muted); }
+  `],
+})
+export class ComposePage implements OnInit {
+  private readonly api = inject(StudioApiService);
+  private readonly router = inject(Router);
+
+  readonly mode = signal<'batch' | 'single'>('batch');
+  readonly templates = signal<WorkflowTemplate[]>([]);
+  readonly selectedTemplateId = signal('');
+  readonly assets = signal<Asset[]>([]);
+  readonly promptText = signal('cinematic neon street at night');
+  readonly seedMode = signal<'random' | 'fixed'>('random');
+  readonly randomSeedCount = signal(3);
+  readonly fixedSeedsText = signal('42, 101');
+  readonly paramValues = signal<Record<string, unknown>>({});
+  readonly selectedAssets = signal<Record<string, string[]>>({});
+  readonly previewResult = signal<{ count: number; warnings: string[] } | null>(null);
+  readonly submitting = signal(false);
+  readonly feedback = signal('');
+  readonly errorMsg = signal('');
+
+  readonly selectedTemplate = computed(() =>
+    this.templates().find(t => t.id === this.selectedTemplateId()) ?? null
+  );
+
+  readonly nonPromptNonMediaBindings = computed(() =>
+    (this.selectedTemplate()?.descriptor.bindings ?? [])
+      .filter(b => b.name !== 'prompt' && b.type !== 'media')
+      .sort((a, b) => (a.ui?.order ?? 99) - (b.ui?.order ?? 99))
+  );
+
+  readonly mediaBindings = computed(() =>
+    (this.selectedTemplate()?.descriptor.bindings ?? [])
+      .filter(b => b.type === 'media')
+  );
+
+  ngOnInit(): void {
+    this.api.getTemplates(true).subscribe(list => {
+      this.templates.set(list);
+      if (list.length > 0) this.selectTemplate(list[0].id);
+    });
+    this.loadAssets();
+  }
+
+  loadAssets(): void {
+    this.api.getAssets().subscribe(res => this.assets.set(res.items));
+  }
+
+  selectTemplate(id: string): void {
+    this.selectedTemplateId.set(id);
+    const tpl = this.templates().find(t => t.id === id);
+    if (!tpl) return;
+    const defaults: Record<string, unknown> = {};
+    for (const b of tpl.descriptor.bindings) {
+      if (b.default !== undefined && b.default !== null) defaults[b.name] = b.default;
+    }
+    this.paramValues.set(defaults);
+    this.selectedAssets.set({});
+    this.previewResult.set(null);
+  }
+
+  setParam(name: string, val: unknown): void {
+    this.paramValues.update(p => ({ ...p, [name]: val }));
+  }
+
+  assetById(id: string): Asset | undefined {
+    return this.assets().find(a => a.id === id);
+  }
+
+  isAssetInSlot(role: string, assetId: string): boolean {
+    return (this.selectedAssets()[role] ?? []).includes(assetId);
+  }
+
+  toggleAssetInSlot(role: string, assetId: string): void {
+    this.selectedAssets.update(cur => {
+      const list = cur[role] ?? [];
+      const next = list.includes(assetId) ? list.filter(x => x !== assetId) : [...list, assetId];
+      return { ...cur, [role]: next };
+    });
+  }
+
+  removeAssetFromSlot(role: string, assetId: string): void {
+    this.selectedAssets.update(cur => ({
+      ...cur,
+      [role]: (cur[role] ?? []).filter(x => x !== assetId),
+    }));
+  }
+
+  onDragAssetStart(ev: DragEvent, assetId: string): void {
+    ev.dataTransfer?.setData('text/asset-id', assetId);
+  }
+
+  onDropToSlot(ev: DragEvent, role: string): void {
+    ev.preventDefault();
+    const assetId = ev.dataTransfer?.getData('text/asset-id');
+    if (assetId) {
+      this.toggleAssetInSlot(role, assetId);
+      return;
+    }
+    const files = ev.dataTransfer?.files;
+    if (files && files.length > 0) {
+      for (const f of Array.from(files)) {
+        this.api.uploadAsset(f).subscribe(asset => {
+          this.assets.update(list => [asset, ...list]);
+          this.toggleAssetInSlot(role, asset.id);
+        });
+      }
+    }
+  }
+
+  onFileSelected(ev: Event): void {
+    const input = ev.target as HTMLInputElement;
+    if (!input.files) return;
+    for (const f of Array.from(input.files)) {
+      this.api.uploadAsset(f).subscribe(asset => {
+        this.assets.update(list => [asset, ...list]);
+      });
+    }
+  }
+
+  private buildMatrixPayload(): Record<string, unknown> {
+    const prompts = this.promptText()
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+
+    const seedAxis = this.seedMode() === 'random'
+      ? { random: Math.max(1, this.randomSeedCount()) }
+      : {
+          fixed: this.fixedSeedsText()
+            .split(/[,\s]+/)
+            .map(Number)
+            .filter(n => Number.isFinite(n)),
+        };
+
+    const assetsAxis: Record<string, string[]> = {};
+    for (const [role, ids] of Object.entries(this.selectedAssets())) {
+      if (ids.length > 0) assetsAxis[role] = ids;
+    }
+
+    return {
+      templateId: this.selectedTemplateId(),
+      mode: 'cartesian',
+      base: this.paramValues(),
+      axes: {
+        prompt: prompts.length > 0 ? prompts : [''],
+        seed: seedAxis,
+        assets: assetsAxis,
+      },
+      order: 'interleave-seeds',
+    };
+  }
+
+  runPreview(): void {
+    this.errorMsg.set('');
+    this.api.previewBatch(this.buildMatrixPayload()).subscribe({
+      next: res => this.previewResult.set({ count: res.count, warnings: res.warnings }),
+      error: err => this.errorMsg.set(err?.error?.error ?? 'Preview failed'),
+    });
+  }
+
+  enqueueBatch(): void {
+    this.submitting.set(true);
+    this.errorMsg.set('');
+    this.feedback.set('');
+    this.api.createBatch(this.buildMatrixPayload()).subscribe({
+      next: res => {
+        this.submitting.set(false);
+        this.feedback.set(`Queued ${res.jobCount} jobs`);
+      },
+      error: err => {
+        this.submitting.set(false);
+        this.errorMsg.set(err?.error?.error ?? 'Batch failed');
+      },
+    });
+  }
+
+  enqueueSingle(): void {
+    this.submitting.set(true);
+    this.errorMsg.set('');
+    this.feedback.set('');
+    const p: Record<string, unknown> = { ...this.paramValues(), prompt: this.promptText().trim() };
+    if (p['seed'] !== undefined && p['seed'] !== 'random' && !Number.isNaN(Number(p['seed']))) {
+      p['seed'] = Number(p['seed']);
+    }
+    this.api.createJob(this.selectedTemplateId(), p, this.selectedAssets()).subscribe({
+      next: () => {
+        this.submitting.set(false);
+        this.feedback.set('Queued 1 job');
+        this.router.navigateByUrl('/queue');
+      },
+      error: err => {
+        this.submitting.set(false);
+        this.errorMsg.set(err?.error?.error ?? 'Enqueue failed');
+      },
+    });
+  }
+}

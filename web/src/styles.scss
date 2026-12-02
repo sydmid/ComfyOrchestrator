@@ -1,0 +1,122 @@
+:root {
+  --bg: #0c0e13;
+  --surface: #141821;
+  --surface-2: #1b2130;
+  --border: #283044;
+  --text: #eef1f7;
+  --muted: #98a2b8;
+  --accent: #7c5cff;
+  --accent-hover: #8f74ff;
+  --cyan: #22d3ee;
+  --ok: #22c55e;
+  --warn: #f59e0b;
+  --err: #ef4444;
+  --radius: 10px;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  height: 100%;
+}
+
+button, input, select, textarea {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+}
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border-radius: 8px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text);
+  font-weight: 500;
+  transition: background 0.15s, border-color 0.15s;
+
+  &:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: #232a3d;
+  }
+
+  &:disabled {
+    opacity: 0.45;
+    cursor: not-allowed;
+  }
+
+  &.primary {
+    background: var(--accent);
+    border-color: var(--accent);
+    color: #fff;
+    &:hover:not(:disabled) {
+      background: var(--accent-hover);
+    }
+  }
+
+  &.danger {
+    border-color: rgba(239, 68, 68, 0.4);
+    color: #fca5a5;
+    &:hover:not(:disabled) {
+      background: rgba(239, 68, 68, 0.15);
+    }
+  }
+
+  &.sm {
+    padding: 4px 9px;
+    font-size: 12px;
+  }
+}
+
+.card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px;
+}
+
+.input, select.input, textarea.input {
+  width: 100%;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 8px 10px;
+  color: var(--text);
+  outline: none;
+
+  &:focus {
+    border-color: var(--accent);
+  }
+}
+
+.badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+
+  &.ok { border-color: rgba(34, 197, 94, 0.4); color: #86efac; }
+  &.warn { border-color: rgba(245, 158, 11, 0.4); color: #fcd34d; }
+  &.err { border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
+  &.accent { border-color: rgba(124, 92, 255, 0.5); color: #c4b5fd; }
+}
