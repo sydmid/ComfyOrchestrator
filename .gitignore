@@ -1,0 +1,40 @@
+# Build artifacts
+bin/
+obj/
+out/
+publish/
+
+# IDE / OS
+.vs/
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.user
+*.suo
+Thumbs.db
+.DS_Store
+
+# Runtime data & SQLite
+.data/
+*.db
+*.db-shm
+*.db-wal
+*.db-journal
+
+# Node / Angular / Playwright
+node_modules/
+web/dist/
+web/.angular/
+playwright-report/
+test-results/
+.e2e-tmp/
+
+# Local tools & incoming user exports
+tools/ffmpeg/
+workflows/_incoming/
+
+# Logs & temp
+logs/
+*.log
+*.tmp
+*.orig

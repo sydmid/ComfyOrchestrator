@@ -1,0 +1,325 @@
+namespace ComfyOrchestrator.Api.Infrastructure.Persistence;
+
+public enum MediaType
+{
+    Image,
+    Video,
+    Audio
+}
+
+public enum AssetOrigin
+{
+    Upload,
+    ExtractedFromClip,
+    Generated
+}
+
+public enum TemplateKind
+{
+    T2v,
+    I2v,
+    R2v,
+    Other
+}
+
+public enum JobState
+{
+    Pending,
+    PreparingAssets,
+    Submitted,
+    Running,
+    Ingesting,
+    Completed,
+    Failed,
+    Cancelled
+}
+
+public enum FailureKind
+{
+    Validation,
+    Oom,
+    Timeout,
+    Lost,
+    Transient,
+    Ingest,
+    Unknown
+}
+
+public enum JobRunState
+{
+    Preparing,
+    Submitted,
+    Running,
+    Succeeded,
+    Failed,
+    Interrupted,
+    Lost
+}
+
+public enum ClipStatus
+{
+    Inbox,
+    Starred,
+    Approved,
+    Published,
+    Archived
+}
+
+public enum ServerConnectionState
+{
+    Unknown,
+    Connected,
+    Degraded,
+    Disconnected
+}
+
+public sealed class Project
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? ArchivedAt { get; set; }
+}
+
+public sealed class Collection
+{
+    public Guid Id { get; set; }
+    public Guid ProjectId { get; set; }
+    public string Name { get; set; } = "";
+    public string? Description { get; set; }
+    public int SortOrder { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Project? Project { get; set; }
+}
+
+public sealed class CollectionClip
+{
+    public Guid CollectionId { get; set; }
+    public Guid ClipId { get; set; }
+    public int SortOrder { get; set; }
+    public DateTimeOffset AddedAt { get; set; }
+
+    public Collection? Collection { get; set; }
+    public OutputClip? Clip { get; set; }
+}
+
+public sealed class Asset
+{
+    public Guid Id { get; set; }
+    public Guid? ProjectId { get; set; }
+    public MediaType MediaType { get; set; }
+    public string OriginalFileName { get; set; } = "";
+    public string StoragePath { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public string MimeType { get; set; } = "";
+    public int? Width { get; set; }
+    public int? Height { get; set; }
+    public int? DurationMs { get; set; }
+    public double? Fps { get; set; }
+    public bool? HasAudio { get; set; }
+    public int? AudioChannels { get; set; }
+    public string? ProbeJson { get; set; }
+    public string? ThumbPath { get; set; }
+    public AssetOrigin Origin { get; set; }
+    public Guid? DerivedFromClipId { get; set; }
+    public int? DerivedAtMs { get; set; }
+    public string? Label { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    public Project? Project { get; set; }
+    public OutputClip? DerivedFromClip { get; set; }
+}
+
+public sealed class AssetRemoteCopy
+{
+    public Guid AssetId { get; set; }
+    public string ServerKey { get; set; } = "";
+    public string RemoteName { get; set; } = "";
+    public string RemoteSubfolder { get; set; } = "";
+    public string RemoteType { get; set; } = "input";
+    public string Transfer { get; set; } = "Http";
+    public DateTimeOffset UploadedAt { get; set; }
+    public DateTimeOffset? VerifiedAt { get; set; }
+
+    public Asset? Asset { get; set; }
+}
+
+public sealed class WorkflowTemplate
+{
+    public Guid Id { get; set; }
+    public string Key { get; set; } = "";
+    public int Version { get; set; }
+    public TemplateKind Kind { get; set; }
+    public string DisplayName { get; set; } = "";
+    public string WorkflowJson { get; set; } = "";
+    public string WorkflowSha256 { get; set; } = "";
+    public string DescriptorJson { get; set; } = "";
+    public int DescriptorSchemaVersion { get; set; } = 1;
+    public bool IsActive { get; set; }
+    public string? Notes { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+public sealed class Batch
+{
+    public Guid Id { get; set; }
+    public Guid ProjectId { get; set; }
+    public string Name { get; set; } = "";
+    public Guid TemplateId { get; set; }
+    public string MatrixJson { get; set; } = "";
+    public int JobCount { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public Project? Project { get; set; }
+    public WorkflowTemplate? Template { get; set; }
+}
+
+public sealed class Job
+{
+    public Guid Id { get; set; }
+    public Guid ProjectId { get; set; }
+    public Guid? BatchId { get; set; }
+    public Guid TemplateId { get; set; }
+    public string ParamsJson { get; set; } = "{}";
+    public string? Label { get; set; }
+    public JobState State { get; set; } = JobState.Pending;
+    public long QueueOrder { get; set; }
+    public int AttemptCount { get; set; }
+    public int MaxAttempts { get; set; } = 3;
+    public bool CancelRequested { get; set; }
+    public Guid? ParentClipId { get; set; }
+    public FailureKind? FailureKind { get; set; }
+    public string? LastError { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? CompletedAt { get; set; }
+
+    public Project? Project { get; set; }
+    public Batch? Batch { get; set; }
+    public WorkflowTemplate? Template { get; set; }
+    public OutputClip? ParentClip { get; set; }
+    public List<JobAsset> Assets { get; set; } = [];
+    public List<JobRun> Runs { get; set; } = [];
+}
+
+public sealed class JobAsset
+{
+    public Guid JobId { get; set; }
+    public string Role { get; set; } = "";
+    public int Ordinal { get; set; }
+    public Guid AssetId { get; set; }
+
+    public Job? Job { get; set; }
+    public Asset? Asset { get; set; }
+}
+
+public sealed class JobRun
+{
+    public Guid Id { get; set; }
+    public Guid JobId { get; set; }
+    public int AttemptNo { get; set; }
+    public string ServerKey { get; set; } = "";
+    public string ClientId { get; set; } = "";
+    public string PromptId { get; set; } = "";
+    public JobRunState State { get; set; }
+    public string ResolvedWorkflowJson { get; set; } = "";
+    public DateTimeOffset? SubmittedAt { get; set; }
+    public DateTimeOffset? StartedAt { get; set; }
+    public DateTimeOffset? FinishedAt { get; set; }
+    public long? QueueWaitMs { get; set; }
+    public long? ExecMs { get; set; }
+    public long? PeakVramBytes { get; set; }
+    public string? NodeErrorsJson { get; set; }
+    public string? ErrorType { get; set; }
+    public string? ErrorMessage { get; set; }
+    public string? TracebackTrunc { get; set; }
+    public string? HistoryJson { get; set; }
+    public string? ComfyVersion { get; set; }
+    public bool FreeCalled { get; set; }
+
+    public Job? Job { get; set; }
+}
+
+public sealed class OutputClip
+{
+    public Guid Id { get; set; }
+    public Guid JobRunId { get; set; }
+    public Guid JobId { get; set; }
+    public Guid ProjectId { get; set; }
+    public ClipStatus Status { get; set; } = ClipStatus.Inbox;
+    public DateTimeOffset StatusChangedAt { get; set; }
+    public string? Note { get; set; }
+    public DateTimeOffset? PublishedAt { get; set; }
+    public string? PublishedUrl { get; set; }
+    public string StoragePath { get; set; } = "";
+    public string PosterPath { get; set; } = "";
+    public string Sha256 { get; set; } = "";
+    public long SizeBytes { get; set; }
+    public int DurationMs { get; set; }
+    public int Width { get; set; }
+    public int Height { get; set; }
+    public double Fps { get; set; }
+    public string VideoCodec { get; set; } = "";
+    public bool HasAudio { get; set; }
+    public string? AudioCodec { get; set; }
+    public int? AudioChannels { get; set; }
+    public string ProbeJson { get; set; } = "{}";
+    public string Prompt { get; set; } = "";
+    public long? Seed { get; set; }
+    public string TemplateKey { get; set; } = "";
+    public int TemplateVersion { get; set; }
+    public string SourceFile { get; set; } = "";
+    public Guid? ParentClipId { get; set; }
+    public DateTimeOffset IngestedAt { get; set; }
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    public JobRun? JobRun { get; set; }
+    public Job? Job { get; set; }
+    public Project? Project { get; set; }
+    public OutputClip? ParentClip { get; set; }
+}
+
+public sealed class Tag
+{
+    public Guid Id { get; set; }
+    public string Name { get; set; } = "";
+    public string? Color { get; set; }
+}
+
+public sealed class ClipTag
+{
+    public Guid ClipId { get; set; }
+    public Guid TagId { get; set; }
+
+    public OutputClip? Clip { get; set; }
+    public Tag? Tag { get; set; }
+}
+
+public sealed class AssetTag
+{
+    public Guid AssetId { get; set; }
+    public Guid TagId { get; set; }
+
+    public Asset? Asset { get; set; }
+    public Tag? Tag { get; set; }
+}
+
+public sealed class Setting
+{
+    public string Key { get; set; } = "";
+    public string Value { get; set; } = "";
+}
+
+public sealed class ConnectionEvent
+{
+    public Guid Id { get; set; }
+    public DateTimeOffset At { get; set; }
+    public ServerConnectionState State { get; set; }
+    public string Detail { get; set; } = "";
+    public int? LatencyMs { get; set; }
+}

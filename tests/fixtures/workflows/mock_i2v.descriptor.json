@@ -1,0 +1,114 @@
+{
+  "schemaVersion": 1,
+  "key": "mock-i2v",
+  "kind": "i2v",
+  "displayName": "Mock MiniMax H3 I2V",
+  "mediaRefFormat": "name",
+  "constants": [
+    { "ref": "5.filename_prefix", "value": "orch" }
+  ],
+  "bindings": [
+    {
+      "name": "prompt",
+      "label": "Prompt",
+      "type": "text",
+      "required": true,
+      "constraints": { "maxLength": 2000 },
+      "targets": [ { "ref": "1.text" } ],
+      "ui": { "group": "Prompt", "order": 1, "multiline": true }
+    },
+    {
+      "name": "start_image",
+      "label": "Start Image",
+      "type": "media",
+      "required": true,
+      "media": { "accepts": ["Image"], "cardinality": { "min": 1, "max": 1 } },
+      "targets": [ { "ref": "4.image" } ],
+      "ui": { "group": "Frames", "order": 2 }
+    },
+    {
+      "name": "end_image",
+      "label": "End Image",
+      "type": "media",
+      "required": false,
+      "media": { "accepts": ["Image"], "cardinality": { "min": 0, "max": 1 } },
+      "targets": [ { "ref": "6.image" } ],
+      "ui": { "group": "Frames", "order": 3 }
+    },
+    {
+      "name": "seed",
+      "label": "Seed",
+      "type": "seed",
+      "required": true,
+      "targets": [ { "ref": "3.seed" } ],
+      "ui": { "group": "Sampler", "order": 4 }
+    },
+    {
+      "name": "steps",
+      "label": "Steps",
+      "type": "int",
+      "default": 10,
+      "constraints": { "min": 1, "max": 100 },
+      "targets": [ { "ref": "3.steps" } ],
+      "ui": { "group": "Sampler", "order": 5 }
+    },
+    {
+      "name": "duration",
+      "label": "Duration",
+      "type": "float",
+      "default": 5,
+      "constraints": { "min": 1, "max": 15, "step": 0.5 },
+      "targets": [],
+      "ui": { "group": "Video", "order": 6, "unit": "s" }
+    },
+    {
+      "name": "aspect_ratio",
+      "label": "Aspect Ratio",
+      "type": "enum",
+      "default": "9:16",
+      "constraints": { "values": ["9:16", "16:9", "1:1", "4:5"] },
+      "targets": [],
+      "ui": { "group": "Video", "order": 7 }
+    },
+    {
+      "name": "megapixels",
+      "label": "Megapixels",
+      "type": "float",
+      "default": 0.5,
+      "constraints": { "min": 0.1, "max": 2.0, "step": 0.1 },
+      "targets": [],
+      "ui": { "group": "Video", "order": 8, "unit": "MP" }
+    }
+  ],
+  "computed": [
+    {
+      "name": "frame_count",
+      "op": "frames",
+      "inputs": { "duration": "duration" },
+      "args": { "fps": 24, "snapMultiple": 8, "plus": 1 },
+      "targets": [ { "ref": "2.length", "from": "frames" } ]
+    },
+    {
+      "name": "dims",
+      "op": "size",
+      "inputs": { "aspect": "aspect_ratio", "megapixels": "megapixels" },
+      "args": { "multipleOf": 16 },
+      "targets": [
+        { "ref": "2.width", "from": "width" },
+        { "ref": "2.height", "from": "height" }
+      ]
+    }
+  ],
+  "outputs": [
+    {
+      "name": "video",
+      "mediaType": "Video",
+      "node": { "id": "5" },
+      "historyKeys": ["videos", "images", "gifs"],
+      "extensions": [".mp4", ".webm", ".mov"],
+      "type": "output",
+      "pick": "last",
+      "primary": true
+    }
+  ]
+}
