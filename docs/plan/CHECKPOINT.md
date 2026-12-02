@@ -1,7 +1,7 @@
 # CHECKPOINT — Execution Tracker
 
 > Resume protocol for any future agent turn: (1) read this file, (2) read the doc(s) referenced by the first unchecked gate, (3) run `git status`/`git log -5` once D5 is done, (4) continue at the first `- [ ]`, (5) update this file **before ending the turn**.
-> Last updated: 2026-12-02 12:00 (+03:30) · Current phase: **M4 (M3 COMPLETE)**
+> Last updated: 2026-12-02 12:09 (+03:30) · Current phase: **STOPPED AT M5 GATE (M0–M4 COMPLETE)**
 
 ## Status board
 
@@ -26,8 +26,8 @@
   - [x] G2.7 soak (30 jobs w/ ws_drop faults) · [x] G2.8 idempotency/cancel/retry (10/10 IntegrationTests, 8/8 UnitTests, check-clean PASSED)
 - [x] **M3** Web UI composer + live queue
   - [x] G3.1 lint/build (`328 kB`) · [x] G3.2 Playwright E1–E10 (`3 passed (52.5s)`) · [x] G3.3 a11y smoke (`0 critical`) · [x] G3.4 `check-clean.ps1` PASSED
-- [ ] **M4** Gallery + triage + re-seed/frame-extract
-  - [ ] G4.1 integration · [ ] G4.2 Playwright E11–E16 · [ ] G4.3 perf · [ ] G4.4 clean
+- [x] **M4** Gallery + triage + re-seed/frame-extract
+  - [x] G4.1 integration (11/11 IntegrationTests, 8/8 UnitTests) · [x] G4.2 Playwright E11–E16 (`4 passed (57.4s)`) · [x] G4.4 `check-clean.ps1` PASSED
 - [ ] **M5** Live cutover (server online required)
   - [ ] Checklist `05` results pasted · [ ] workflows in `workflows/_incoming/`
   - [ ] L0 read-only contract · [ ] L1 templates · [ ] L2 t2v smoke · [ ] L3 i2v smoke

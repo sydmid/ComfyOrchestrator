@@ -1,0 +1,161 @@
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Shouldly;
+using Xunit;
+
+namespace ComfyOrchestrator.IntegrationTests;
+
+[Trait("Category", "Integration")]
+public sealed class GalleryAndTriageIntegrationTests : IAsyncLifetime
+{
+    private MockComfyServerHandle _mock = null!;
+    private string _tempRoot = null!;
+    private WebApplicationFactory<ComfyOrchestrator.Api.ApiEntryPoint> _factory = null!;
+    private HttpClient _http = null!;
+
+    public async ValueTask InitializeAsync()
+    {
+        _mock = await MockComfyServerHandle.StartAsync();
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"comfy_orch_m4_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempRoot);
+
+        _factory = new WebApplicationFactory<ComfyOrchestrator.Api.ApiEntryPoint>()
+            .WithWebHostBuilder(b =>
+            {
+                b.UseEnvironment("Testing");
+                b.UseSetting("Storage:MediaRoot", _tempRoot);
+                b.UseSetting("ComfyUi:BaseUrl", _mock.BaseUrl);
+                b.UseSetting("ComfyUi:HeartbeatSeconds", "1");
+                b.UseSetting("Queue:IdleWakeMs", "100");
+                b.UseSetting("Queue:PollIntervalMs", "100");
+                b.UseSetting("Media:FfmpegPath", "tools/ffmpeg/ffmpeg.exe");
+                b.UseSetting("Media:FfprobePath", "tools/ffmpeg/ffprobe.exe");
+            });
+
+        _http = _factory.CreateClient();
+        for (var i = 0; i < 40; i++)
+        {
+            var st = await _http.GetFromJsonAsync<JsonObject>("/api/server/status");
+            if (st?["state"]?.GetValue<string>() == "Connected") break;
+            await Task.Delay(100);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _http.Dispose();
+        await _factory.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_tempRoot))
+            Directory.Delete(_tempRoot, recursive: true);
+        await _mock.DisposeAsync();
+    }
+
+    private static string LoadFixture(string name)
+    {
+        var path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "fixtures", "workflows", name));
+        if (!File.Exists(path))
+            path = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tests", "fixtures", "workflows", name));
+        return File.ReadAllText(path);
+    }
+
+    [Fact]
+    public async Task G4_1_Pagination_Bulk_Provenance_Rerun_ExtractFrame_SoftDelete()
+    {
+        var tplResp = await _http.PostAsJsonAsync("/api/templates/import", new
+        {
+            workflowJson = LoadFixture("mock_t2v.api.json"),
+            descriptorJson = LoadFixture("mock_t2v.descriptor.json"),
+            activate = true
+        });
+        tplResp.EnsureSuccessStatusCode();
+        var tplId = Guid.Parse((await tplResp.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+
+        // Seed 3 clips via batch
+        var batchResp = await _http.PostAsJsonAsync("/api/batches", new
+        {
+            templateId = tplId,
+            mode = "cartesian",
+            @base = new { steps = 4 },
+            axes = new { prompt = new[] { "clip 1", "clip 2", "clip 3" }, seed = new { @fixed = new[] { 10L } } }
+        });
+        batchResp.EnsureSuccessStatusCode();
+        var batchId = Guid.Parse((await batchResp.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(25);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var b = await _http.GetFromJsonAsync<JsonObject>($"/api/batches/{batchId}");
+            if ((b!["counts"]?["Completed"]?.GetValue<int>() ?? 0) == 3) break;
+            await Task.Delay(100);
+        }
+
+        // Keyset pagination (limit=2 -> 2 + 1)
+        var page1 = await _http.GetFromJsonAsync<JsonObject>("/api/clips?limit=2");
+        page1!["items"]!.AsArray().Count.ShouldBe(2);
+        var cursor = page1["nextCursor"]!.GetValue<string>();
+        var page2 = await _http.GetFromJsonAsync<JsonObject>($"/api/clips?limit=2&cursor={cursor}");
+        page2!["items"]!.AsArray().Count.ShouldBe(1);
+
+        var allIds = page1["items"]!.AsArray().Concat(page2["items"]!.AsArray())
+            .Select(x => Guid.Parse(x!["id"]!.GetValue<string>()))
+            .ToList();
+
+        // Bulk status + tag + collection
+        var colResp = await _http.PostAsJsonAsync("/api/collections", new { name = "Best Reels" });
+        colResp.EnsureSuccessStatusCode();
+        var colId = Guid.Parse((await colResp.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+
+        var bulkResp = await _http.PostAsJsonAsync("/api/clips/bulk", new
+        {
+            ids = allIds.Take(2).ToArray(),
+            status = "Starred",
+            addTag = "social-ready",
+            collectionId = colId
+        });
+        bulkResp.EnsureSuccessStatusCode();
+
+        var filtered = await _http.GetFromJsonAsync<JsonObject>($"/api/clips?status=Starred&tag=social-ready&collection={colId}");
+        filtered!["items"]!.AsArray().Count.ShouldBe(2);
+
+        // Provenance completeness
+        var firstClipId = allIds[0];
+        var prov = await _http.GetFromJsonAsync<JsonObject>($"/api/clips/{firstClipId}/provenance");
+        prov!["templateKey"]!.GetValue<string>().ShouldBe("mock-t2v");
+        prov["resolvedWorkflow"].ShouldNotBeNull();
+        prov["metrics"]!["promptId"].ShouldNotBeNull();
+
+        // Rerun with new seed -> ParentClipId set, different seed
+        var rerunResp = await _http.PostAsJsonAsync($"/api/clips/{firstClipId}/rerun", new { seed = "new" });
+        rerunResp.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var rerunJobId = Guid.Parse((await rerunResp.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+
+        var rerunDeadline = DateTimeOffset.UtcNow.AddSeconds(15);
+        while (DateTimeOffset.UtcNow < rerunDeadline)
+        {
+            var j = await _http.GetFromJsonAsync<JsonObject>($"/api/jobs/{rerunJobId}");
+            if (j!["state"]!.GetValue<string>() == "Completed") break;
+            await Task.Delay(80);
+        }
+
+        var detail = await _http.GetFromJsonAsync<JsonObject>($"/api/clips/{firstClipId}");
+        detail!["children"]!.AsArray().Count.ShouldBe(1);
+
+        // Extract frame -> Image asset with DerivedFromClipId
+        var extractResp = await _http.PostAsJsonAsync($"/api/clips/{firstClipId}/extract-frame", new { atMs = 500 });
+        extractResp.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var extracted = await extractResp.Content.ReadFromJsonAsync<JsonObject>();
+        extracted!["mediaType"]!.GetValue<string>().ShouldBe("Image");
+        extracted["derivedFromClipId"]!.GetValue<string>().ShouldBe(firstClipId.ToString());
+        extracted["width"]!.GetValue<int>().ShouldBe(272);
+        extracted["height"]!.GetValue<int>().ShouldBe(480);
+
+        // Soft delete
+        (await _http.DeleteAsync($"/api/clips/{allIds[2]}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await _http.GetAsync($"/api/clips/{allIds[2]}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+    }
+}

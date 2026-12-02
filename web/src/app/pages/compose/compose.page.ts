@@ -1,6 +1,6 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { ActivatedRoute, Router } from '@angular/router';
 import { Asset, WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 
@@ -231,6 +231,7 @@ import { StudioApiService } from '../../core/studio-api.service';
 export class ComposePage implements OnInit {
   private readonly api = inject(StudioApiService);
   private readonly router = inject(Router);
+  private readonly route = inject(ActivatedRoute);
 
   readonly mode = signal<'batch' | 'single'>('batch');
   readonly templates = signal<WorkflowTemplate[]>([]);
@@ -263,9 +264,11 @@ export class ComposePage implements OnInit {
   );
 
   ngOnInit(): void {
+    const startAssetId = this.route.snapshot.queryParamMap.get('startAssetId');
     this.api.getTemplates(true).subscribe(list => {
       this.templates.set(list);
       if (list.length > 0) this.selectTemplate(list[0].id);
+      if (startAssetId) this.selectedAssets.set({ start_image: [startAssetId] });
     });
     this.loadAssets();
   }
