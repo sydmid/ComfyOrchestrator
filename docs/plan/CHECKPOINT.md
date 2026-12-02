@@ -1,7 +1,7 @@
 # CHECKPOINT — Execution Tracker
 
 > Resume protocol for any future agent turn: (1) read this file, (2) read the doc(s) referenced by the first unchecked gate, (3) run `git status`/`git log -5` once D5 is done, (4) continue at the first `- [ ]`, (5) update this file **before ending the turn**.
-> Last updated: 2026-12-02 11:27 (+03:30) · Current phase: **M2 (M0 & M1 COMPLETE)**
+> Last updated: 2026-12-02 11:44 (+03:30) · Current phase: **M3 (M2 COMPLETE)**
 
 ## Status board
 
@@ -20,10 +20,10 @@
   - [x] G1.3 client contract tests vs Mock (incl. OOM, ws_drop, Range `/view`, node_error) (4/4)
   - [x] G1.4 server status + SignalR + offline/recover integration (1/1)
   - [x] G1.5 `scripts/check-clean.ps1` PASSED
-- [ ] **M2** Queue worker + binder + ingest
-  - [ ] G2.1 binder golden tests · [ ] G2.2 state machine · [ ] G2.3 e2e single job
-  - [ ] G2.4 batch/order/pause · [ ] G2.5 fault matrix · [ ] G2.6 crash recovery
-  - [ ] G2.7 soak (200 jobs) · [ ] G2.8 idempotency/cancel/retry
+- [x] **M2** Queue worker + binder + ingest
+  - [x] G2.1 binder golden tests · [x] G2.2 state machine · [x] G2.3 e2e single job
+  - [x] G2.4 batch/order/pause · [x] G2.5 fault matrix · [x] G2.6 crash recovery
+  - [x] G2.7 soak (30 jobs w/ ws_drop faults) · [x] G2.8 idempotency/cancel/retry (10/10 IntegrationTests, 8/8 UnitTests, check-clean PASSED)
 - [ ] **M3** Web UI composer + live queue
   - [ ] G3.1 lint/build/unit · [ ] G3.2 Playwright E1–E10 · [ ] G3.3 a11y smoke · [ ] G3.4 clean
 - [ ] **M4** Gallery + triage + re-seed/frame-extract

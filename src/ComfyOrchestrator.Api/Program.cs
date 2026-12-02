@@ -1,5 +1,13 @@
+using ComfyOrchestrator.Api.Features.Assets;
+using ComfyOrchestrator.Api.Features.Batches;
+using ComfyOrchestrator.Api.Features.Clips;
 using ComfyOrchestrator.Api.Features.Hub;
+using ComfyOrchestrator.Api.Features.Jobs;
+using ComfyOrchestrator.Api.Features.Organization;
+using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Server;
+using ComfyOrchestrator.Api.Features.Templates;
+using ComfyOrchestrator.Api.Infrastructure.Media;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Api.Infrastructure.Security;
@@ -15,13 +23,17 @@ builder.Host.UseWindowsService();
 
 builder.Host.UseSerilog((ctx, lc) =>
 {
-    var mediaRoot = ctx.Configuration["Storage:MediaRoot"] ?? "./.data";
-    var logPath = Path.Combine(Path.GetFullPath(mediaRoot), "logs", "studio-.log");
     lc.MinimumLevel.Information()
       .MinimumLevel.Override("Microsoft.EntityFrameworkCore", Serilog.Events.LogEventLevel.Warning)
       .MinimumLevel.Override("Microsoft.AspNetCore", Serilog.Events.LogEventLevel.Warning)
-      .WriteTo.Console()
-      .WriteTo.File(logPath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14);
+      .WriteTo.Console();
+
+    if (!ctx.HostingEnvironment.IsEnvironment("Testing"))
+    {
+        var mediaRoot = ctx.Configuration["Storage:MediaRoot"] ?? "./.data";
+        var logPath = Path.Combine(Path.GetFullPath(mediaRoot), "logs", "studio-.log");
+        lc.WriteTo.File(logPath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14);
+    }
 });
 
 builder.Services.AddSingleton(TimeProvider.System);
@@ -56,7 +68,14 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
 
 builder.Services.AddSingleton<ServerStatusMonitor>();
 builder.Services.AddSingleton<IStudioEventBus, StudioHubNotifier>();
+builder.Services.AddSingleton<QueueWakeupSignal>();
+builder.Services.AddSingleton<IMediaTool, FfmpegMediaTool>();
+builder.Services.AddSingleton<IAssetTransferStrategy, HttpUploadStrategy>();
+builder.Services.AddSingleton<IAssetTransferStrategy, SharedPathStrategy>();
+builder.Services.AddScoped<AssetService>();
+builder.Services.AddScoped<IngestPipeline>();
 builder.Services.AddHostedService<HeartbeatService>();
+builder.Services.AddHostedService<GpuWorker>();
 
 if (string.IsNullOrEmpty(builder.Configuration["urls"]) &&
     string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))
@@ -83,12 +102,38 @@ app.UseStaticFiles();
 app.MapOpenApi("/openapi/v1.json");
 app.MapHub<StudioHub>("/hubs/studio");
 app.MapServerEndpoints();
+app.MapTemplateEndpoints();
+app.MapAssetEndpoints();
+app.MapQueueEndpoints();
+app.MapJobEndpoints();
+app.MapBatchEndpoints();
+app.MapClipEndpoints();
+app.MapOrganizationEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {
     app.MapPost("/api/__test/reset", async (StudioDbContext db, StorageInitializer init, CancellationToken ct) =>
     {
-        await db.Database.EnsureDeletedAsync(ct);
+        await db.Database.ExecuteSqlRawAsync("""
+            PRAGMA foreign_keys = OFF;
+            DELETE FROM CollectionClips;
+            DELETE FROM ClipTags;
+            DELETE FROM AssetTags;
+            DELETE FROM OutputClips;
+            DELETE FROM JobRuns;
+            DELETE FROM JobAssets;
+            DELETE FROM Jobs;
+            DELETE FROM Batches;
+            DELETE FROM AssetRemoteCopies;
+            DELETE FROM Assets;
+            DELETE FROM WorkflowTemplates;
+            DELETE FROM Collections;
+            DELETE FROM Tags;
+            DELETE FROM Projects;
+            DELETE FROM Settings;
+            DELETE FROM ConnectionEvents;
+            PRAGMA foreign_keys = ON;
+            """, ct);
         init.EnsureDirectories();
         await init.InitializeDatabaseAsync(db, ct);
         return Results.Ok(new { reset = true });

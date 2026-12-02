@@ -1,0 +1,172 @@
+using System.Diagnostics;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ComfyOrchestrator.Api.Infrastructure.Options;
+using Microsoft.Extensions.Options;
+
+namespace ComfyOrchestrator.Api.Infrastructure.Media;
+
+public sealed record MediaProbeResult(
+    int Width,
+    int Height,
+    int DurationMs,
+    double Fps,
+    string VideoCodec,
+    bool HasAudio,
+    string? AudioCodec,
+    int? AudioChannels,
+    string RawJson);
+
+public interface IMediaTool
+{
+    Task<MediaProbeResult> ProbeAsync(string filePath, CancellationToken ct = default);
+    Task ExtractPosterAsync(string videoPath, double atSeconds, string outJpgPath, CancellationToken ct = default);
+    Task ExtractImageThumbAsync(string imagePath, string outJpgPath, CancellationToken ct = default);
+    Task ExtractFrameAsync(string videoPath, int atMs, string outPngPath, CancellationToken ct = default);
+}
+
+public sealed class FfmpegMediaTool(
+    IOptionsMonitor<MediaOptions> mediaOptions,
+    IHostEnvironment env) : IMediaTool
+{
+    public async Task<MediaProbeResult> ProbeAsync(string filePath, CancellationToken ct = default)
+    {
+        var ffprobe = ResolveTool(mediaOptions.CurrentValue.FfprobePath);
+        var args = $"-v error -show_format -show_streams -of json \"{filePath}\"";
+        var (code, stdout, stderr) = await RunProcessAsync(ffprobe, args, ct);
+        if (code != 0)
+            throw new InvalidOperationException($"ffprobe failed ({code}): {stderr}");
+
+        var root = JsonNode.Parse(stdout)?.AsObject()
+            ?? throw new InvalidOperationException("Invalid ffprobe JSON output.");
+
+        var streams = root["streams"] as JsonArray ?? new JsonArray();
+        JsonObject? videoStream = null;
+        JsonObject? audioStream = null;
+
+        foreach (var s in streams.OfType<JsonObject>())
+        {
+            var type = s["codec_type"]?.GetValue<string>();
+            if (type == "video" && videoStream is null) videoStream = s;
+            else if (type == "audio" && audioStream is null) audioStream = s;
+        }
+
+        var width = videoStream?["width"]?.GetValue<int>() ?? 0;
+        var height = videoStream?["height"]?.GetValue<int>() ?? 0;
+        var vCodec = videoStream?["codec_name"]?.GetValue<string>() ?? "";
+        var fps = ParseFps(videoStream?["avg_frame_rate"]?.GetValue<string>() ?? videoStream?["r_frame_rate"]?.GetValue<string>());
+
+        var durationSec = 0.0;
+        var durStr = root["format"]?["duration"]?.GetValue<string>() ?? videoStream?["duration"]?.GetValue<string>();
+        if (double.TryParse(durStr, System.Globalization.CultureInfo.InvariantCulture, out var parsedDur))
+            durationSec = parsedDur;
+
+        var hasAudio = audioStream is not null;
+        var aCodec = audioStream?["codec_name"]?.GetValue<string>();
+        var aChannels = audioStream?["channels"]?.GetValue<int>();
+
+        return new MediaProbeResult(
+            Width: width,
+            Height: height,
+            DurationMs: (int)Math.Round(durationSec * 1000.0),
+            Fps: fps,
+            VideoCodec: vCodec,
+            HasAudio: hasAudio,
+            AudioCodec: aCodec,
+            AudioChannels: aChannels,
+            RawJson: stdout);
+    }
+
+    public async Task ExtractPosterAsync(string videoPath, double atSeconds, string outJpgPath, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outJpgPath)!);
+        var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
+        var ss = atSeconds.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        var args = $"-y -ss {ss} -i \"{videoPath}\" -frames:v 1 -vf scale=-2:640 -q:v 3 \"{outJpgPath}\"";
+        var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, ct);
+        if (code != 0 || !File.Exists(outJpgPath))
+            throw new InvalidOperationException($"ffmpeg poster failed ({code}): {stderr}");
+    }
+
+    public async Task ExtractImageThumbAsync(string imagePath, string outJpgPath, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outJpgPath)!);
+        var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
+        var args = $"-y -i \"{imagePath}\" -frames:v 1 -vf scale=-2:480 -q:v 3 \"{outJpgPath}\"";
+        var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, ct);
+        if (code != 0 || !File.Exists(outJpgPath))
+            throw new InvalidOperationException($"ffmpeg image thumb failed ({code}): {stderr}");
+    }
+
+    public async Task ExtractFrameAsync(string videoPath, int atMs, string outPngPath, CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outPngPath)!);
+        var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
+        var ss = (atMs / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        var args = $"-y -ss {ss} -i \"{videoPath}\" -frames:v 1 \"{outPngPath}\"";
+        var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, ct);
+        if (code != 0 || !File.Exists(outPngPath))
+            throw new InvalidOperationException($"ffmpeg frame extract failed ({code}): {stderr}");
+    }
+
+    private string ResolveTool(string configured)
+    {
+        if (Path.IsPathRooted(configured) && File.Exists(configured))
+            return configured;
+
+        var candidate = Path.GetFullPath(Path.Combine(env.ContentRootPath, configured));
+        if (File.Exists(candidate))
+            return candidate;
+
+        // Walk up to find repo-root tools/ffmpeg/*.exe when running from bin/Debug/net10.0
+        var dir = new DirectoryInfo(AppContext.BaseDirectory);
+        while (dir is not null)
+        {
+            var probe = Path.Combine(dir.FullName, configured);
+            if (File.Exists(probe))
+                return probe;
+            dir = dir.Parent;
+        }
+
+        return configured; // fallback to PATH
+    }
+
+    private static double ParseFps(string? frac)
+    {
+        if (string.IsNullOrWhiteSpace(frac)) return 0;
+        var parts = frac.Split('/');
+        if (parts.Length == 2 &&
+            double.TryParse(parts[0], System.Globalization.CultureInfo.InvariantCulture, out var num) &&
+            double.TryParse(parts[1], System.Globalization.CultureInfo.InvariantCulture, out var den) &&
+            den > 0)
+        {
+            return Math.Round(num / den, 3);
+        }
+        return double.TryParse(frac, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
+    }
+
+    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunProcessAsync(
+        string fileName,
+        string arguments,
+        CancellationToken ct)
+    {
+        using var proc = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = arguments,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+        };
+
+        proc.Start();
+        var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
+        var stderrTask = proc.StandardError.ReadToEndAsync(ct);
+        await proc.WaitForExitAsync(ct);
+        return (proc.ExitCode, await stdoutTask, await stderrTask);
+    }
+}

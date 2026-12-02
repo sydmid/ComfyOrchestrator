@@ -1,0 +1,259 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using ComfyOrchestrator.Api.Features.Hub;
+using ComfyOrchestrator.Api.Features.Queue;
+using ComfyOrchestrator.Api.Features.Templates;
+using ComfyOrchestrator.Api.Infrastructure.Options;
+using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Api.Infrastructure.Storage;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace ComfyOrchestrator.Api.Features.Jobs;
+
+public sealed record CreateJobRequest(
+    Guid TemplateId,
+    Dictionary<string, JsonNode?> Params,
+    Dictionary<string, List<Guid>>? Assets = null,
+    Guid? ProjectId = null,
+    string? Label = null,
+    Guid? ParentClipId = null);
+
+public static class JobEndpoints
+{
+    public static IEndpointRouteBuilder MapJobEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/jobs");
+
+        group.MapPost("/", async (
+            CreateJobRequest req,
+            StudioDbContext db,
+            QueueWakeupSignal wakeup,
+            IStudioEventBus bus,
+            IOptions<QueueOptions> queueOpts,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            var tpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.TemplateId, ct);
+            if (tpl is null) return Results.NotFound(new { error = "Template not found." });
+
+            var projectId = req.ProjectId ?? StorageInitializer.DefaultProjectId;
+            var desc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(tpl.DescriptorJson, TemplateJsonOptions.Default)!;
+
+            // Materialise random seed at enqueue so it's permanently reproducible
+            var resolvedParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+            foreach (var (k, v) in req.Params)
+                resolvedParams[k] = v?.DeepClone();
+
+            if (desc.Bindings.Any(b => b.Type == "seed"))
+            {
+                if (!resolvedParams.TryGetValue("seed", out var seedVal) ||
+                    seedVal is null ||
+                    (seedVal is JsonValue jv && jv.TryGetValue<string>(out var s) && s.Equals("random", StringComparison.OrdinalIgnoreCase)))
+                {
+                    resolvedParams["seed"] = JsonValue.Create(Random.Shared.NextInt64(1, 9_007_199_254_740_991L));
+                }
+            }
+
+            // Validate template binding eagerly (dry-run) so invalid requests fail immediately
+            var mediaRefs = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+            if (req.Assets is not null)
+            {
+                var allIds = req.Assets.Values.SelectMany(x => x).Distinct().ToList();
+                var assets = await db.Assets.AsNoTracking()
+                    .Where(a => allIds.Contains(a.Id) && a.DeletedAt == null)
+                    .ToDictionaryAsync(a => a.Id, ct);
+
+                foreach (var (role, ids) in req.Assets)
+                {
+                    foreach (var aid in ids)
+                    {
+                        if (!assets.ContainsKey(aid))
+                            return Results.BadRequest(new { error = $"Asset {aid} not found." });
+                    }
+                    mediaRefs[role] = ids.Select(id => $"{id:N}.png").ToList();
+                }
+            }
+
+            try
+            {
+                TemplateBinder.Bind(JsonNode.Parse(tpl.WorkflowJson)!.AsObject(), desc, resolvedParams, mediaRefs);
+            }
+            catch (TemplateBindException ex)
+            {
+                return Results.BadRequest(new { error = ex.Message });
+            }
+
+            var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
+            var now = timeProvider.GetUtcNow();
+
+            var job = new Job
+            {
+                Id = Guid.CreateVersion7(),
+                ProjectId = projectId,
+                TemplateId = tpl.Id,
+                ParamsJson = JsonSerializer.Serialize(resolvedParams),
+                Label = req.Label ?? (resolvedParams.GetValueOrDefault("prompt")?.ToString() is string pr
+                    ? (pr.Length > 48 ? pr[..48] + "…" : pr)
+                    : tpl.DisplayName),
+                State = JobState.Pending,
+                QueueOrder = maxOrder + 1024L,
+                MaxAttempts = queueOpts.Value.MaxAttempts,
+                ParentClipId = req.ParentClipId,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            if (req.Assets is not null)
+            {
+                foreach (var (role, ids) in req.Assets)
+                {
+                    for (var i = 0; i < ids.Count; i++)
+                    {
+                        job.Assets.Add(new JobAsset
+                        {
+                            JobId = job.Id,
+                            Role = role,
+                            Ordinal = i,
+                            AssetId = ids[i]
+                        });
+                    }
+                }
+            }
+
+            db.Jobs.Add(job);
+            await db.SaveChangesAsync(ct);
+
+            wakeup.Wake();
+            await bus.PublishJobChangedAsync(new JobChangedEvent(
+                bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
+
+            return Results.Created($"/api/jobs/{job.Id}", QueueEndpoints.ToJobSummaryDto(job));
+        });
+
+        group.MapGet("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>
+        {
+            var job = await db.Jobs.AsNoTracking()
+                .Include(j => j.Template)
+                .Include(j => j.Assets)
+                .Include(j => j.Runs)
+                .FirstOrDefaultAsync(j => j.Id == id, ct);
+
+            if (job is null) return Results.NotFound();
+
+            return Results.Ok(new
+            {
+                job.Id,
+                job.ProjectId,
+                job.BatchId,
+                job.TemplateId,
+                templateKey = job.Template?.Key,
+                job.Label,
+                @params = JsonNode.Parse(job.ParamsJson),
+                state = job.State.ToString(),
+                job.QueueOrder,
+                job.AttemptCount,
+                job.MaxAttempts,
+                job.CancelRequested,
+                job.ParentClipId,
+                failureKind = job.FailureKind?.ToString(),
+                job.LastError,
+                job.CreatedAt,
+                job.UpdatedAt,
+                job.StartedAt,
+                job.CompletedAt,
+                assets = job.Assets.Select(a => new { a.Role, a.Ordinal, a.AssetId }),
+                runs = job.Runs.OrderBy(r => r.AttemptNo).Select(r => new
+                {
+                    r.Id,
+                    r.AttemptNo,
+                    r.PromptId,
+                    state = r.State.ToString(),
+                    r.SubmittedAt,
+                    r.StartedAt,
+                    r.FinishedAt,
+                    r.QueueWaitMs,
+                    r.ExecMs,
+                    r.ErrorType,
+                    r.ErrorMessage,
+                    r.NodeErrorsJson,
+                    r.FreeCalled
+                })
+            });
+        });
+
+        group.MapPost("/{id:guid}/cancel", async (Guid id, StudioDbContext db, TimeProvider timeProvider, IStudioEventBus bus, CancellationToken ct) =>
+        {
+            var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id, ct);
+            if (job is null) return Results.NotFound();
+            if (JobStateMachine.IsTerminal(job.State))
+                return Results.Conflict(new { error = $"Job is already {job.State}." });
+
+            if (job.State == JobState.Pending)
+            {
+                JobStateMachine.Transition(job, JobState.Cancelled, timeProvider);
+                await db.SaveChangesAsync(ct);
+                await bus.PublishJobChangedAsync(new JobChangedEvent(
+                    bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
+            }
+            else
+            {
+                job.CancelRequested = true;
+                job.UpdatedAt = timeProvider.GetUtcNow();
+                await db.SaveChangesAsync(ct);
+            }
+
+            return Results.Ok(new { id = job.Id, state = job.State.ToString(), cancelRequested = job.CancelRequested });
+        });
+
+        group.MapPost("/{id:guid}/retry", async (Guid id, StudioDbContext db, QueueWakeupSignal wakeup, TimeProvider timeProvider, IStudioEventBus bus, CancellationToken ct) =>
+        {
+            var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id, ct);
+            if (job is null) return Results.NotFound();
+            if (job.State != JobState.Failed && job.State != JobState.Cancelled)
+                return Results.Conflict(new { error = $"Cannot retry job in state {job.State}." });
+
+            // Allow retry even from Cancelled by resetting or from Failed via StateMachine
+            if (job.State == JobState.Cancelled)
+            {
+                job.State = JobState.Pending;
+                job.UpdatedAt = timeProvider.GetUtcNow();
+                job.CompletedAt = null;
+                job.CancelRequested = false;
+            }
+            else
+            {
+                JobStateMachine.Transition(job, JobState.Pending, timeProvider);
+            }
+
+            job.MaxAttempts = Math.Max(job.MaxAttempts, job.AttemptCount + 1);
+            var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
+            job.QueueOrder = maxOrder + 1024L;
+            await db.SaveChangesAsync(ct);
+
+            wakeup.Wake();
+            await bus.PublishJobChangedAsync(new JobChangedEvent(
+                bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
+
+            return Results.Ok(new { id = job.Id, state = job.State.ToString() });
+        });
+
+        group.MapDelete("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>
+        {
+            var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id, ct);
+            if (job is null) return Results.NotFound();
+            if (JobStateMachine.IsActiveState(job.State) || job.State == JobState.Ingesting)
+                return Results.Conflict(new { error = "Cannot delete an active job; cancel it first." });
+
+            var hasClips = await db.OutputClips.AnyAsync(c => c.JobId == id, ct);
+            if (hasClips)
+                return Results.Conflict(new { error = "Cannot delete job that has output clips." });
+
+            db.Jobs.Remove(job);
+            await db.SaveChangesAsync(ct);
+            return Results.NoContent();
+        });
+
+        return app;
+    }
+}

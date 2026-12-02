@@ -21,6 +21,7 @@ public sealed class MockComfyState
     {
         public bool ForceHttp500OnPrompt { get; set; }
         public int FailNextPromptsWith500 { get; set; }
+        public int FailAfterAcceptCount { get; set; }
         public bool ForceOom { get; set; }
         public bool ForceNodeError { get; set; }
         public int? WsDropAtStep { get; set; }
@@ -80,6 +81,7 @@ public sealed class MockComfyState
     {
         Faults.ForceHttp500OnPrompt = false;
         Faults.FailNextPromptsWith500 = 0;
+        Faults.FailAfterAcceptCount = 0;
         Faults.ForceOom = false;
         Faults.ForceNodeError = false;
         Faults.WsDropAtStep = null;

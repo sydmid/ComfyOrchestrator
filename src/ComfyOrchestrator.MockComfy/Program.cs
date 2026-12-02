@@ -99,7 +99,6 @@ app.MapPost("/upload/image", async (HttpRequest req, MockComfyState state) =>
 
 app.MapPost("/prompt", async (HttpRequest req, MockComfyState state) =>
 {
-    state.RecordPrompt();
     if (state.Faults.ForceHttp500OnPrompt || state.Faults.FailNextPromptsWith500 > 0)
     {
         if (state.Faults.FailNextPromptsWith500 > 0)
@@ -152,11 +151,18 @@ app.MapPost("/prompt", async (HttpRequest req, MockComfyState state) =>
     var number = state.NextPromptNumber();
 
     var job = new MockComfyState.QueuedJob(number, promptId, clientId, workflow, extraData, textAll);
+    state.RecordPrompt();
     lock (state.Sync)
         state.SubmittedPromptIds.Add(promptId);
 
     state.PendingQueue.Enqueue(job);
     await state.Wakeup.Writer.WriteAsync(true);
+
+    if (state.Faults.FailAfterAcceptCount > 0)
+    {
+        state.Faults.FailAfterAcceptCount--;
+        return Results.StatusCode(StatusCodes.Status500InternalServerError);
+    }
 
     return Results.Ok(new { prompt_id = promptId, number, node_errors = new { } });
 });
@@ -360,6 +366,7 @@ app.MapPost("/__mock/faults", async (HttpRequest req, MockComfyState state) =>
     if (body is null) return Results.BadRequest();
     if (body["forceHttp500OnPrompt"]?.GetValue<bool>() is bool f500) state.Faults.ForceHttp500OnPrompt = f500;
     if (body["failNextPromptsWith500"]?.GetValue<int>() is int n500) state.Faults.FailNextPromptsWith500 = n500;
+    if (body["failAfterAcceptCount"]?.GetValue<int>() is int faa) state.Faults.FailAfterAcceptCount = faa;
     if (body["forceOom"]?.GetValue<bool>() is bool oom) state.Faults.ForceOom = oom;
     if (body["forceNodeError"]?.GetValue<bool>() is bool ne) state.Faults.ForceNodeError = ne;
     if (body.ContainsKey("wsDropAtStep")) state.Faults.WsDropAtStep = body["wsDropAtStep"]?.GetValue<int?>();

@@ -9,6 +9,8 @@ public sealed class ComfyUiOptions
     public Dictionary<string, string> Headers { get; set; } = new(StringComparer.OrdinalIgnoreCase);
     public int HeartbeatSeconds { get; set; } = 10;
     public int RequestTimeoutSeconds { get; set; } = 30;
+    public int WsBackoffMinMs { get; set; } = 500;
+    public int WsBackoffMaxMs { get; set; } = 15000;
     public string AssetTransfer { get; set; } = "Http"; // Http | SharedPath
     public string? InputSharePath { get; set; }
     public ComfyCapabilitiesOptions Capabilities { get; set; } = new();
