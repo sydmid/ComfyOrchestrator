@@ -25,8 +25,14 @@
 - [x] **S3** Bulk 300-Product UTF-8 CSV Importer (`import-csv`, `import-template.csv`) & `enqueue-bulk` Night-Run Scheduler
 - [x] **S4** Angular UI Updates, `ReelFactoryScaleIntegrationTests`, `reel-factory.spec.ts` (`a006efe`)
 
+### Reel Factory Stage 2 Showroom-Grade Realism (U1 → U4)
+- [x] **U1** Slot-0 `HookClaimFa` fix & beat claim deduplication in `ReelRecipeCatalog` + `ReelCueSheetGenerator` (`44024b9`)
+- [x] **U2** Smart I2V showroom-photo auto-binding per `ShotArchetype` (`enqueue-kit`, `enqueue-bulk`, `i2vReadyArchetypes`) (`cbfcbf4`)
+- [x] **U3** Selective ComfyUI AI Upscale pass (`AddClipUpscaling` migration, `POST /api/reels/{id}/upscale-clips`, `IngestUpscaleJobRunAsync`, `PreferUpscaled`) (`e4d2d87`)
+- [x] **U4** Angular Studio UI (`/material-kits` I2V selector & badges, `/reels/:id` upscale controls & `HD Upscaled` badges), `reel-factory.spec.ts`, & skill/checkpoint sync
+
 ## Verified Baseline
-- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → 8/8 UnitTests + 14/14 IntegrationTests passing
-- **Angular:** `npm --prefix web run lint && npm --prefix web run build` → clean (`336.80 kB`)
+- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → 8/8 UnitTests + 16/16 IntegrationTests passing
+- **Angular:** `npm --prefix web run lint && npm --prefix web run build` → clean
 - **Playwright E2E:** `npm --prefix web run e2e` → 7/7 specs passing
 - **Repo Hygiene:** `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` → PASSED

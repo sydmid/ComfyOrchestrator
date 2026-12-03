@@ -2,12 +2,12 @@
 
 ## Material Kits API (`Features/MaterialKits/MaterialKitEndpoints.cs`)
 - `POST /api/material-kits` — Create kit (`NameEn`, `NameFa`, `Slug?`, `Category?`, `PreferredRecipeId?`, `SellingPoints?`, `HookClaimFa?`, `DurabilityClaimFa?`, `UseCaseClaimFa?`, `LuxuryClaimFa?`, `ComparisonClaimFa?`, `CtaTextFa?`, `DefaultAspectRatio`).
-- `GET /api/material-kits` — List kits with 12-archetype readiness `coverage` counts, `coveredArchetypes`, `totalArchetypes` (`12`), `totalClips`, `assetCount`.
+- `GET /api/material-kits` — List kits with 12-archetype readiness `coverage` counts, `i2vReadyArchetypes`, `coveredArchetypes`, `totalArchetypes` (`12`), `totalClips`, `assetCount`.
 - `GET /api/material-kits/{id}` / `PUT /api/material-kits/{id}` / `DELETE /api/material-kits/{id}`.
-- `POST /api/material-kits/{id}/enqueue-kit` — Enqueues missing (or all) archetypes using `recipeId` (defaults to `kit.PreferredRecipeId ?? "discovery"`) or explicit `archetypes[]`, generating prompts via `ArchetypePromptLibrary`.
+- `POST /api/material-kits/{id}/enqueue-kit` — Enqueues missing (or all) archetypes using `recipeId` (defaults to `kit.PreferredRecipeId ?? "discovery"`) or explicit `archetypes[]`, generating prompts via `ArchetypePromptLibrary`. Supports optional `i2vTemplateId` + `i2vFallbackToAnyKitImage` (default `true`) for smart I2V showroom-photo auto-binding (binds matching `SuggestedArchetype` image or falls back to any kit image, else T2V), returning `i2vCount` and `t2vCount`.
 - `GET /api/material-kits/import-template.csv` — UTF-8 BOM CSV template with 3 sample interior-design rows.
 - `POST /api/material-kits/import-csv` — Accepts `multipart/form-data` (`file`), JSON `{ csvText }`, or raw CSV body (`MaterialKitCsvHelper.cs`); idempotent upsert by `Slug`.
-- `POST /api/material-kits/enqueue-bulk` — Accepts `{ kitIds[], workflowTemplateId, seedsPerArchetype, maxTotalJobs, onlyMissingArchetypes }`; enforces `maxTotalJobs` cap (1..500) for controlled overnight runs.
+- `POST /api/material-kits/enqueue-bulk` — Accepts `{ kitIds[], workflowTemplateId, i2vTemplateId?, i2vFallbackToAnyKitImage?, seedsPerArchetype, maxTotalJobs, onlyMissingArchetypes }`; enforces `maxTotalJobs` cap (1..500) for controlled overnight runs and returns `i2vCount`/`t2vCount`.
 
 ## 12 Shot Archetypes & `ArchetypePromptLibrary.cs`
 - `1..6`: `HookMacro`, `HeroLuxury`, `PovDemo`, `EdgeStrength`, `SwatchGrid`, `AmbientCloser`
@@ -23,19 +23,21 @@ Exposed at `GET /api/reels/recipes`:
 5. `luxury-rapid` (*Rapid Luxury Loop*): `HookMacro (2.2s) -> HandPickSwatch (2.2s) -> HeroLuxury (2.6s) -> PovDemo (2.6s) -> DramaticReveal (2.6s) -> HookMacro (2.8s)`
 
 ### Semantic Claim-to-Slot Mapping (`ReelRecipeCatalog.ResolveSemanticClaim`)
+- **Slot 0 (`slotIndex == 0`):** Always prioritizes `HookClaimFa` (e.g., `TortureTest` / `BeforeAfterSpace` openers lead with the scroll-stopping hook claim).
 - `HookMacro | DramaticReveal` -> `HookClaimFa`
 - `EdgeStrength | TortureTest` -> `DurabilityClaimFa`
 - `PovDemo | DetailInstall` -> `UseCaseClaimFa`
 - `HeroLuxury | BeforeAfterSpace` -> `LuxuryClaimFa`
 - `MaterialCompare | SwatchGrid | HandPickSwatch` -> `ComparisonClaimFa`
 - `AmbientCloser` -> `CtaTextFa`
-- Falls back to `SellingPointsJson` when dedicated claim fields are blank.
+- Deduplicates across slots via `usedClaims` (`HashSet<string>`), falling back to `SellingPointsJson` when dedicated claim fields are blank or already used.
 
 ## Reels API, FFmpeg Assembler & Cue Sheet Generator (`Features/Reels/`)
 - **Endpoints (`ReelEndpoints.cs`):**
   - `POST /api/reels/auto-draft` (`{ materialKitId, recipeId?, title?, targetDurationSec, farsiWordsPerSec }`)
   - `GET /api/reels`, `GET /api/reels/{id}`, `PUT /api/reels/{id}/slots`, `DELETE /api/reels/{id}`
-  - `POST /api/reels/{id}/assemble` — Runs `ReelAssemblerService` + `ReelCueSheetGenerator`, emits `ReelAssembled` / `ReelAssemblyFailed`
+  - `POST /api/reels/{id}/upscale-clips` (`{ upscaleTemplateId }`) — Idempotently queues selective AI upscale jobs (`Job.SourceClipIdForUpscale`) for shortlisted slot clips not yet `Ready`/`Queued`/`Running`. `IngestPipeline.IngestUpscaleJobRunAsync` writes `{MediaRoot}/upscaled/{clipId:N}.mp4`, updates `OutputClip` without creating duplicate gallery clips, and broadcasts `ClipUpscaled`.
+  - `POST /api/reels/{id}/assemble` (`{ preferUpscaled = true }`) — Runs `ReelAssemblerService` (preferring `UpscaledFilePath` when `Ready` and `preferUpscaled` is true) + `ReelCueSheetGenerator`, emits `ReelAssembled` / `ReelAssemblyFailed`
   - `GET /api/reels/{id}/video` (Range-enabled MP4), `GET /api/reels/{id}/cue-sheet` (JSON + markdown)
 - **FFmpeg Contract (`ReelAssemblerService.cs`):**
   - Validates `0 <= TrimStartSec < TrimEndSec <= clipDurationSec`.

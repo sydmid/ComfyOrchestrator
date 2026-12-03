@@ -323,6 +323,7 @@ public static class ReelEndpoints
             var now = timeProvider.GetUtcNow();
             var jobIds = new List<Guid>();
             var skippedCount = 0;
+            var pendingAssetsBySha = new Dictionary<string, Asset>(StringComparer.OrdinalIgnoreCase);
 
             foreach (var clip in uniqueClips)
             {
@@ -335,7 +336,10 @@ public static class ReelEndpoints
                 Asset? boundAsset = null;
                 if (mediaBinding is not null)
                 {
-                    boundAsset = await db.Assets.FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256 && a.DeletedAt == null, ct);
+                    if (!pendingAssetsBySha.TryGetValue(clip.Sha256, out boundAsset))
+                    {
+                        boundAsset = await db.Assets.FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256 && a.DeletedAt == null, ct);
+                    }
                     if (boundAsset is null)
                     {
                         boundAsset = new Asset
@@ -362,6 +366,7 @@ public static class ReelEndpoints
                             CreatedAt = now
                         };
                         db.Assets.Add(boundAsset);
+                        pendingAssetsBySha[clip.Sha256] = boundAsset;
                     }
                 }
 

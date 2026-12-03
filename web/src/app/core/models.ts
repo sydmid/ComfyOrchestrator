@@ -135,6 +135,9 @@ export interface OutputClip {
   materialKitId?: string | null;
   shotArchetype?: ShotArchetype | null;
   visualCueSummary?: string | null;
+  upscaleStatus?: 'None' | 'Queued' | 'Running' | 'Ready' | 'Failed';
+  upscaledWidth?: number | null;
+  upscaledHeight?: number | null;
   ingestedAt: string;
   videoUrl: string;
   posterUrl: string;
@@ -245,6 +248,7 @@ export interface MaterialKit {
   totalArchetypes: number;
   totalClips: number;
   assetCount: number;
+  i2vReadyArchetypes?: string[];
 }
 
 export interface ReelSlotDto {
@@ -263,6 +267,9 @@ export interface ReelSlotDto {
     width: number;
     height: number;
     status: string;
+    upscaleStatus?: 'None' | 'Queued' | 'Running' | 'Ready' | 'Failed';
+    upscaledWidth?: number | null;
+    upscaledHeight?: number | null;
     videoUrl: string;
     posterUrl: string;
   } | null;

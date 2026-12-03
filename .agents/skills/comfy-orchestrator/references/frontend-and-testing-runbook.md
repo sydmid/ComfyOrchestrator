@@ -5,20 +5,20 @@
 - **Core Services:**
   - `core/models.ts` — Typed DTOs, `SHOT_ARCHETYPES` (12), `MATERIAL_CATEGORIES` (8), `ReelRecipe`, `MaterialKit`, `ReelDraftDetail`.
   - `core/studio-api.service.ts` — Typed `HttpClient` wrapper for `/api/*`.
-  - `core/studio-realtime.service.ts` — `@microsoft/signalr` client on `/hubs/studio` with `seq` gap detection and RxJS subjects (`queueDirty$`, `clipReady$`, `reelAssembled$`, `reelFailed$`).
+  - `core/studio-realtime.service.ts` — `@microsoft/signalr` client on `/hubs/studio` with `seq` gap detection and RxJS subjects (`queueDirty$`, `clipReady$`, `clipUpscaled$`, `reelAssembled$`, `reelFailed$`).
 - **Routes (`app.routes.ts` & `app.ts`):**
   - `/compose` (`pages/compose/compose.page.ts`) — Batch Matrix (`cartesian`) & Single Job composer.
   - `/queue` (`pages/queue/queue.page.ts`) — Live GPU queue, CDK drag-reorder, pause/resume/clear/retry.
   - `/gallery` (`pages/gallery/gallery.page.ts`) — Clip grid, status tabs, `MaterialKit` & `ShotArchetype` filters, Theatre modal w/ keyboard triage (`s`/`a`/`x`/`z`/`r`/`f`) and Reel Factory quick tagger.
   - `/library` (`pages/library/library.page.ts`) — Reusable asset manager.
   - `/templates` (`pages/templates/templates.page.ts`) — Workflow JSON + descriptor import, validation, dry-run diff, server compatibility check.
-  - `/material-kits` (`pages/material-kits/material-kits.page.ts`) — Kit CRUD, semantic Farsi claims, 12-archetype readiness pill bar, CSV import modal, recipe selector, multi-select **Queue Overnight Batch** (`~2.4m/clip` estimate).
-  - `/reels` & `/reels/:id` (`pages/reels/reels.page.ts`) — 6-slot storyboard editor, trim controls, recipe re-drafting, silent `1080×1920` MP4 preview/download, ElevenLabs Farsi cue sheet + clipboard copy.
+  - `/material-kits` (`pages/material-kits/material-kits.page.ts`) — Kit CRUD, semantic Farsi claims, 12-archetype readiness pill bar with `I2V` showroom-photo badges, optional I2V template selector, CSV import modal, recipe selector, multi-select **Queue Overnight Batch** (`~2.4m/clip` estimate).
+  - `/reels` & `/reels/:id` (`pages/reels/reels.page.ts`) — 6-slot storyboard editor with `Raw` / `HD Upscaled` badges, selective **Upscale Shortlisted Clips** action, `Prefer Upscaled` toggle, trim controls, recipe re-drafting, silent `1080×1920` MP4 preview/download, ElevenLabs Farsi cue sheet + clipboard copy.
 
 ## Testing Suites & Conventions
 ### 1. .NET Tests (`dotnet test ComfyOrchestrator.slnx --nologo`)
 - **UnitTests (8):** `JobStateMachineTests.cs`, `PersistenceSchemaTests.cs`, `TemplateBinderTests.cs`.
-- **IntegrationTests (14):** `ComfyUiClientContractTests.cs`, `ServerStatusIntegrationTests.cs`, `OrchestratorPipelineTests.cs`, `GalleryAndTriageIntegrationTests.cs`, `MaterialKitIntegrationTests.cs`, `ReelAssemblyIntegrationTests.cs`, `ReelFactoryScaleIntegrationTests.cs`.
+- **IntegrationTests (16):** `ComfyUiClientContractTests.cs`, `ServerStatusIntegrationTests.cs`, `OrchestratorPipelineTests.cs`, `GalleryAndTriageIntegrationTests.cs`, `MaterialKitIntegrationTests.cs`, `ReelAssemblyIntegrationTests.cs`, `ReelFactoryScaleIntegrationTests.cs`.
 - **FFmpeg Subprocess Rule:** When spawning `ffmpeg`/`ffprobe` with `RedirectStandardError = true` or `RedirectStandardOutput = true`, **always** read `StandardError.ReadToEndAsync()` / `StandardOutput.ReadToEndAsync()` concurrently **before** `await proc.WaitForExitAsync()` to prevent pipe-buffer deadlocks.
 
 ### 2. Playwright E2E (`web/e2e/`)

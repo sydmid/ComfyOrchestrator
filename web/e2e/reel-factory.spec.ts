@@ -48,16 +48,21 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
     await expect(kitCard).toContainText('Calacatta Gold Quartz');
     await expect(kitCard).toContainText('کوارتز کالاکاتا گلد');
 
-    // 2. Upload swatch asset to kit and click "Queue Missing Shots"
+    // 2. Upload swatch asset to kit -> verify I2V Ready badge -> select I2V template -> Queue Missing Shots
     await kitCard.locator('input[type="file"]').setInputFiles({
       name: 'calacatta-swatch.png',
       mimeType: 'image/png',
       buffer: tinyPng,
     });
     await expect(page.getByTestId('kit-msg')).toContainText('Uploaded calacatta-swatch.png');
+    await expect(kitCard.getByTestId('i2v-ready-badge').first()).toBeVisible();
+
+    const tpl = await tplRes.json();
+    await page.getByTestId('kit-i2v-tpl-select').selectOption(tpl.id);
 
     await kitCard.getByTestId('queue-missing-btn').click();
     await expect(page.getByTestId('kit-msg')).toContainText('Queued 6 missing shot(s)');
+    await expect(page.getByTestId('kit-msg')).toContainText('[6 I2V, 0 T2V]');
 
     // Wait for all 6 archetype clips to complete via MockComfy
     await expect
@@ -78,12 +83,22 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
     await expect(page).toHaveURL(/\/reels\/.+/);
     await expect(page.locator('[data-testid^="reel-slot-"]')).toHaveCount(6);
 
-    // 4. Adjust first slot trim end to 0.8s and verify live duration updates
+    // 4. Selective AI Upscale -> wait for HD Upscaled badge
+    await expect(page.getByTestId('reel-slot-0').getByTestId('slot-upscale-badge')).toContainText('Raw');
+    await page.getByTestId('upscale-tpl-select').selectOption(tpl.id);
+    await page.getByTestId('upscale-clips-btn').click();
+    await expect(page.getByTestId('reel-msg')).toContainText('Queued 6 upscale job(s)');
+    await expect(page.getByTestId('reel-slot-0').getByTestId('slot-upscale-badge')).toContainText('HD Upscaled', {
+      timeout: 35_000,
+    });
+    await expect(page.getByTestId('prefer-upscaled-checkbox')).toBeChecked();
+
+    // 4b. Adjust first slot trim end to 0.8s and verify live duration updates
     const trimEnd0 = page.getByTestId('trim-end-0');
     await trimEnd0.fill('0.8');
     await trimEnd0.dispatchEvent('change');
 
-    // 5. Assemble Silent MP4
+    // 5. Assemble Silent MP4 (using upscaled clips)
     await page.getByTestId('assemble-reel-btn').click();
     await expect(page.getByTestId('reel-status-badge')).toContainText('Ready', { timeout: 30_000 });
 
@@ -171,6 +186,7 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
     await expect(page.getByTestId('reel-status-badge')).toContainText('Ready', { timeout: 30_000 });
 
     const promptText = await page.getByTestId('elevenlabs-prompt-text').innerText();
+    expect(promptText).toContain('این شیشه با بقیه فرق داره!');
     expect(promptText).toContain('۱۰ برابر مقاوم‌تر از شیشه‌ی معمولی');
     expect(promptText).toContain('تفاوت شفافیت و استحکام با شیشه ساده');
   });

@@ -5,7 +5,7 @@
 - `src/ComfyOrchestrator.Comfy/` — `IComfyUiClient`, `HttpComfyUiClient`, `InMemoryFakeComfyUiClient`, `ComfyUiOptions`, `ComfyModels.cs`.
 - `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default).
 - `tests/ComfyOrchestrator.UnitTests/` — 8 unit tests (state machine, schema, template binder).
-- `tests/ComfyOrchestrator.IntegrationTests/` — 14 integration tests (contract, pipeline, gallery, Material Kits, Reel assembly, scale/CSV).
+- `tests/ComfyOrchestrator.IntegrationTests/` — 16 integration tests (contract, pipeline, gallery, Material Kits, I2V auto-binding, Reel assembly, selective upscaling, scale/CSV).
 
 ## Vertical Slices (`src/ComfyOrchestrator.Api/Features/`)
 | Slice | Key Files | Base Route |
@@ -29,6 +29,7 @@
   - `20261202075147_InitialCreate`
   - `20261203153538_AddReelFactory`
   - `20261203165946_AddReelFactoryScale`
+  - `20261203190156_AddClipUpscaling`
 
 ### Core Entities (`Infrastructure/Persistence/Entities.cs`)
 | Entity | Key Columns & Relationships |
@@ -38,9 +39,9 @@
 | `AssetRemoteCopy` | `(AssetId, ServerKey)` PK; avoids collisions between Mock and live servers |
 | `WorkflowTemplate` | `Id`, `(Key, Version)` UQ, `Kind` (`T2v\|I2v\|R2v\|Other`), `WorkflowJson`, `DescriptorJson`, `IsActive` |
 | `Batch` | `Id`, `ProjectId`, `TemplateId`, `MatrixJson`, `JobCount` |
-| `Job` | `Id`, `State`, `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?` |
+| `Job` | `Id`, `State`, `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?`, `SourceClipIdForUpscale?` |
 | `JobRun` | `Id`, `JobId`, `PromptId` (UQ), `(JobId, AttemptNo)` UQ, `ResolvedWorkflowJson`, `HistoryJson` |
-| `OutputClip` | `Id`, `JobRunId` (UQ), `Status` (`Inbox\|Starred\|Approved\|Published\|Archived`), `StoragePath`, `PosterPath`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?` |
+| `OutputClip` | `Id`, `JobRunId` (UQ), `Status` (`Inbox\|Starred\|Approved\|Published\|Archived`), `StoragePath`, `PosterPath`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?`, `UpscaledFilePath?`, `UpscaledWidth?`, `UpscaledHeight?`, `UpscaleStatus` (`None`), `UpscaleJobId?` |
 | `MaterialKit` | `Id`, `NameEn`, `NameFa`, `Slug` (UQ), `Category`, `PreferredRecipeId?`, `SellingPointsJson`, `HookClaimFa?`, `DurabilityClaimFa?`, `UseCaseClaimFa?`, `LuxuryClaimFa?`, `ComparisonClaimFa?`, `CtaTextFa?`, `DefaultAspectRatio` (`"9:16"`) |
 | `ReelDraft` | `Id`, `MaterialKitId` (Cascade), `Title`, `TargetDurationSec` (`15.0`), `FarsiWordsPerSec` (`2.6`), `Status`, `OutputMp4Path?`, `CueSheetJsonPath?`, `ElevenLabsPromptPath?`, `ActualDurationSec?` |
 | `ReelSlot` | `Id`, `ReelDraftId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotArchetype`, `TrimStartSec`, `TrimEndSec`, `VisualCueOverride?`, `SellingPointIndex?` |
@@ -49,14 +50,15 @@
 - `ShotArchetype`: `HookMacro = 1`, `HeroLuxury = 2`, `PovDemo = 3`, `EdgeStrength = 4`, `SwatchGrid = 5`, `AmbientCloser = 6`, `DramaticReveal = 7`, `TortureTest = 8`, `MaterialCompare = 9`, `BeforeAfterSpace = 10`, `HandPickSwatch = 11`, `DetailInstall = 12`.
 - `MaterialCategory`: `Glass = 1`, `StoneAndMarble = 2`, `WoodAndFluted = 3`, `WallPanel = 4`, `Flooring = 5`, `MetalAndHardware = 6`, `FabricAndAcoustic = 7`, `Other = 99`.
 - `ReelDraftStatus`: `Draft`, `Assembling`, `Ready`, `Failed`, `Published`.
+- `ClipUpscaleStatus`: `None = 0`, `Queued = 1`, `Running = 2`, `Ready = 3`, `Failed = 4`.
 
 ## SignalR Hub (`/hubs/studio`, `StudioHub.cs`)
 - All events include monotonic `Seq` (`IStudioEventBus.NextSeq()`).
-- Events: `ServerStatus`, `QueueState`, `JobChanged`, `JobProgress`, `QueueReordered`, `ClipReady`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`.
+- Events: `ServerStatus`, `QueueState`, `JobChanged`, `JobProgress`, `QueueReordered`, `ClipReady`, `ClipUpscaled`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`.
 
 ## Configuration Keys (`StudioOptions.cs` & `appsettings*.json`)
 - `ComfyUi`: `Provider` (`Http`\|`InMemoryFake`), `BaseUrl` (`192.168.1.156:8188` in `appsettings.Development.json`; `127.0.0.1:8189` in `appsettings.json`), `HeartbeatSeconds`, `RequestTimeoutSeconds`, `AssetTransfer` (`Http`\|`SharedPath`), `Capabilities`, `Free:Policy` (`OnOomAndIdle`).
 - `Queue`: `MaxOomRetries`, `MaxAttempts`, `JobTimeoutSeconds`, `AutoPauseAfterConsecutiveFailures`, `MaxBatchSize` (`500`), `PollIntervalMs`, `IdleWakeMs`.
-- `Storage:MediaRoot`: `./.data` (dev) — stores `db/`, `backups/`, `assets/`, `clips/`, `reels/`, `tmp/`.
+- `Storage:MediaRoot`: `./.data` (dev) — stores `db/`, `backups/`, `assets/`, `clips/`, `upscaled/`, `reels/`, `tmp/`.
 - `Media`: `FfmpegPath`, `FfprobePath` (`MediaTool.ResolveTool` walks up for configured relative paths and falls back to `Path.GetFileName` on `PATH`).
 - `Security:ApiKey`: optional `X-Api-Key` header / `access_token` query (`ApiKeyMiddleware.cs`).

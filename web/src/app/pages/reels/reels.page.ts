@@ -11,6 +11,7 @@ import {
   ReelRecipe,
   ReelSlotDto,
   SHOT_ARCHETYPES,
+  WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
@@ -88,6 +89,19 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 }
               </select>
               <button type="button" class="btn sm" (click)="redraftWithRecipe()">New Draft w/ Recipe</button>
+              <select class="input recipe-pick" aria-label="Upscale template" data-testid="upscale-tpl-select" [ngModel]="selectedUpscaleTemplateId()" (ngModelChange)="selectedUpscaleTemplateId.set($event)">
+                <option value="">Upscale template…</option>
+                @for (t of templates(); track t.id) {
+                  <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
+                }
+              </select>
+              <button type="button" class="btn sm" data-testid="upscale-clips-btn" [disabled]="busy() || !selectedUpscaleTemplateId() || editableSlots().length === 0" (click)="upscaleClips()">
+                Upscale Shortlisted Clips
+              </button>
+              <label class="prefer-check">
+                <input type="checkbox" data-testid="prefer-upscaled-checkbox" [ngModel]="preferUpscaled()" (ngModelChange)="preferUpscaled.set($event)" />
+                Prefer Upscaled
+              </label>
               <button type="button" class="btn" data-testid="save-slots-btn" [disabled]="busy()" (click)="saveSlots()">
                 Save Slots
               </button>
@@ -112,7 +126,17 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               @for (slot of editableSlots(); track slot.id; let idx = $index) {
                 <div class="slot-card" [attr.data-testid]="'reel-slot-' + idx">
                   <div class="slot-top">
-                    <span class="badge">#{{ idx + 1 }} {{ slot.shotArchetype }}</span>
+                    <div class="slot-badges">
+                      <span class="badge">#{{ idx + 1 }} {{ slot.shotArchetype }}</span>
+                      <span
+                        class="badge sm"
+                        [class.ok]="slot.clip?.upscaleStatus === 'Ready'"
+                        [class.accent]="slot.clip?.upscaleStatus === 'Queued' || slot.clip?.upscaleStatus === 'Running'"
+                        [class.err]="slot.clip?.upscaleStatus === 'Failed'"
+                        data-testid="slot-upscale-badge">
+                        {{ upscaleLabel(slot) }}
+                      </span>
+                    </div>
                     <div class="move-btns">
                       <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveSlot(idx, -1)" title="Move left">◀</button>
                       <button type="button" class="btn sm" [disabled]="idx === editableSlots().length - 1" (click)="moveSlot(idx, 1)" title="Move right">▶</button>
@@ -260,7 +284,10 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .reel-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     .reel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .meta-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
-    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .prefer-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); cursor: pointer; }
+    .slot-badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
+    .badge.sm { font-size: 10px; padding: 1px 6px; }
     .storyboard-strip {
       display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px;
     }
@@ -299,7 +326,10 @@ export class ReelsPage implements OnInit, OnDestroy {
 
   readonly archetypes = SHOT_ARCHETYPES;
   readonly recipes = signal<ReelRecipe[]>([]);
+  readonly templates = signal<WorkflowTemplate[]>([]);
   readonly selectedRecipeId = signal('discovery');
+  readonly selectedUpscaleTemplateId = signal('');
+  readonly preferUpscaled = signal(true);
   readonly reels = signal<ReelDraftSummary[]>([]);
   readonly activeReel = signal<ReelDraftDetail | null>(null);
   readonly editableSlots = signal<ReelSlotDto[]>([]);
@@ -317,10 +347,17 @@ export class ReelsPage implements OnInit, OnDestroy {
   ngOnInit(): void {
     this.loadReels();
     this.api.getReelRecipes().subscribe(list => this.recipes.set(list));
+    this.api.getTemplates(true).subscribe(list => this.templates.set(list));
     this.subs.push(
       this.route.paramMap.subscribe(pm => {
         const id = pm.get('id');
         if (id) this.loadReelDetail(id);
+      }),
+      this.rt.clipUpscaled$.subscribe(ev => {
+        const active = this.activeReel();
+        if (active && this.editableSlots().some(s => s.outputClipId === ev.clipId)) {
+          this.loadReelDetail(active.id);
+        }
       }),
       this.rt.reelAssembled$.subscribe(ev => {
         if (this.activeReel()?.id === ev.reelId) {
@@ -496,6 +533,29 @@ export class ReelsPage implements OnInit, OnDestroy {
     });
   }
 
+  upscaleLabel(slot: ReelSlotDto): string {
+    const status = slot.clip?.upscaleStatus ?? 'None';
+    if (status === 'Ready') return 'HD Upscaled';
+    if (status === 'Queued' || status === 'Running') return 'Upscaling…';
+    if (status === 'Failed') return 'Failed';
+    return 'Raw';
+  }
+
+  upscaleClips(): void {
+    const reel = this.activeReel();
+    const tplId = this.selectedUpscaleTemplateId();
+    if (!reel || !tplId) return;
+    this.err.set('');
+    this.msg.set('');
+    this.api.upscaleReelClips(reel.id, tplId).subscribe({
+      next: res => {
+        this.msg.set(`Queued ${res.queuedCount} upscale job(s) (${res.skippedCount} skipped).`);
+        this.loadReelDetail(reel.id);
+      },
+      error: e => this.err.set(e?.error?.error ?? 'Failed to queue upscale jobs'),
+    });
+  }
+
   assemble(): void {
     const reel = this.activeReel();
     if (!reel) return;
@@ -504,7 +564,7 @@ export class ReelsPage implements OnInit, OnDestroy {
     this.msg.set('');
 
     this.saveSlots(() => {
-      this.api.assembleReel(reel.id).subscribe({
+      this.api.assembleReel(reel.id, this.preferUpscaled()).subscribe({
         next: assembled => {
           this.busy.set(false);
           this.activeReel.set(assembled);

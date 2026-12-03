@@ -117,8 +117,17 @@ import { StudioApiService } from '../../core/studio-api.service';
           <div class="header-controls">
             <button type="button" class="btn sm" data-testid="open-csv-modal-btn" (click)="showCsvModal.set(true)">Import CSV</button>
             <div class="tpl-picker">
-              <label for="kit-tpl-select">Template</label>
+              <label for="kit-tpl-select">T2V Template</label>
               <select id="kit-tpl-select" class="input sm-w" [ngModel]="selectedTemplateId()" (ngModelChange)="selectedTemplateId.set($event)">
+                @for (t of templates(); track t.id) {
+                  <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
+                }
+              </select>
+            </div>
+            <div class="tpl-picker">
+              <label for="kit-i2v-tpl-select">I2V Template</label>
+              <select id="kit-i2v-tpl-select" data-testid="kit-i2v-tpl-select" class="input sm-w" [ngModel]="selectedI2vTemplateId()" (ngModelChange)="selectedI2vTemplateId.set($event)">
+                <option value="">(None / T2V only)</option>
                 @for (t of templates(); track t.id) {
                   <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
                 }
@@ -180,8 +189,12 @@ import { StudioApiService } from '../../core/studio-api.service';
                   <div
                     class="arch-pill"
                     [class.ready]="(kit.coverage[arch.value] || 0) > 0"
-                    [class.required]="isArchetypeRequiredForKit(kit, arch.value)">
+                    [class.required]="isArchetypeRequiredForKit(kit, arch.value)"
+                    [class.i2v-ready]="isI2vReady(kit, arch.value)">
                     <span class="arch-name">{{ arch.shortLabel }}</span>
+                    @if (isI2vReady(kit, arch.value)) {
+                      <span class="i2v-dot" data-testid="i2v-ready-badge" title="Showroom photo bound for I2V">I2V</span>
+                    }
                     <span class="arch-count">{{ kit.coverage[arch.value] || 0 }}</span>
                   </div>
                 }
@@ -296,10 +309,15 @@ import { StudioApiService } from '../../core/studio-api.service';
     .arch-bar { display: grid; grid-template-columns: repeat(6, 1fr); gap: 6px; }
     @media (max-width: 640px) { .arch-bar { grid-template-columns: repeat(3, 1fr); } }
     .arch-pill {
-      display: flex; justify-content: space-between; align-items: center; padding: 5px 8px;
+      display: flex; justify-content: space-between; align-items: center; gap: 4px; padding: 5px 8px;
       border-radius: 8px; border: 1px solid var(--border); background: var(--bg); font-size: 11px;
       &.required { border-color: rgba(99, 102, 241, 0.7); }
       &.ready { border-color: rgba(34, 197, 94, 0.65); background: rgba(34, 197, 94, 0.14); }
+      &.i2v-ready { box-shadow: inset 0 0 0 1px rgba(56, 189, 248, 0.45); }
+    }
+    .i2v-dot {
+      font-size: 9px; font-weight: 700; padding: 1px 4px; border-radius: 4px;
+      background: rgba(56, 189, 248, 0.2); color: #38bdf8; border: 1px solid rgba(56, 189, 248, 0.45);
     }
     .arch-name { font-weight: 600; }
     .arch-count { color: var(--muted); font-size: 11px; }
@@ -322,6 +340,7 @@ export class MaterialKitsPage implements OnInit {
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly recipes = signal<ReelRecipe[]>([]);
   readonly selectedTemplateId = signal('');
+  readonly selectedI2vTemplateId = signal('');
   readonly kitRecipeMap = signal<Record<string, string>>({});
 
   readonly editingId = signal<string | null>(null);
@@ -486,6 +505,10 @@ export class MaterialKitsPage implements OnInit {
     input.value = '';
   }
 
+  isI2vReady(kit: MaterialKit, arch: ShotArchetype): boolean {
+    return (kit.i2vReadyArchetypes ?? []).includes(arch);
+  }
+
   queueMissing(kit: MaterialKit): void {
     if (!this.selectedTemplateId()) return;
     this.msg.set('');
@@ -493,12 +516,17 @@ export class MaterialKitsPage implements OnInit {
     const recipeId = this.recipeForKit(kit);
     this.api.enqueueMaterialKit(kit.id, {
       workflowTemplateId: this.selectedTemplateId(),
+      i2vTemplateId: this.selectedI2vTemplateId() || undefined,
+      i2vFallbackToAnyKitImage: true,
       seedsPerArchetype: 1,
       onlyMissingArchetypes: true,
       recipeId,
     }).subscribe({
       next: res => {
-        this.msg.set(`Queued ${res.enqueuedCount} missing shot(s) for ${kit.nameEn} (${recipeId})`);
+        const i2vCount = res.i2vCount ?? 0;
+        const t2vCount = res.t2vCount ?? 0;
+        const i2vNote = i2vCount > 0 ? ` [${i2vCount} I2V, ${t2vCount} T2V]` : '';
+        this.msg.set(`Queued ${res.enqueuedCount} missing shot(s) for ${kit.nameEn} (${recipeId})${i2vNote}`);
       },
       error: e => this.err.set(e?.error?.error ?? 'Failed to enqueue shots'),
     });
@@ -511,6 +539,8 @@ export class MaterialKitsPage implements OnInit {
     this.api.enqueueBulkMaterialKits({
       kitIds: this.selectedKitIds(),
       workflowTemplateId: this.selectedTemplateId(),
+      i2vTemplateId: this.selectedI2vTemplateId() || undefined,
+      i2vFallbackToAnyKitImage: true,
       seedsPerArchetype: 1,
       maxTotalJobs: Math.max(1, this.bulkMaxJobs()),
       onlyMissingArchetypes: true,

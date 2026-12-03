@@ -23,6 +23,7 @@ export class StudioRealtimeService {
   readonly clipReady$ = new Subject<{ clipId: string; jobId: string }>();
   readonly reelAssembled$ = new Subject<{ reelId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
   readonly reelFailed$ = new Subject<{ reelId: string; error: string }>();
+  readonly clipUpscaled$ = new Subject<{ clipId: string; upscaleStatus: string; upscaledWidth?: number; upscaledHeight?: number }>();
 
   start(): void {
     if (this.connection) return;
@@ -101,6 +102,11 @@ export class StudioRealtimeService {
     this.connection.on('ReelAssemblyFailed', (ev: { seq: number; reelId: string; error: string }) => {
       this.trackSeq(ev.seq);
       this.reelFailed$.next({ reelId: ev.reelId, error: ev.error });
+    });
+
+    this.connection.on('ClipUpscaled', (ev: { seq: number; clipId: string; upscaleStatus: string; upscaledWidth?: number; upscaledHeight?: number }) => {
+      this.trackSeq(ev.seq);
+      this.clipUpscaled$.next({ clipId: ev.clipId, upscaleStatus: ev.upscaleStatus, upscaledWidth: ev.upscaledWidth, upscaledHeight: ev.upscaledHeight });
     });
 
     this.connection.onreconnected(() => {

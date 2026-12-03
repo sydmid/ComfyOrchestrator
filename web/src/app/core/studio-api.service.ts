@@ -263,9 +263,17 @@ export class StudioApiService {
 
   enqueueMaterialKit(
     id: string,
-    body: { workflowTemplateId: string; seedsPerArchetype?: number; onlyMissingArchetypes?: boolean; recipeId?: string; archetypes?: string[] }
-  ): Observable<{ enqueuedCount: number; jobIds: string[]; skippedArchetypes: string[] }> {
-    return this.http.post<{ enqueuedCount: number; jobIds: string[]; skippedArchetypes: string[] }>(
+    body: {
+      workflowTemplateId: string;
+      i2vTemplateId?: string;
+      i2vFallbackToAnyKitImage?: boolean;
+      seedsPerArchetype?: number;
+      onlyMissingArchetypes?: boolean;
+      recipeId?: string;
+      archetypes?: string[];
+    }
+  ): Observable<{ enqueuedCount: number; i2vCount?: number; t2vCount?: number; jobIds: string[]; skippedArchetypes: string[] }> {
+    return this.http.post<{ enqueuedCount: number; i2vCount?: number; t2vCount?: number; jobIds: string[]; skippedArchetypes: string[] }>(
       `/api/material-kits/${id}/enqueue-kit`,
       body
     );
@@ -283,11 +291,13 @@ export class StudioApiService {
   enqueueBulkMaterialKits(body: {
     kitIds: string[];
     workflowTemplateId: string;
+    i2vTemplateId?: string;
+    i2vFallbackToAnyKitImage?: boolean;
     seedsPerArchetype?: number;
     maxTotalJobs?: number;
     onlyMissingArchetypes?: boolean;
-  }): Observable<{ enqueuedCount: number; cappedByLimit: boolean; jobIds: string[]; perKitSummary: { kitId: string; nameEn: string; enqueued: number }[] }> {
-    return this.http.post<{ enqueuedCount: number; cappedByLimit: boolean; jobIds: string[]; perKitSummary: { kitId: string; nameEn: string; enqueued: number }[] }>(
+  }): Observable<{ enqueuedCount: number; i2vCount?: number; t2vCount?: number; cappedByLimit: boolean; jobIds: string[]; perKitSummary: { kitId: string; nameEn: string; enqueued: number }[] }> {
+    return this.http.post<{ enqueuedCount: number; i2vCount?: number; t2vCount?: number; cappedByLimit: boolean; jobIds: string[]; perKitSummary: { kitId: string; nameEn: string; enqueued: number }[] }>(
       '/api/material-kits/enqueue-bulk',
       body
     );
@@ -340,8 +350,15 @@ export class StudioApiService {
     return this.http.delete<void>(`/api/reels/${id}`);
   }
 
-  assembleReel(id: string): Observable<ReelDraftDetail> {
-    return this.http.post<ReelDraftDetail>(`/api/reels/${id}/assemble`, {});
+  upscaleReelClips(id: string, upscaleTemplateId: string): Observable<{ queuedCount: number; skippedCount: number; jobIds: string[] }> {
+    return this.http.post<{ queuedCount: number; skippedCount: number; jobIds: string[] }>(
+      `/api/reels/${id}/upscale-clips`,
+      { upscaleTemplateId }
+    );
+  }
+
+  assembleReel(id: string, preferUpscaled = true): Observable<ReelDraftDetail> {
+    return this.http.post<ReelDraftDetail>(`/api/reels/${id}/assemble`, { preferUpscaled });
   }
 
   getReelCueSheet(id: string): Observable<ReelCueSheetResponse> {
