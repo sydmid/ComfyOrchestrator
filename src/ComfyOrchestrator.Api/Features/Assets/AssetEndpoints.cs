@@ -7,7 +7,14 @@ using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Api.Features.Assets;
 
-public sealed record PatchAssetRequest(string? Label, List<string>? Tags);
+public sealed record PatchAssetRequest(
+    string? Label = null,
+    List<string>? Tags = null,
+    Guid? MaterialKitId = null,
+    bool ClearMaterialKit = false,
+    ShotArchetype? SuggestedArchetype = null,
+    bool ClearSuggestedArchetype = false,
+    bool? IsReusableMotionRef = null);
 public sealed record ExtractFrameRequest(Guid ClipId, int AtMs = 0);
 
 public static class AssetEndpoints
@@ -19,6 +26,7 @@ public static class AssetEndpoints
         group.MapPost("/", async (
             HttpRequest req,
             AssetService assetService,
+            StudioDbContext db,
             CancellationToken ct) =>
         {
             var maxFeature = req.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
@@ -37,6 +45,16 @@ public static class AssetEndpoints
             if (Guid.TryParse(form["projectId"].FirstOrDefault(), out var pid))
                 projectId = pid;
 
+            Guid? materialKitId = null;
+            if (Guid.TryParse(form["materialKitId"].FirstOrDefault(), out var mkid))
+                materialKitId = mkid;
+
+            ShotArchetype? suggestedArchetype = null;
+            if (Enum.TryParse<ShotArchetype>(form["suggestedArchetype"].FirstOrDefault(), true, out var arch))
+                suggestedArchetype = arch;
+
+            var isReusableMotionRef = string.Equals(form["isReusableMotionRef"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
+
             var created = new List<object>();
             foreach (var file in files)
             {
@@ -48,6 +66,18 @@ public static class AssetEndpoints
                     projectId,
                     AssetOrigin.Upload,
                     ct: ct);
+                if (materialKitId.HasValue || suggestedArchetype.HasValue || isReusableMotionRef)
+                {
+                    await db.Assets
+                        .Where(x => x.Id == asset.Id)
+                        .ExecuteUpdateAsync(s => s
+                            .SetProperty(x => x.MaterialKitId, materialKitId)
+                            .SetProperty(x => x.SuggestedArchetype, suggestedArchetype)
+                            .SetProperty(x => x.IsReusableMotionRef, isReusableMotionRef), ct);
+                    asset.MaterialKitId = materialKitId;
+                    asset.SuggestedArchetype = suggestedArchetype;
+                    asset.IsReusableMotionRef = isReusableMotionRef;
+                }
                 created.Add(ToDto(asset, []));
             }
 
@@ -59,6 +89,7 @@ public static class AssetEndpoints
         group.MapGet("/", async (
             StudioDbContext db,
             string? mediaType,
+            Guid? materialKitId,
             string? q,
             string? tag,
             Guid? cursor,
@@ -70,6 +101,9 @@ public static class AssetEndpoints
 
             if (!string.IsNullOrWhiteSpace(mediaType) && Enum.TryParse<MediaType>(mediaType, true, out var mt))
                 query = query.Where(a => a.MediaType == mt);
+
+            if (materialKitId.HasValue)
+                query = query.Where(a => a.MaterialKitId == materialKitId.Value);
 
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -123,6 +157,11 @@ public static class AssetEndpoints
             if (a is null) return Results.NotFound();
 
             if (req.Label is not null) a.Label = req.Label;
+            if (req.ClearMaterialKit) a.MaterialKitId = null;
+            else if (req.MaterialKitId.HasValue) a.MaterialKitId = req.MaterialKitId.Value;
+            if (req.ClearSuggestedArchetype) a.SuggestedArchetype = null;
+            else if (req.SuggestedArchetype.HasValue) a.SuggestedArchetype = req.SuggestedArchetype.Value;
+            if (req.IsReusableMotionRef.HasValue) a.IsReusableMotionRef = req.IsReusableMotionRef.Value;
 
             if (req.Tags is not null)
             {
@@ -240,6 +279,9 @@ public static class AssetEndpoints
         a.DerivedFromClipId,
         a.DerivedAtMs,
         a.Label,
+        a.MaterialKitId,
+        suggestedArchetype = a.SuggestedArchetype?.ToString(),
+        a.IsReusableMotionRef,
         a.CreatedAt,
         contentUrl = $"/api/assets/{a.Id}/content",
         thumbUrl = string.IsNullOrEmpty(a.ThumbPath) ? null : $"/api/assets/{a.Id}/thumb",

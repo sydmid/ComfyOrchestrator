@@ -17,7 +17,10 @@ public sealed record CreateJobRequest(
     Dictionary<string, List<Guid>>? Assets = null,
     Guid? ProjectId = null,
     string? Label = null,
-    Guid? ParentClipId = null);
+    Guid? ParentClipId = null,
+    Guid? MaterialKitId = null,
+    ShotArchetype? ShotArchetype = null,
+    string? VisualCueSummary = null);
 
 public static class JobEndpoints
 {
@@ -100,6 +103,9 @@ public static class JobEndpoints
                 QueueOrder = maxOrder + 1024L,
                 MaxAttempts = queueOpts.Value.MaxAttempts,
                 ParentClipId = req.ParentClipId,
+                MaterialKitId = req.MaterialKitId,
+                ShotArchetype = req.ShotArchetype,
+                VisualCueSummary = req.VisualCueSummary,
                 CreatedAt = now,
                 UpdatedAt = now
             };

@@ -128,7 +128,8 @@ public sealed class FfmpegMediaTool(
             dir = dir.Parent;
         }
 
-        return configured; // fallback to PATH
+        // If a relative path (e.g. tools/ffmpeg/ffmpeg.exe) wasn't found, fall back to bare executable name on PATH
+        return Path.GetFileName(configured);
     }
 
     private static double ParseFps(string? frac)

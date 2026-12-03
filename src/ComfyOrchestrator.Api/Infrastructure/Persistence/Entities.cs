@@ -73,6 +73,74 @@ public enum ServerConnectionState
     Disconnected
 }
 
+public enum ShotArchetype
+{
+    HookMacro = 1,
+    HeroLuxury = 2,
+    PovDemo = 3,
+    EdgeStrength = 4,
+    SwatchGrid = 5,
+    AmbientCloser = 6
+}
+
+public enum ReelDraftStatus
+{
+    Draft,
+    Assembling,
+    Ready,
+    Failed,
+    Published
+}
+
+public sealed class MaterialKit
+{
+    public Guid Id { get; set; }
+    public string NameEn { get; set; } = "";
+    public string NameFa { get; set; } = "";
+    public string Slug { get; set; } = "";
+    public string SellingPointsJson { get; set; } = "[]";
+    public string? CtaTextFa { get; set; }
+    public string DefaultAspectRatio { get; set; } = "9:16";
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+public sealed class ReelDraft
+{
+    public Guid Id { get; set; }
+    public Guid MaterialKitId { get; set; }
+    public string Title { get; set; } = "";
+    public double TargetDurationSec { get; set; } = 15.0;
+    public double FarsiWordsPerSec { get; set; } = 2.6;
+    public ReelDraftStatus Status { get; set; } = ReelDraftStatus.Draft;
+    public string? OutputMp4Path { get; set; }
+    public string? CueSheetJsonPath { get; set; }
+    public string? ElevenLabsPromptPath { get; set; }
+    public double? ActualDurationSec { get; set; }
+    public string? ErrorMessage { get; set; }
+    public DateTimeOffset CreatedAt { get; set; }
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public MaterialKit? MaterialKit { get; set; }
+    public List<ReelSlot> Slots { get; set; } = [];
+}
+
+public sealed class ReelSlot
+{
+    public Guid Id { get; set; }
+    public Guid ReelDraftId { get; set; }
+    public int OrderIndex { get; set; }
+    public Guid OutputClipId { get; set; }
+    public ShotArchetype ShotArchetype { get; set; }
+    public double TrimStartSec { get; set; }
+    public double TrimEndSec { get; set; }
+    public string? VisualCueOverride { get; set; }
+    public int? SellingPointIndex { get; set; }
+
+    public ReelDraft? ReelDraft { get; set; }
+    public OutputClip? OutputClip { get; set; }
+}
+
 public sealed class Project
 {
     public Guid Id { get; set; }
@@ -129,9 +197,13 @@ public sealed class Asset
     public string? Label { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    public Guid? MaterialKitId { get; set; }
+    public ShotArchetype? SuggestedArchetype { get; set; }
+    public bool IsReusableMotionRef { get; set; }
 
     public Project? Project { get; set; }
     public OutputClip? DerivedFromClip { get; set; }
+    public MaterialKit? MaterialKit { get; set; }
 }
 
 public sealed class AssetRemoteCopy
@@ -198,11 +270,15 @@ public sealed class Job
     public DateTimeOffset UpdatedAt { get; set; }
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
+    public Guid? MaterialKitId { get; set; }
+    public ShotArchetype? ShotArchetype { get; set; }
+    public string? VisualCueSummary { get; set; }
 
     public Project? Project { get; set; }
     public Batch? Batch { get; set; }
     public WorkflowTemplate? Template { get; set; }
     public OutputClip? ParentClip { get; set; }
+    public MaterialKit? MaterialKit { get; set; }
     public List<JobAsset> Assets { get; set; } = [];
     public List<JobRun> Runs { get; set; } = [];
 }
@@ -277,11 +353,15 @@ public sealed class OutputClip
     public Guid? ParentClipId { get; set; }
     public DateTimeOffset IngestedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
+    public Guid? MaterialKitId { get; set; }
+    public ShotArchetype? ShotArchetype { get; set; }
+    public string? VisualCueSummary { get; set; }
 
     public JobRun? JobRun { get; set; }
     public Job? Job { get; set; }
     public Project? Project { get; set; }
     public OutputClip? ParentClip { get; set; }
+    public MaterialKit? MaterialKit { get; set; }
 }
 
 public sealed class Tag

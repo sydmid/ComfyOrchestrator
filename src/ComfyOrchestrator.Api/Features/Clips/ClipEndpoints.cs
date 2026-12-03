@@ -15,7 +15,12 @@ public sealed record PatchClipRequest(
     string? Status = null,
     string? Note = null,
     string? PublishedUrl = null,
-    List<string>? Tags = null);
+    List<string>? Tags = null,
+    Guid? MaterialKitId = null,
+    bool ClearMaterialKit = false,
+    ShotArchetype? ShotArchetype = null,
+    bool ClearShotArchetype = false,
+    string? VisualCueSummary = null);
 
 public sealed record BulkClipsRequest(
     List<Guid> Ids,
@@ -42,6 +47,8 @@ public static class ClipEndpoints
             Guid? collection,
             Guid? project,
             string? templateKey,
+            Guid? materialKitId,
+            string? shotArchetype,
             string? q,
             string? sort,
             Guid? cursor,
@@ -59,6 +66,12 @@ public static class ClipEndpoints
 
             if (!string.IsNullOrWhiteSpace(templateKey))
                 query = query.Where(c => c.TemplateKey == templateKey);
+
+            if (materialKitId.HasValue)
+                query = query.Where(c => c.MaterialKitId == materialKitId.Value);
+
+            if (!string.IsNullOrWhiteSpace(shotArchetype) && Enum.TryParse<ShotArchetype>(shotArchetype, true, out var sa))
+                query = query.Where(c => c.ShotArchetype == sa);
 
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -151,6 +164,11 @@ public static class ClipEndpoints
 
             if (req.Note is not null) c.Note = req.Note;
             if (req.PublishedUrl is not null) c.PublishedUrl = req.PublishedUrl;
+            if (req.ClearMaterialKit) c.MaterialKitId = null;
+            else if (req.MaterialKitId.HasValue) c.MaterialKitId = req.MaterialKitId.Value;
+            if (req.ClearShotArchetype) c.ShotArchetype = null;
+            else if (req.ShotArchetype.HasValue) c.ShotArchetype = req.ShotArchetype.Value;
+            if (req.VisualCueSummary is not null) c.VisualCueSummary = req.VisualCueSummary;
 
             if (req.Tags is not null)
             {
@@ -346,6 +364,9 @@ public static class ClipEndpoints
                 QueueOrder = maxOrder + 1024L,
                 MaxAttempts = queueOpts.Value.MaxAttempts,
                 ParentClipId = clip.Id,
+                MaterialKitId = clip.MaterialKitId ?? origJob.MaterialKitId,
+                ShotArchetype = clip.ShotArchetype ?? origJob.ShotArchetype,
+                VisualCueSummary = clip.VisualCueSummary ?? origJob.VisualCueSummary,
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -430,6 +451,9 @@ public static class ClipEndpoints
         c.TemplateKey,
         c.TemplateVersion,
         c.ParentClipId,
+        c.MaterialKitId,
+        shotArchetype = c.ShotArchetype?.ToString(),
+        c.VisualCueSummary,
         c.IngestedAt,
         videoUrl = $"/api/clips/{c.Id}/video",
         posterUrl = $"/api/clips/{c.Id}/poster",

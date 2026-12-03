@@ -21,6 +21,9 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
     public DbSet<AssetTag> AssetTags => Set<AssetTag>();
     public DbSet<Setting> Settings => Set<Setting>();
     public DbSet<ConnectionEvent> ConnectionEvents => Set<ConnectionEvent>();
+    public DbSet<MaterialKit> MaterialKits => Set<MaterialKit>();
+    public DbSet<ReelDraft> ReelDrafts => Set<ReelDraft>();
+    public DbSet<ReelSlot> ReelSlots => Set<ReelSlot>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -49,10 +52,13 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasKey(x => x.Id);
             e.Property(x => x.MediaType).HasConversion<string>();
             e.Property(x => x.Origin).HasConversion<string>();
+            e.Property(x => x.SuggestedArchetype).HasConversion<string?>();
+            e.Property(x => x.IsReusableMotionRef).HasDefaultValue(false);
             e.HasIndex(x => x.Sha256).IsUnique();
             e.HasIndex(x => new { x.MediaType, x.CreatedAt });
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.DerivedFromClip).WithMany().HasForeignKey(x => x.DerivedFromClipId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<Project>(e =>
@@ -99,12 +105,14 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasKey(x => x.Id);
             e.Property(x => x.State).HasConversion<string>();
             e.Property(x => x.FailureKind).HasConversion<string?>();
+            e.Property(x => x.ShotArchetype).HasConversion<string?>();
             e.HasIndex(x => new { x.State, x.QueueOrder });
             e.HasIndex(x => x.BatchId);
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.Batch).WithMany().HasForeignKey(x => x.BatchId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.Template).WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ParentClip).WithMany().HasForeignKey(x => x.ParentClipId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<JobAsset>(e =>
@@ -127,13 +135,16 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.Status).HasConversion<string>();
+            e.Property(x => x.ShotArchetype).HasConversion<string?>();
             e.HasIndex(x => x.JobRunId).IsUnique();
             e.HasIndex(x => new { x.Status, x.IngestedAt });
             e.HasIndex(x => new { x.ProjectId, x.IngestedAt });
+            e.HasIndex(x => new { x.MaterialKitId, x.ShotArchetype });
             e.HasOne(x => x.JobRun).WithOne().HasForeignKey<OutputClip>(x => x.JobRunId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.ParentClip).WithMany().HasForeignKey(x => x.ParentClipId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<Tag>(e =>
@@ -167,6 +178,29 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasKey(x => x.Id);
             e.Property(x => x.State).HasConversion<string>();
             e.HasIndex(x => x.At);
+        });
+
+        b.Entity<MaterialKit>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Slug).IsUnique();
+        });
+
+        b.Entity<ReelDraft>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Status).HasConversion<string>();
+            e.HasIndex(x => new { x.MaterialKitId, x.CreatedAt });
+            e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<ReelSlot>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ShotArchetype).HasConversion<string>();
+            e.HasIndex(x => new { x.ReelDraftId, x.OrderIndex });
+            e.HasOne(x => x.ReelDraft).WithMany(d => d.Slots).HasForeignKey(x => x.ReelDraftId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.OutputClip).WithMany().HasForeignKey(x => x.OutputClipId).OnDelete(DeleteBehavior.Restrict);
         });
     }
 }

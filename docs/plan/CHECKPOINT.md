@@ -66,3 +66,18 @@ All **open** — see register in `01 §3`. Resolved only via `05_REMOTE_SERVER_C
 
 ## Session log
 - 2026-12-02 11:00–11:10 — Read-only local discovery + 6 planning docs written. No application code, no packages, no system changes, remote server never contacted.
+
+## Reel Factory Extension
+
+### Phase 0: Pre-Flight Codebase Audit
+- **Entities & DbContext:** `src/ComfyOrchestrator.Api/Infrastructure/Persistence/Entities.cs` (`Project`, `Collection`, `CollectionClip`, `Asset`, `AssetRemoteCopy`, `WorkflowTemplate`, `Batch`, `Job`, `JobAsset`, `JobRun`, `OutputClip`, `Tag`, `ClipTag`, `AssetTag`, `Setting`, `ConnectionEvent`) and `StudioDbContext.cs` (SQLite WAL + `DateTimeOffset` UTC ISO-8601 converters + string enum conversions; migration `20261202075147_InitialCreate`).
+- **FFmpeg & Storage:** `IMediaTool` / `FfmpegMediaTool` (`Infrastructure/Media/MediaTool.cs`) configured via `Media:FfmpegPath` / `Media:FfprobePath` (with PATH fallback added in `ResolveTool`); `StorageInitializer` (`Infrastructure/Storage/StorageInitializer.cs`) manages `{MediaRoot}/{db,backups,assets,clips,tmp}`.
+- **SignalR Hub & Client:** `StudioHub` at `/hubs/studio` via `IStudioEventBus` / `StudioHubNotifier` (`Features/Hub/StudioHub.cs`); Angular subscribes in `web/src/app/core/studio-realtime.service.ts` with `seq` tracking.
+- **Angular:** Standalone + Signals (`web/src/app/app.routes.ts`, `app.ts`, `core/models.ts`, `core/studio-api.service.ts`, pages under `pages/{compose,queue,gallery,library,templates}/`).
+- **Baseline Verification:** `dotnet test ComfyOrchestrator.slnx --nologo` (8/8 UnitTests, 11/11 IntegrationTests) and `npm --prefix web run build` (327.64 kB) all green.
+
+### Reel Factory Milestones
+- [x] **R1** Additive Data Model, Migration & Material Kits Vertical Slice (8/8 UnitTests, 12/12 IntegrationTests)
+- [ ] **R2** FFmpeg 15s Silent Reel Assembler & ElevenLabs Farsi Cue Sheet Generator
+- [ ] **R3** Angular Studio UI (Material Kits & Reel Assembler)
+- [ ] **R4** Permanent Playwright E2E Verification & Final Cleanup

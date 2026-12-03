@@ -3,6 +3,7 @@ using ComfyOrchestrator.Api.Features.Batches;
 using ComfyOrchestrator.Api.Features.Clips;
 using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.Jobs;
+using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Api.Features.Organization;
 using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Server;
@@ -109,6 +110,7 @@ app.MapJobEndpoints();
 app.MapBatchEndpoints();
 app.MapClipEndpoints();
 app.MapOrganizationEndpoints();
+app.MapMaterialKitEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {
@@ -116,6 +118,8 @@ if (app.Environment.IsEnvironment("Testing"))
     {
         await db.Database.ExecuteSqlRawAsync("""
             PRAGMA foreign_keys = OFF;
+            DELETE FROM ReelSlots;
+            DELETE FROM ReelDrafts;
             DELETE FROM CollectionClips;
             DELETE FROM ClipTags;
             DELETE FROM AssetTags;
@@ -126,6 +130,7 @@ if (app.Environment.IsEnvironment("Testing"))
             DELETE FROM Batches;
             DELETE FROM AssetRemoteCopies;
             DELETE FROM Assets;
+            DELETE FROM MaterialKits;
             DELETE FROM WorkflowTemplates;
             DELETE FROM Collections;
             DELETE FROM Tags;

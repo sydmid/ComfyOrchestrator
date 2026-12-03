@@ -167,6 +167,9 @@ public sealed class IngestPipeline(
                 TemplateVersion = template.Version,
                 SourceFile = outputFile.Filename,
                 ParentClipId = job.ParentClipId,
+                MaterialKitId = job.MaterialKitId,
+                ShotArchetype = job.ShotArchetype,
+                VisualCueSummary = job.VisualCueSummary,
                 IngestedAt = now
             };
 
