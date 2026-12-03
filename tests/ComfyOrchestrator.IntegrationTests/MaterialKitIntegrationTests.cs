@@ -170,6 +170,95 @@ public sealed class MaterialKitIntegrationTests : IAsyncLifetime
         delRes.StatusCode.ShouldBe(HttpStatusCode.NoContent);
     }
 
+    [Fact]
+    public async Task U2_Smart_I2V_AutoBinding_Binds_Matched_Photos_And_Falls_Back_To_T2V()
+    {
+        var kitRes = await _http.PostAsJsonAsync("/api/material-kits", new
+        {
+            nameEn = "Smart I2V Stone",
+            nameFa = "سنگ هوشمند",
+            preferredRecipeId = "discovery"
+        });
+        kitRes.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var kitId = Guid.Parse((await kitRes.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+
+        var png1 = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+        var png2 = png1.Concat(new byte[] { 42 }).ToArray();
+
+        Guid hookAssetId;
+        Guid swatchAssetId;
+        using (var f1 = new MultipartFormDataContent())
+        {
+            var c1 = new ByteArrayContent(png1);
+            c1.Headers.ContentType = MediaTypeHeaderValue.Parse("image/png");
+            f1.Add(c1, "file", "hook.png");
+            f1.Add(new StringContent(kitId.ToString()), "materialKitId");
+            f1.Add(new StringContent("HookMacro"), "suggestedArchetype");
+            var r1 = await _http.PostAsync("/api/assets", f1);
+            r1.StatusCode.ShouldBe(HttpStatusCode.Created);
+            hookAssetId = Guid.Parse((await r1.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+        }
+        using (var f2 = new MultipartFormDataContent())
+        {
+            var c2 = new ByteArrayContent(png2);
+            c2.Headers.ContentType = MediaTypeHeaderValue.Parse("image/png");
+            f2.Add(c2, "file", "swatch.png");
+            f2.Add(new StringContent(kitId.ToString()), "materialKitId");
+            f2.Add(new StringContent("SwatchGrid"), "suggestedArchetype");
+            var r2 = await _http.PostAsync("/api/assets", f2);
+            r2.StatusCode.ShouldBe(HttpStatusCode.Created);
+            swatchAssetId = Guid.Parse((await r2.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+        }
+
+        var fixturesDir = FindFixturesDir();
+        var t2vTpl = await (await _http.PostAsJsonAsync("/api/templates/import", new
+        {
+            workflowJson = await File.ReadAllTextAsync(Path.Combine(fixturesDir, "mock_t2v.api.json")),
+            descriptorJson = await File.ReadAllTextAsync(Path.Combine(fixturesDir, "mock_t2v.descriptor.json")),
+            activate = true
+        })).Content.ReadFromJsonAsync<JsonObject>();
+        var i2vTpl = await (await _http.PostAsJsonAsync("/api/templates/import", new
+        {
+            workflowJson = await File.ReadAllTextAsync(Path.Combine(fixturesDir, "mock_i2v.api.json")),
+            descriptorJson = await File.ReadAllTextAsync(Path.Combine(fixturesDir, "mock_i2v.descriptor.json")),
+            activate = true
+        })).Content.ReadFromJsonAsync<JsonObject>();
+
+        var t2vId = Guid.Parse(t2vTpl!["id"]!.GetValue<string>());
+        var i2vId = Guid.Parse(i2vTpl!["id"]!.GetValue<string>());
+
+        await _http.PostAsync("/api/queue/pause", null);
+        var enqRes = await _http.PostAsJsonAsync($"/api/material-kits/{kitId}/enqueue-kit", new
+        {
+            workflowTemplateId = t2vId,
+            i2vTemplateId = i2vId,
+            i2vFallbackToAnyKitImage = false,
+            seedsPerArchetype = 1,
+            onlyMissingArchetypes = true
+        });
+        enqRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var enqJson = await enqRes.Content.ReadFromJsonAsync<JsonObject>();
+        enqJson!["enqueuedCount"]!.GetValue<int>().ShouldBe(6);
+        enqJson["i2vCount"]!.GetValue<int>().ShouldBe(2);
+        enqJson["t2vCount"]!.GetValue<int>().ShouldBe(4);
+
+        var queue = await _http.GetFromJsonAsync<JsonObject>("/api/queue");
+        var items = queue!["items"]!.AsArray();
+        var i2vJobs = items.Where(x => x!["templateId"]!.GetValue<string>() == i2vId.ToString()).ToList();
+        var t2vJobs = items.Where(x => x!["templateId"]!.GetValue<string>() == t2vId.ToString()).ToList();
+        i2vJobs.Count.ShouldBe(2);
+        t2vJobs.Count.ShouldBe(4);
+
+        var boundAssetIds = i2vJobs
+            .SelectMany(j => j!["assets"]!.AsArray())
+            .Select(a => Guid.Parse(a!["assetId"]!.GetValue<string>()))
+            .ToHashSet();
+        boundAssetIds.ShouldBe([hookAssetId, swatchAssetId]);
+
+        foreach (var j in i2vJobs)
+            j!["prompt"]!.GetValue<string>().ShouldStartWith("Preserve the exact material texture, color, and pattern from the input reference image");
+    }
+
     private static string FindFixturesDir()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

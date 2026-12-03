@@ -37,7 +37,9 @@ public sealed record EnqueueKitRequest(
     bool OnlyMissingArchetypes = true,
     Guid? ProjectId = null,
     string? RecipeId = null,
-    List<string>? Archetypes = null);
+    List<string>? Archetypes = null,
+    Guid? I2vTemplateId = null,
+    bool I2vFallbackToAnyKitImage = false);
 
 public sealed record EnqueueBulkKitsRequest(
     List<Guid> KitIds,
@@ -45,7 +47,9 @@ public sealed record EnqueueBulkKitsRequest(
     int SeedsPerArchetype = 1,
     int MaxTotalJobs = 100,
     bool OnlyMissingArchetypes = true,
-    Guid? ProjectId = null);
+    Guid? ProjectId = null,
+    Guid? I2vTemplateId = null,
+    bool I2vFallbackToAnyKitImage = false);
 
 public sealed record ImportCsvBodyRequest(string CsvText);
 
@@ -125,18 +129,23 @@ public static partial class MaterialKitEndpoints
                 .Select(g => new { g.Key.KitId, g.Key.Archetype, Count = g.Count() })
                 .ToListAsync(ct);
 
-            var assetCounts = await db.Assets.AsNoTracking()
+            var assetGroups = await db.Assets.AsNoTracking()
                 .Where(a => a.DeletedAt == null && a.MaterialKitId != null && kitIds.Contains(a.MaterialKitId.Value))
-                .GroupBy(a => a.MaterialKitId!.Value)
-                .Select(g => new { KitId = g.Key, Count = g.Count() })
-                .ToDictionaryAsync(x => x.KitId, x => x.Count, ct);
+                .Select(a => new { KitId = a.MaterialKitId!.Value, a.MediaType, a.SuggestedArchetype })
+                .ToListAsync(ct);
 
             var result = kits.Select(k =>
             {
                 var cov = CreateEmptyCoverage();
                 foreach (var cc in clipCounts.Where(x => x.KitId == k.Id))
                     cov[cc.Archetype.ToString()] = cc.Count;
-                return ToDto(k, cov, assetCounts.GetValueOrDefault(k.Id));
+                var kitAssetRows = assetGroups.Where(a => a.KitId == k.Id).ToList();
+                var i2vReady = kitAssetRows
+                    .Where(a => a.MediaType == MediaType.Image && a.SuggestedArchetype.HasValue)
+                    .Select(a => a.SuggestedArchetype!.Value.ToString())
+                    .Distinct()
+                    .ToList();
+                return ToDto(k, cov, kitAssetRows.Count, i2vReady);
             });
 
             return Results.Ok(result);
@@ -244,12 +253,21 @@ public static partial class MaterialKitEndpoints
             var kit = await db.MaterialKits.AsNoTracking().FirstOrDefaultAsync(k => k.Id == id, ct);
             if (kit is null) return Results.NotFound(new { error = "Material kit not found." });
 
-            var tpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.WorkflowTemplateId, ct);
-            if (tpl is null) return Results.NotFound(new { error = "Workflow template not found." });
+            var t2vTpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.WorkflowTemplateId, ct);
+            if (t2vTpl is null) return Results.NotFound(new { error = "Workflow template not found." });
 
-            var desc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(tpl.DescriptorJson, TemplateJsonOptions.Default)!;
-            var mediaBinding = desc.Bindings.FirstOrDefault(b => b.Type == "media");
-            var requiresMedia = mediaBinding is not null && mediaBinding.Required;
+            WorkflowTemplate? i2vTpl = null;
+            WorkflowTemplateDescriptor? i2vDesc = null;
+            if (req.I2vTemplateId.HasValue)
+            {
+                i2vTpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.I2vTemplateId.Value, ct);
+                if (i2vTpl is null) return Results.NotFound(new { error = "I2V workflow template not found." });
+                i2vDesc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(i2vTpl.DescriptorJson, TemplateJsonOptions.Default)!;
+            }
+
+            var t2vDesc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(t2vTpl.DescriptorJson, TemplateJsonOptions.Default)!;
+            var t2vMediaBinding = t2vDesc.Bindings.FirstOrDefault(b => b.Type == "media");
+            var t2vRequiresMedia = t2vMediaBinding is not null && t2vMediaBinding.Required;
 
             var kitAssets = await db.Assets.AsNoTracking()
                 .Where(a => a.DeletedAt == null && a.MaterialKitId == id)
@@ -269,7 +287,8 @@ public static partial class MaterialKitEndpoints
 
             var jobIds = new List<Guid>();
             var skippedArchetypes = new List<string>();
-            var hasSeedBinding = desc.Bindings.Any(b => b.Type == "seed");
+            var i2vCount = 0;
+            var t2vCount = 0;
 
             var targetArchetypes = ResolveTargetArchetypes(kit, req.RecipeId, req.Archetypes);
 
@@ -281,79 +300,88 @@ public static partial class MaterialKitEndpoints
                     continue;
                 }
 
-                var archAssets = kitAssets.Where(a => a.SuggestedArchetype == arch).ToList();
-                if (archAssets.Count == 0 && kitAssets.Count > 0)
-                    archAssets = [kitAssets[0]];
+                var matchedI2vAsset = i2vTpl is not null
+                    ? ResolveShowroomImageForArchetype(kitAssets, arch, req.I2vFallbackToAnyKitImage)
+                    : null;
 
-                if (requiresMedia && archAssets.Count == 0)
+                var useI2v = i2vTpl is not null && i2vDesc is not null && matchedI2vAsset is not null;
+                var activeTpl = useI2v ? i2vTpl! : t2vTpl;
+                var activeDesc = useI2v ? i2vDesc! : t2vDesc;
+                var activeMediaBinding = activeDesc.Bindings.FirstOrDefault(b => b.Type == "media");
+                var hasSeedBinding = activeDesc.Bindings.Any(b => b.Type == "seed");
+
+                Asset? boundAsset = matchedI2vAsset;
+                if (!useI2v && t2vMediaBinding is not null)
                 {
-                    skippedArchetypes.Add(arch.ToString());
-                    continue;
+                    boundAsset = kitAssets.FirstOrDefault(a => a.SuggestedArchetype == arch) ?? kitAssets.FirstOrDefault();
+                    if (t2vRequiresMedia && boundAsset is null)
+                    {
+                        skippedArchetypes.Add(arch.ToString());
+                        continue;
+                    }
                 }
 
                 var generated = ArchetypePromptLibrary.Generate(kit, arch);
                 var customPrompt = req.ArchetypePrompts?.GetValueOrDefault(arch.ToString());
-                var prompt = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.Prompt;
+                var basePrompt = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.Prompt;
+                var prompt = useI2v ? $"{I2vAnchorPrefix}{basePrompt}" : basePrompt;
                 var visualCue = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.VisualCueSummary;
 
-                var targetsForArch = archAssets.Count > 0 ? archAssets : [null!];
-                foreach (var asset in targetsForArch)
+                for (var s = 0; s < seedsCount; s++)
                 {
-                    for (var s = 0; s < seedsCount; s++)
+                    var resolvedParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
                     {
-                        var resolvedParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
-                        {
-                            ["prompt"] = JsonValue.Create(prompt)
-                        };
+                        ["prompt"] = JsonValue.Create(prompt)
+                    };
 
-                        if (hasSeedBinding)
-                            resolvedParams["seed"] = JsonValue.Create(Random.Shared.NextInt64(1, 9_007_199_254_740_991L));
+                    if (hasSeedBinding)
+                        resolvedParams["seed"] = JsonValue.Create(Random.Shared.NextInt64(1, 9_007_199_254_740_991L));
 
-                        var mediaRefs = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-                        if (mediaBinding is not null && asset is not null)
-                            mediaRefs[mediaBinding.Name] = [$"{asset.Id:N}.png"];
+                    var mediaRefs = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+                    if (activeMediaBinding is not null && boundAsset is not null)
+                        mediaRefs[activeMediaBinding.Name] = [$"{boundAsset.Id:N}.png"];
 
-                        try
-                        {
-                            TemplateBinder.Bind(JsonNode.Parse(tpl.WorkflowJson)!.AsObject(), desc, resolvedParams, mediaRefs);
-                        }
-                        catch (TemplateBindException ex)
-                        {
-                            return Results.BadRequest(new { error = $"Template bind failed for {arch}: {ex.Message}" });
-                        }
-
-                        maxOrder += 1024L;
-                        var job = new Job
-                        {
-                            Id = Guid.CreateVersion7(),
-                            ProjectId = projectId,
-                            TemplateId = tpl.Id,
-                            ParamsJson = JsonSerializer.Serialize(resolvedParams),
-                            Label = $"{kit.NameEn} · {arch}",
-                            State = JobState.Pending,
-                            QueueOrder = maxOrder,
-                            MaxAttempts = queueOpts.Value.MaxAttempts,
-                            MaterialKitId = kit.Id,
-                            ShotArchetype = arch,
-                            VisualCueSummary = visualCue,
-                            CreatedAt = now,
-                            UpdatedAt = now
-                        };
-
-                        if (mediaBinding is not null && asset is not null)
-                        {
-                            job.Assets.Add(new JobAsset
-                            {
-                                JobId = job.Id,
-                                Role = mediaBinding.Name,
-                                Ordinal = 0,
-                                AssetId = asset.Id
-                            });
-                        }
-
-                        db.Jobs.Add(job);
-                        jobIds.Add(job.Id);
+                    try
+                    {
+                        TemplateBinder.Bind(JsonNode.Parse(activeTpl.WorkflowJson)!.AsObject(), activeDesc, resolvedParams, mediaRefs);
                     }
+                    catch (TemplateBindException ex)
+                    {
+                        return Results.BadRequest(new { error = $"Template bind failed for {arch}: {ex.Message}" });
+                    }
+
+                    maxOrder += 1024L;
+                    var job = new Job
+                    {
+                        Id = Guid.CreateVersion7(),
+                        ProjectId = projectId,
+                        TemplateId = activeTpl.Id,
+                        ParamsJson = JsonSerializer.Serialize(resolvedParams),
+                        Label = $"{kit.NameEn} · {arch}",
+                        State = JobState.Pending,
+                        QueueOrder = maxOrder,
+                        MaxAttempts = queueOpts.Value.MaxAttempts,
+                        MaterialKitId = kit.Id,
+                        ShotArchetype = arch,
+                        VisualCueSummary = visualCue,
+                        CreatedAt = now,
+                        UpdatedAt = now
+                    };
+
+                    if (activeMediaBinding is not null && boundAsset is not null)
+                    {
+                        job.Assets.Add(new JobAsset
+                        {
+                            JobId = job.Id,
+                            Role = activeMediaBinding.Name,
+                            Ordinal = 0,
+                            AssetId = boundAsset.Id
+                        });
+                    }
+
+                    db.Jobs.Add(job);
+                    jobIds.Add(job.Id);
+                    if (useI2v) i2vCount++; else t2vCount++;
                 }
             }
 
@@ -369,6 +397,8 @@ public static partial class MaterialKitEndpoints
             return Results.Ok(new
             {
                 enqueuedCount = jobIds.Count,
+                i2vCount,
+                t2vCount,
                 jobIds,
                 skippedArchetypes
             });
@@ -519,13 +549,21 @@ public static partial class MaterialKitEndpoints
             if (req.KitIds is null || req.KitIds.Count == 0)
                 return Results.BadRequest(new { error = "KitIds must contain at least one kit." });
 
-            var tpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.WorkflowTemplateId, ct);
-            if (tpl is null) return Results.NotFound(new { error = "Workflow template not found." });
+            var t2vTpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.WorkflowTemplateId, ct);
+            if (t2vTpl is null) return Results.NotFound(new { error = "Workflow template not found." });
 
-            var desc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(tpl.DescriptorJson, TemplateJsonOptions.Default)!;
-            var mediaBinding = desc.Bindings.FirstOrDefault(b => b.Type == "media");
-            var requiresMedia = mediaBinding is not null && mediaBinding.Required;
-            var hasSeedBinding = desc.Bindings.Any(b => b.Type == "seed");
+            WorkflowTemplate? i2vTpl = null;
+            WorkflowTemplateDescriptor? i2vDesc = null;
+            if (req.I2vTemplateId.HasValue)
+            {
+                i2vTpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.I2vTemplateId.Value, ct);
+                if (i2vTpl is null) return Results.NotFound(new { error = "I2V workflow template not found." });
+                i2vDesc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(i2vTpl.DescriptorJson, TemplateJsonOptions.Default)!;
+            }
+
+            var t2vDesc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(t2vTpl.DescriptorJson, TemplateJsonOptions.Default)!;
+            var t2vMediaBinding = t2vDesc.Bindings.FirstOrDefault(b => b.Type == "media");
+            var t2vRequiresMedia = t2vMediaBinding is not null && t2vMediaBinding.Required;
 
             var kits = await db.MaterialKits.AsNoTracking()
                 .Where(k => req.KitIds.Contains(k.Id))
@@ -551,6 +589,8 @@ public static partial class MaterialKitEndpoints
             var jobIds = new List<Guid>();
             var perKitSummary = new List<object>();
             var cappedByLimit = false;
+            var i2vCount = 0;
+            var t2vCount = 0;
 
             foreach (var kitId in req.KitIds)
             {
@@ -572,10 +612,25 @@ public static partial class MaterialKitEndpoints
                     if (jobIds.Count >= cap) { cappedByLimit = true; break; }
                     if (req.OnlyMissingArchetypes && covered.Contains(arch)) continue;
 
-                    var asset = kitAssets.FirstOrDefault(a => a.SuggestedArchetype == arch) ?? kitAssets.FirstOrDefault();
-                    if (requiresMedia && asset is null) continue;
+                    var matchedI2vAsset = i2vTpl is not null
+                        ? ResolveShowroomImageForArchetype(kitAssets, arch, req.I2vFallbackToAnyKitImage)
+                        : null;
+                    var useI2v = i2vTpl is not null && i2vDesc is not null && matchedI2vAsset is not null;
+
+                    var activeTpl = useI2v ? i2vTpl! : t2vTpl;
+                    var activeDesc = useI2v ? i2vDesc! : t2vDesc;
+                    var activeMediaBinding = activeDesc.Bindings.FirstOrDefault(b => b.Type == "media");
+                    var hasSeedBinding = activeDesc.Bindings.Any(b => b.Type == "seed");
+
+                    Asset? boundAsset = matchedI2vAsset;
+                    if (!useI2v && t2vMediaBinding is not null)
+                    {
+                        boundAsset = kitAssets.FirstOrDefault(a => a.SuggestedArchetype == arch) ?? kitAssets.FirstOrDefault();
+                        if (t2vRequiresMedia && boundAsset is null) continue;
+                    }
 
                     var generated = ArchetypePromptLibrary.Generate(kit, arch);
+                    var prompt = useI2v ? $"{I2vAnchorPrefix}{generated.Prompt}" : generated.Prompt;
 
                     for (var s = 0; s < seedsCount; s++)
                     {
@@ -583,23 +638,23 @@ public static partial class MaterialKitEndpoints
 
                         var resolvedParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal)
                         {
-                            ["prompt"] = JsonValue.Create(generated.Prompt)
+                            ["prompt"] = JsonValue.Create(prompt)
                         };
                         if (hasSeedBinding)
                             resolvedParams["seed"] = JsonValue.Create(Random.Shared.NextInt64(1, 9_007_199_254_740_991L));
 
                         var mediaRefs = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
-                        if (mediaBinding is not null && asset is not null)
-                            mediaRefs[mediaBinding.Name] = [$"{asset.Id:N}.png"];
+                        if (activeMediaBinding is not null && boundAsset is not null)
+                            mediaRefs[activeMediaBinding.Name] = [$"{boundAsset.Id:N}.png"];
 
-                        TemplateBinder.Bind(JsonNode.Parse(tpl.WorkflowJson)!.AsObject(), desc, resolvedParams, mediaRefs);
+                        TemplateBinder.Bind(JsonNode.Parse(activeTpl.WorkflowJson)!.AsObject(), activeDesc, resolvedParams, mediaRefs);
 
                         maxOrder += 1024L;
                         var job = new Job
                         {
                             Id = Guid.CreateVersion7(),
                             ProjectId = projectId,
-                            TemplateId = tpl.Id,
+                            TemplateId = activeTpl.Id,
                             ParamsJson = JsonSerializer.Serialize(resolvedParams),
                             Label = $"{kit.NameEn} · {arch}",
                             State = JobState.Pending,
@@ -611,12 +666,13 @@ public static partial class MaterialKitEndpoints
                             CreatedAt = now,
                             UpdatedAt = now
                         };
-                        if (mediaBinding is not null && asset is not null)
-                            job.Assets.Add(new JobAsset { JobId = job.Id, Role = mediaBinding.Name, Ordinal = 0, AssetId = asset.Id });
+                        if (activeMediaBinding is not null && boundAsset is not null)
+                            job.Assets.Add(new JobAsset { JobId = job.Id, Role = activeMediaBinding.Name, Ordinal = 0, AssetId = boundAsset.Id });
 
                         db.Jobs.Add(job);
                         jobIds.Add(job.Id);
                         enqueuedForKit++;
+                        if (useI2v) i2vCount++; else t2vCount++;
                     }
                 }
 
@@ -636,6 +692,8 @@ public static partial class MaterialKitEndpoints
             return Results.Ok(new
             {
                 enqueuedCount = jobIds.Count,
+                i2vCount,
+                t2vCount,
                 cappedByLimit,
                 jobIds,
                 perKitSummary
@@ -653,7 +711,7 @@ public static partial class MaterialKitEndpoints
         return dict;
     }
 
-    internal static object ToDto(MaterialKit k, Dictionary<string, int> coverage, int assetCount)
+    internal static object ToDto(MaterialKit k, Dictionary<string, int> coverage, int assetCount, IReadOnlyList<string>? i2vReadyArchetypes = null)
     {
         var sellingPoints = JsonSerializer.Deserialize<List<string>>(k.SellingPointsJson) ?? [];
         var coveredArchetypes = coverage.Values.Count(v => v > 0);
@@ -679,8 +737,28 @@ public static partial class MaterialKitEndpoints
             coveredArchetypes,
             totalArchetypes = AllArchetypes.Length,
             totalClips = coverage.Values.Sum(),
-            assetCount
+            assetCount,
+            i2vReadyArchetypes = i2vReadyArchetypes ?? []
         };
+    }
+
+    internal const string I2vAnchorPrefix =
+        "Preserve the exact material texture, color, and pattern from the input reference image without altering surface details. ";
+
+    internal static Asset? ResolveShowroomImageForArchetype(
+        IReadOnlyList<Asset> kitAssets,
+        ShotArchetype targetArchetype,
+        bool fallbackToAnyKitImage)
+    {
+        var images = kitAssets.Where(a => a.MediaType == MediaType.Image).ToList();
+        if (images.Count == 0) return null;
+
+        var exact = images.FirstOrDefault(a => a.SuggestedArchetype == targetArchetype);
+        if (exact is not null) return exact;
+
+        if (!fallbackToAnyKitImage) return null;
+
+        return images.FirstOrDefault(a => a.SuggestedArchetype == null || a.SuggestedArchetype == ShotArchetype.HookMacro);
     }
 
     internal static IReadOnlyList<ShotArchetype> ResolveTargetArchetypes(
