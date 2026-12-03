@@ -23,6 +23,12 @@ public interface IMediaTool
     Task ExtractPosterAsync(string videoPath, double atSeconds, string outJpgPath, CancellationToken ct = default);
     Task ExtractImageThumbAsync(string imagePath, string outJpgPath, CancellationToken ct = default);
     Task ExtractFrameAsync(string videoPath, int atMs, string outPngPath, CancellationToken ct = default);
+    Task AssembleFilterComplexAsync(
+        IReadOnlyList<string> inputPaths,
+        string filterComplex,
+        string outputPath,
+        TimeSpan timeout,
+        CancellationToken ct = default);
 }
 
 public sealed class FfmpegMediaTool(
@@ -107,6 +113,27 @@ public sealed class FfmpegMediaTool(
         var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, ct);
         if (code != 0 || !File.Exists(outPngPath))
             throw new InvalidOperationException($"ffmpeg frame extract failed ({code}): {stderr}");
+    }
+
+    public async Task AssembleFilterComplexAsync(
+        IReadOnlyList<string> inputPaths,
+        string filterComplex,
+        string outputPath,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
+        var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
+
+        var inputs = string.Join(" ", inputPaths.Select(p => $"-i \"{p}\""));
+        var args = $"-y {inputs} -filter_complex \"{filterComplex}\" -map \"[outv]\" -an -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart \"{outputPath}\"";
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout);
+
+        var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, timeoutCts.Token);
+        if (code != 0 || !File.Exists(outputPath))
+            throw new InvalidOperationException($"ffmpeg reel assembly failed ({code}): {stderr}");
     }
 
     private string ResolveTool(string configured)

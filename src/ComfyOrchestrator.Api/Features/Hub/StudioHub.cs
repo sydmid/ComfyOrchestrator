@@ -43,6 +43,8 @@ public sealed record JobProgressEvent(
 public sealed record QueueReorderedEvent(long Seq, IReadOnlyList<Guid> OrderedPendingIds);
 public sealed record ClipReadyEvent(long Seq, Guid ClipId, Guid JobId, string PosterUrl);
 public sealed record StudioAlertEvent(long Seq, string Level, string Code, string Message);
+public sealed record ReelAssembledEvent(long Seq, Guid ReelId, Guid MaterialKitId, string Status, double? ActualDurationSec, string? VideoUrl);
+public sealed record ReelAssemblyFailedEvent(long Seq, Guid ReelId, Guid MaterialKitId, string Error);
 
 public interface IStudioEventBus
 {
@@ -54,6 +56,8 @@ public interface IStudioEventBus
     Task PublishQueueReorderedAsync(QueueReorderedEvent ev, CancellationToken ct = default);
     Task PublishClipReadyAsync(ClipReadyEvent ev, CancellationToken ct = default);
     Task PublishAlertAsync(StudioAlertEvent ev, CancellationToken ct = default);
+    Task PublishReelAssembledAsync(ReelAssembledEvent ev, CancellationToken ct = default);
+    Task PublishReelAssemblyFailedAsync(ReelAssemblyFailedEvent ev, CancellationToken ct = default);
 }
 
 public sealed class StudioHubNotifier(IHubContext<StudioHub> hub) : IStudioEventBus
@@ -82,6 +86,12 @@ public sealed class StudioHubNotifier(IHubContext<StudioHub> hub) : IStudioEvent
 
     public Task PublishAlertAsync(StudioAlertEvent ev, CancellationToken ct = default)
         => hub.Clients.All.SendAsync("Alert", ev, ct);
+
+    public Task PublishReelAssembledAsync(ReelAssembledEvent ev, CancellationToken ct = default)
+        => hub.Clients.All.SendAsync("ReelAssembled", ev, ct);
+
+    public Task PublishReelAssemblyFailedAsync(ReelAssemblyFailedEvent ev, CancellationToken ct = default)
+        => hub.Clients.All.SendAsync("ReelAssemblyFailed", ev, ct);
 }
 
 public sealed class StudioHub(Server.ServerStatusMonitor statusMonitor) : Microsoft.AspNetCore.SignalR.Hub

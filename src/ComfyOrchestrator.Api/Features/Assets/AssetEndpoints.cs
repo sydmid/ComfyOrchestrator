@@ -12,7 +12,7 @@ public sealed record PatchAssetRequest(
     List<string>? Tags = null,
     Guid? MaterialKitId = null,
     bool ClearMaterialKit = false,
-    ShotArchetype? SuggestedArchetype = null,
+    string? SuggestedArchetype = null,
     bool ClearSuggestedArchetype = false,
     bool? IsReusableMotionRef = null);
 public sealed record ExtractFrameRequest(Guid ClipId, int AtMs = 0);
@@ -160,7 +160,7 @@ public static class AssetEndpoints
             if (req.ClearMaterialKit) a.MaterialKitId = null;
             else if (req.MaterialKitId.HasValue) a.MaterialKitId = req.MaterialKitId.Value;
             if (req.ClearSuggestedArchetype) a.SuggestedArchetype = null;
-            else if (req.SuggestedArchetype.HasValue) a.SuggestedArchetype = req.SuggestedArchetype.Value;
+            else if (!string.IsNullOrWhiteSpace(req.SuggestedArchetype) && Enum.TryParse<ShotArchetype>(req.SuggestedArchetype, true, out var arch)) a.SuggestedArchetype = arch;
             if (req.IsReusableMotionRef.HasValue) a.IsReusableMotionRef = req.IsReusableMotionRef.Value;
 
             if (req.Tags is not null)

@@ -1,0 +1,263 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json.Nodes;
+using ComfyOrchestrator.Api.Infrastructure.Media;
+using ComfyOrchestrator.Api.Infrastructure.Options;
+using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Api.Infrastructure.Storage;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
+using Shouldly;
+using Xunit;
+
+namespace ComfyOrchestrator.IntegrationTests;
+
+[Trait("Category", "Integration")]
+public sealed class ReelAssemblyIntegrationTests : IAsyncLifetime
+{
+    private string _tempRoot = null!;
+    private WebApplicationFactory<ComfyOrchestrator.Api.ApiEntryPoint> _factory = null!;
+    private HttpClient _http = null!;
+
+    public ValueTask InitializeAsync()
+    {
+        _tempRoot = Path.Combine(Path.GetTempPath(), $"comfy_orch_r2_{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempRoot);
+
+        _factory = new WebApplicationFactory<ComfyOrchestrator.Api.ApiEntryPoint>()
+            .WithWebHostBuilder(b =>
+            {
+                b.UseEnvironment("Testing");
+                b.UseSetting("Storage:MediaRoot", _tempRoot);
+                b.UseSetting("ComfyUi:BaseUrl", "http://127.0.0.1:59999");
+                b.UseSetting("ComfyUi:HeartbeatSeconds", "60");
+                b.UseSetting("Media:FfmpegPath", "ffmpeg");
+                b.UseSetting("Media:FfprobePath", "ffprobe");
+            });
+
+        _http = _factory.CreateClient();
+        return ValueTask.CompletedTask;
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _http.Dispose();
+        await _factory.DisposeAsync();
+        SqliteConnection.ClearAllPools();
+        if (Directory.Exists(_tempRoot))
+            Directory.Delete(_tempRoot, recursive: true);
+    }
+
+    [Fact]
+    public async Task R2_AssembleSilentReel_StripsAudio_Normalizes1080x1920_AndGeneratesCueSheet()
+    {
+        // 1. Create MaterialKit
+        var kitRes = await _http.PostAsJsonAsync("/api/material-kits", new
+        {
+            nameEn = "Travertine Ivory",
+            nameFa = "تراورتن عاجی",
+            sellingPoints = new[] { "مقاوم در برابر رطوبت", "بافت طبیعی سنگ", "اجرای سریع و تمیز" },
+            ctaTextFa = "برای دریافت سمپل دایرکت بدید"
+        });
+        kitRes.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var kitJson = await kitRes.Content.ReadFromJsonAsync<JsonObject>();
+        var kitId = Guid.Parse(kitJson!["id"]!.GetValue<string>());
+
+        // 2. Generate 3 tiny synthetic MP4s via ffmpeg lavfi (including one with audio to prove -an strips it)
+        var clipSpecs = new[]
+        {
+            (Arch: ShotArchetype.HookMacro, Size: "320x240", DurSec: 3.0, WithAudio: true, Prompt: "Macro pores"),
+            (Arch: ShotArchetype.HeroLuxury, Size: "540x960", DurSec: 3.0, WithAudio: false, Prompt: "Luxury lobby"),
+            (Arch: ShotArchetype.AmbientCloser, Size: "480x360", DurSec: 3.0, WithAudio: false, Prompt: "Warm dusk room")
+        };
+
+        var clipIds = new List<Guid>();
+        using (var scope = _factory.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<StudioDbContext>();
+            var now = DateTimeOffset.UtcNow;
+
+            var tpl = new WorkflowTemplate
+            {
+                Id = Guid.CreateVersion7(),
+                Key = "synth-t2v",
+                Version = 1,
+                Kind = TemplateKind.T2v,
+                DisplayName = "Synth",
+                WorkflowJson = "{}",
+                WorkflowSha256 = Guid.NewGuid().ToString("N"),
+                DescriptorJson = "{}",
+                IsActive = true,
+                CreatedAt = now
+            };
+            db.WorkflowTemplates.Add(tpl);
+
+            for (var i = 0; i < clipSpecs.Length; i++)
+            {
+                var spec = clipSpecs[i];
+                var clipId = Guid.CreateVersion7();
+                var relPath = $"clips/test/{clipId:N}.mp4";
+                var absPath = Path.Combine(_tempRoot, relPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(absPath)!);
+
+                await GenerateSyntheticMp4Async(absPath, spec.Size, spec.DurSec, spec.WithAudio);
+
+                var job = new Job
+                {
+                    Id = Guid.CreateVersion7(),
+                    ProjectId = StorageInitializer.DefaultProjectId,
+                    TemplateId = tpl.Id,
+                    ParamsJson = "{}",
+                    State = JobState.Completed,
+                    QueueOrder = (i + 1) * 1024L,
+                    MaterialKitId = kitId,
+                    ShotArchetype = spec.Arch,
+                    VisualCueSummary = spec.Prompt,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                var run = new JobRun
+                {
+                    Id = Guid.CreateVersion7(),
+                    JobId = job.Id,
+                    AttemptNo = 1,
+                    ServerKey = "synth",
+                    ClientId = "synth",
+                    PromptId = Guid.NewGuid().ToString("N"),
+                    State = JobRunState.Succeeded,
+                    ResolvedWorkflowJson = "{}"
+                };
+                var clip = new OutputClip
+                {
+                    Id = clipId,
+                    JobId = job.Id,
+                    JobRunId = run.Id,
+                    ProjectId = StorageInitializer.DefaultProjectId,
+                    Status = ClipStatus.Approved,
+                    StatusChangedAt = now,
+                    StoragePath = relPath,
+                    PosterPath = relPath,
+                    Sha256 = Guid.NewGuid().ToString("N"),
+                    SizeBytes = new FileInfo(absPath).Length,
+                    DurationMs = (int)(spec.DurSec * 1000),
+                    Width = 320,
+                    Height = 240,
+                    Fps = 24,
+                    VideoCodec = "h264",
+                    HasAudio = spec.WithAudio,
+                    Prompt = spec.Prompt,
+                    TemplateKey = "synth-t2v",
+                    TemplateVersion = 1,
+                    SourceFile = "synth.mp4",
+                    MaterialKitId = kitId,
+                    ShotArchetype = spec.Arch,
+                    VisualCueSummary = spec.Prompt,
+                    IngestedAt = now
+                };
+
+                db.Jobs.Add(job);
+                db.JobRuns.Add(run);
+                db.OutputClips.Add(clip);
+                clipIds.Add(clipId);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        // 3. Auto-draft reel
+        var draftRes = await _http.PostAsJsonAsync("/api/reels/auto-draft", new
+        {
+            materialKitId = kitId,
+            title = "Travertine 6s Test",
+            targetDurationSec = 6.0,
+            farsiWordsPerSec = 2.6
+        });
+        draftRes.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var draftJson = await draftRes.Content.ReadFromJsonAsync<JsonObject>();
+        var reelId = Guid.Parse(draftJson!["id"]!.GetValue<string>());
+        draftJson["slots"]!.AsArray().Count.ShouldBe(3);
+
+        // 4. Update explicit trims summing to 4.5s (1.5 + 1.2 + 1.8)
+        var putSlotsRes = await _http.PutAsJsonAsync($"/api/reels/{reelId}/slots", new
+        {
+            slots = new object[]
+            {
+                new { outputClipId = clipIds[0], shotArchetype = "HookMacro", trimStartSec = 0.0, trimEndSec = 1.5, visualCueOverride = "Macro zoom", sellingPointIndex = 0 },
+                new { outputClipId = clipIds[1], shotArchetype = "HeroLuxury", trimStartSec = 0.5, trimEndSec = 1.7, visualCueOverride = "Lobby wide", sellingPointIndex = 1 },
+                new { outputClipId = clipIds[2], shotArchetype = "AmbientCloser", trimStartSec = 0.2, trimEndSec = 2.0, visualCueOverride = "Evening glow", sellingPointIndex = 2 }
+            }
+        });
+        putSlotsRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // 5. Assemble silent MP4 + cue sheet
+        var assembleRes = await _http.PostAsJsonAsync($"/api/reels/{reelId}/assemble", new { });
+        assembleRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var assembled = await assembleRes.Content.ReadFromJsonAsync<JsonObject>();
+        assembled!["status"]!.GetValue<string>().ShouldBe("Ready");
+        var actualDur = assembled["actualDurationSec"]!.GetValue<double>();
+        actualDur.ShouldBeInRange(4.3, 4.7);
+
+        // 6. Verify MP4 via ffprobe (1080x1920, 0 audio streams)
+        var mp4Abs = Path.Combine(_tempRoot, "reels", reelId.ToString("N"), "silent_reel.mp4");
+        File.Exists(mp4Abs).ShouldBeTrue();
+
+        var mediaTool = _factory.Services.GetRequiredService<IMediaTool>();
+        var probe = await mediaTool.ProbeAsync(mp4Abs);
+        probe.Width.ShouldBe(1080);
+        probe.Height.ShouldBe(1920);
+        probe.HasAudio.ShouldBeFalse();
+        (probe.DurationMs / 1000.0).ShouldBeInRange(4.3, 4.7);
+
+        // 7. Verify video stream endpoint
+        var videoRes = await _http.GetAsync($"/api/reels/{reelId}/video");
+        videoRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        videoRes.Content.Headers.ContentType!.MediaType.ShouldBe("video/mp4");
+
+        // 8. Verify cue sheet endpoint & files on disk
+        var cueRes = await _http.GetFromJsonAsync<JsonObject>($"/api/reels/{reelId}/cue-sheet");
+        cueRes!["cueSheet"]!["beats"]!.AsArray().Count.ShouldBe(3);
+        cueRes["cueSheet"]!["beats"]![0]!["timecodeRange"]!.GetValue<string>().ShouldBe("00:00.0–00:01.5");
+        cueRes["cueSheet"]!["beats"]![1]!["timecodeRange"]!.GetValue<string>().ShouldBe("00:01.5–00:02.7");
+        cueRes["cueSheet"]!["beats"]![2]!["timecodeRange"]!.GetValue<string>().ShouldBe("00:02.7–00:04.5");
+        cueRes["cueSheet"]!["beats"]![0]!["maxFarsiWords"]!.GetValue<int>().ShouldBe(3);
+
+        var promptMd = cueRes["elevenLabsPromptMarkdown"]!.GetValue<string>();
+        promptMd.ShouldContain("تراورتن عاجی");
+        promptMd.ShouldContain("<break time=\"0.2s\" />");
+        promptMd.ShouldContain("00:00.0–00:01.5");
+
+        File.Exists(Path.Combine(_tempRoot, "reels", reelId.ToString("N"), "cue_sheet.json")).ShouldBeTrue();
+        File.Exists(Path.Combine(_tempRoot, "reels", reelId.ToString("N"), "elevenlabs_prompt.md")).ShouldBeTrue();
+    }
+
+    private static async Task GenerateSyntheticMp4Async(string outPath, string size, double durationSec, bool withAudio)
+    {
+        var durStr = durationSec.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        var args = withAudio
+            ? $"-y -f lavfi -i testsrc=duration={durStr}:size={size}:rate=24 -f lavfi -i sine=frequency=440:duration={durStr} -c:v libx264 -pix_fmt yuv420p -c:a aac \"{outPath}\""
+            : $"-y -f lavfi -i testsrc=duration={durStr}:size={size}:rate=24 -c:v libx264 -pix_fmt yuv420p -an \"{outPath}\"";
+
+        using var proc = new Process
+        {
+            StartInfo = new ProcessStartInfo
+            {
+                FileName = "ffmpeg",
+                Arguments = args,
+                UseShellExecute = false,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                CreateNoWindow = true
+            }
+        };
+        proc.Start();
+        var stderr = await proc.StandardError.ReadToEndAsync();
+        await proc.WaitForExitAsync();
+        if (proc.ExitCode != 0)
+            throw new InvalidOperationException($"Synthetic ffmpeg failed: {stderr}");
+    }
+}

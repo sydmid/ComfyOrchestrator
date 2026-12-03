@@ -6,6 +6,7 @@ using ComfyOrchestrator.Api.Features.Jobs;
 using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Api.Features.Organization;
 using ComfyOrchestrator.Api.Features.Queue;
+using ComfyOrchestrator.Api.Features.Reels;
 using ComfyOrchestrator.Api.Features.Server;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Media;
@@ -75,6 +76,8 @@ builder.Services.AddSingleton<IAssetTransferStrategy, HttpUploadStrategy>();
 builder.Services.AddSingleton<IAssetTransferStrategy, SharedPathStrategy>();
 builder.Services.AddScoped<AssetService>();
 builder.Services.AddScoped<IngestPipeline>();
+builder.Services.AddScoped<ReelAssemblerService>();
+builder.Services.AddScoped<ReelCueSheetGenerator>();
 builder.Services.AddHostedService<HeartbeatService>();
 builder.Services.AddHostedService<GpuWorker>();
 
@@ -111,6 +114,7 @@ app.MapBatchEndpoints();
 app.MapClipEndpoints();
 app.MapOrganizationEndpoints();
 app.MapMaterialKitEndpoints();
+app.MapReelEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {

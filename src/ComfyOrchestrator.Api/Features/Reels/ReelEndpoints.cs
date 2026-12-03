@@ -1,0 +1,444 @@
+using ComfyOrchestrator.Api.Features.Hub;
+using ComfyOrchestrator.Api.Features.MaterialKits;
+using ComfyOrchestrator.Api.Infrastructure.Options;
+using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Options;
+
+namespace ComfyOrchestrator.Api.Features.Reels;
+
+public sealed record AutoDraftReelRequest(
+    Guid MaterialKitId,
+    string? Title = null,
+    double TargetDurationSec = 15.0,
+    double FarsiWordsPerSec = 2.6);
+
+public sealed record ReelSlotInput(
+    Guid OutputClipId,
+    string ShotArchetype,
+    double TrimStartSec,
+    double TrimEndSec,
+    string? VisualCueOverride = null,
+    int? SellingPointIndex = null);
+
+public sealed record UpdateReelSlotsRequest(
+    string? Title = null,
+    double? TargetDurationSec = null,
+    double? FarsiWordsPerSec = null,
+    List<ReelSlotInput>? Slots = null);
+
+public static class ReelEndpoints
+{
+    public static IEndpointRouteBuilder MapReelEndpoints(this IEndpointRouteBuilder app)
+    {
+        var group = app.MapGroup("/api/reels");
+
+        group.MapPost("/auto-draft", async (
+            AutoDraftReelRequest req,
+            StudioDbContext db,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            var kit = await db.MaterialKits.AsNoTracking().FirstOrDefaultAsync(k => k.Id == req.MaterialKitId, ct);
+            if (kit is null) return Results.NotFound(new { error = "Material kit not found." });
+
+            var clips = await db.OutputClips.AsNoTracking()
+                .Where(c => c.DeletedAt == null && c.MaterialKitId == req.MaterialKitId && c.ShotArchetype != null && c.DurationMs > 0)
+                .ToListAsync(ct);
+
+            var selected = new List<(ShotArchetype Arch, OutputClip Clip)>();
+            foreach (var arch in MaterialKitEndpoints.AllArchetypes)
+            {
+                var best = clips
+                    .Where(c => c.ShotArchetype == arch)
+                    .OrderByDescending(c => StatusRank(c.Status))
+                    .ThenByDescending(c => c.Id)
+                    .FirstOrDefault();
+                if (best is not null)
+                    selected.Add((arch, best));
+            }
+
+            if (selected.Count == 0)
+                return Results.BadRequest(new { error = "No categorized clips found for this Material Kit." });
+
+            var targetDur = Math.Clamp(req.TargetDurationSec, 2.0, 60.0);
+            var wordsPerSec = Math.Clamp(req.FarsiWordsPerSec, 1.0, 5.0);
+            var totalAvailSec = selected.Sum(x => x.Clip.DurationMs / 1000.0);
+            var perSlotTarget = targetDur / selected.Count;
+
+            var now = timeProvider.GetUtcNow();
+            var reel = new ReelDraft
+            {
+                Id = Guid.CreateVersion7(),
+                MaterialKitId = kit.Id,
+                Title = string.IsNullOrWhiteSpace(req.Title) ? $"{kit.NameEn} — 15s Reel" : req.Title.Trim(),
+                TargetDurationSec = targetDur,
+                FarsiWordsPerSec = wordsPerSec,
+                Status = ReelDraftStatus.Draft,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            // Two-pass proportional trim distribution so shorter clips don't leave deficit when longer clips have headroom
+            var durations = new double[selected.Count];
+            var maxDurs = selected.Select(x => Math.Round(x.Clip.DurationMs / 1000.0, 3)).ToArray();
+            if (totalAvailSec <= targetDur)
+            {
+                for (var i = 0; i < selected.Count; i++)
+                    durations[i] = maxDurs[i];
+            }
+            else
+            {
+                var remainingTarget = targetDur;
+                var remainingIndices = Enumerable.Range(0, selected.Count).ToList();
+                while (remainingIndices.Count > 0)
+                {
+                    var share = remainingTarget / remainingIndices.Count;
+                    var cappedAny = false;
+                    var nextRemaining = new List<int>();
+                    foreach (var idx in remainingIndices)
+                    {
+                        if (maxDurs[idx] <= share)
+                        {
+                            durations[idx] = maxDurs[idx];
+                            remainingTarget -= maxDurs[idx];
+                            cappedAny = true;
+                        }
+                        else
+                        {
+                            nextRemaining.Add(idx);
+                        }
+                    }
+                    if (!cappedAny)
+                    {
+                        foreach (var idx in nextRemaining)
+                            durations[idx] = Math.Round(share, 3);
+                        break;
+                    }
+                    remainingIndices = nextRemaining;
+                }
+            }
+
+            for (var i = 0; i < selected.Count; i++)
+            {
+                var (arch, clip) = selected[i];
+                var trimEnd = Math.Max(0.1, Math.Min(maxDurs[i], Math.Round(durations[i], 3)));
+                reel.Slots.Add(new ReelSlot
+                {
+                    Id = Guid.CreateVersion7(),
+                    ReelDraftId = reel.Id,
+                    OrderIndex = i,
+                    OutputClipId = clip.Id,
+                    ShotArchetype = arch,
+                    TrimStartSec = 0,
+                    TrimEndSec = trimEnd,
+                    VisualCueOverride = clip.VisualCueSummary,
+                    SellingPointIndex = i
+                });
+            }
+
+            db.ReelDrafts.Add(reel);
+            await db.SaveChangesAsync(ct);
+
+            return Results.Created($"/api/reels/{reel.Id}", await LoadReelDetailAsync(db, reel.Id, ct));
+        });
+
+        group.MapGet("/", async (StudioDbContext db, Guid? materialKitId, CancellationToken ct) =>
+        {
+            var query = db.ReelDrafts.AsNoTracking()
+                .Include(r => r.MaterialKit)
+                .Include(r => r.Slots)
+                .AsQueryable();
+
+            if (materialKitId.HasValue)
+                query = query.Where(r => r.MaterialKitId == materialKitId.Value);
+
+            var reels = await query.OrderByDescending(r => r.CreatedAt).ToListAsync(ct);
+            return Results.Ok(reels.Select(r => new
+            {
+                r.Id,
+                r.MaterialKitId,
+                materialNameEn = r.MaterialKit?.NameEn,
+                materialNameFa = r.MaterialKit?.NameFa,
+                r.Title,
+                r.TargetDurationSec,
+                r.FarsiWordsPerSec,
+                status = r.Status.ToString(),
+                r.ActualDurationSec,
+                r.ErrorMessage,
+                slotCount = r.Slots.Count,
+                plannedDurationSec = Math.Round(r.Slots.Sum(s => Math.Max(0, s.TrimEndSec - s.TrimStartSec)), 3),
+                videoUrl = r.Status == ReelDraftStatus.Ready ? $"/api/reels/{r.Id}/video" : null,
+                r.CreatedAt,
+                r.UpdatedAt
+            }));
+        });
+
+        group.MapGet("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>
+        {
+            var detail = await LoadReelDetailAsync(db, id, ct);
+            return detail is null ? Results.NotFound() : Results.Ok(detail);
+        });
+
+        group.MapPut("/{id:guid}/slots", async (
+            Guid id,
+            UpdateReelSlotsRequest req,
+            StudioDbContext db,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            var reel = await db.ReelDrafts.Include(r => r.Slots).FirstOrDefaultAsync(r => r.Id == id, ct);
+            if (reel is null) return Results.NotFound();
+
+            if (!string.IsNullOrWhiteSpace(req.Title))
+                reel.Title = req.Title.Trim();
+            if (req.TargetDurationSec.HasValue)
+                reel.TargetDurationSec = Math.Clamp(req.TargetDurationSec.Value, 2.0, 60.0);
+            if (req.FarsiWordsPerSec.HasValue)
+                reel.FarsiWordsPerSec = Math.Clamp(req.FarsiWordsPerSec.Value, 1.0, 5.0);
+
+            if (req.Slots is not null)
+            {
+                if (req.Slots.Count == 0)
+                    return Results.BadRequest(new { error = "Slots cannot be empty." });
+
+                var clipIds = req.Slots.Select(s => s.OutputClipId).Distinct().ToList();
+                var clips = await db.OutputClips.AsNoTracking()
+                    .Where(c => clipIds.Contains(c.Id) && c.DeletedAt == null)
+                    .ToDictionaryAsync(c => c.Id, ct);
+
+                for (var i = 0; i < req.Slots.Count; i++)
+                {
+                    var s = req.Slots[i];
+                    if (!clips.TryGetValue(s.OutputClipId, out var clip))
+                        return Results.BadRequest(new { error = $"Clip {s.OutputClipId} not found." });
+
+                    var maxSec = clip.DurationMs / 1000.0;
+                    if (s.TrimStartSec < 0 || s.TrimEndSec <= s.TrimStartSec || (maxSec > 0 && s.TrimEndSec > maxSec + 0.05))
+                        return Results.BadRequest(new { error = $"Invalid trim range on slot {i} ({s.TrimStartSec:0.###}..{s.TrimEndSec:0.###}s, clip duration {maxSec:0.###}s)." });
+                }
+
+                db.ReelSlots.RemoveRange(reel.Slots);
+                reel.Slots.Clear();
+
+                for (var i = 0; i < req.Slots.Count; i++)
+                {
+                    var s = req.Slots[i];
+                    if (!Enum.TryParse<ShotArchetype>(s.ShotArchetype, true, out var arch))
+                        return Results.BadRequest(new { error = $"Invalid ShotArchetype '{s.ShotArchetype}' on slot {i}." });
+
+                    var slot = new ReelSlot
+                    {
+                        Id = Guid.CreateVersion7(),
+                        ReelDraftId = reel.Id,
+                        OrderIndex = i,
+                        OutputClipId = s.OutputClipId,
+                        ShotArchetype = arch,
+                        TrimStartSec = Math.Round(s.TrimStartSec, 3),
+                        TrimEndSec = Math.Round(s.TrimEndSec, 3),
+                        VisualCueOverride = s.VisualCueOverride,
+                        SellingPointIndex = s.SellingPointIndex
+                    };
+                    db.ReelSlots.Add(slot);
+                }
+
+                reel.Status = ReelDraftStatus.Draft;
+                reel.ErrorMessage = null;
+            }
+
+            reel.UpdatedAt = timeProvider.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+
+            return Results.Ok(await LoadReelDetailAsync(db, id, ct));
+        });
+
+        group.MapDelete("/{id:guid}", async (
+            Guid id,
+            StudioDbContext db,
+            IOptions<StorageOptions> storage,
+            CancellationToken ct) =>
+        {
+            var reel = await db.ReelDrafts.FirstOrDefaultAsync(r => r.Id == id, ct);
+            if (reel is null) return Results.NotFound();
+
+            db.ReelDrafts.Remove(reel);
+            await db.SaveChangesAsync(ct);
+
+            var dir = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), "reels", id.ToString("N"));
+            if (Directory.Exists(dir))
+            {
+                try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
+            }
+
+            return Results.NoContent();
+        });
+
+        group.MapPost("/{id:guid}/assemble", async (
+            Guid id,
+            StudioDbContext db,
+            ReelAssemblerService assembler,
+            ReelCueSheetGenerator cueGen,
+            IStudioEventBus bus,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            var reel = await db.ReelDrafts
+                .Include(r => r.MaterialKit)
+                .Include(r => r.Slots)
+                    .ThenInclude(s => s.OutputClip)
+                .FirstOrDefaultAsync(r => r.Id == id, ct);
+            if (reel is null) return Results.NotFound();
+            if (reel.MaterialKit is null) return Results.BadRequest(new { error = "Material kit missing." });
+
+            var orderedSlots = reel.Slots.OrderBy(s => s.OrderIndex).ToList();
+            reel.Status = ReelDraftStatus.Assembling;
+            reel.ErrorMessage = null;
+            reel.UpdatedAt = timeProvider.GetUtcNow();
+            await db.SaveChangesAsync(ct);
+
+            try
+            {
+                var assembly = await assembler.AssembleSilentReelAsync(reel, orderedSlots, ct);
+                var cue = await cueGen.GenerateAsync(reel, reel.MaterialKit, orderedSlots, ct);
+
+                reel.Status = ReelDraftStatus.Ready;
+                reel.OutputMp4Path = assembly.RelMp4Path;
+                reel.CueSheetJsonPath = cue.RelCueSheetJsonPath;
+                reel.ElevenLabsPromptPath = cue.RelElevenLabsPromptPath;
+                reel.ActualDurationSec = assembly.ActualDurationSec;
+                reel.ErrorMessage = null;
+                reel.UpdatedAt = timeProvider.GetUtcNow();
+                await db.SaveChangesAsync(ct);
+
+                var videoUrl = $"/api/reels/{reel.Id}/video";
+                await bus.PublishReelAssembledAsync(new ReelAssembledEvent(
+                    bus.NextSeq(), reel.Id, reel.MaterialKitId, reel.Status.ToString(), reel.ActualDurationSec, videoUrl), ct);
+
+                return Results.Ok(await LoadReelDetailAsync(db, reel.Id, ct));
+            }
+            catch (Exception ex)
+            {
+                reel.Status = ReelDraftStatus.Failed;
+                reel.ErrorMessage = ex.Message;
+                reel.UpdatedAt = timeProvider.GetUtcNow();
+                await db.SaveChangesAsync(ct);
+
+                await bus.PublishReelAssemblyFailedAsync(new ReelAssemblyFailedEvent(
+                    bus.NextSeq(), reel.Id, reel.MaterialKitId, ex.Message), ct);
+
+                return Results.Problem(detail: ex.Message, statusCode: StatusCodes.Status400BadRequest, title: "Reel assembly failed");
+            }
+        });
+
+        group.MapGet("/{id:guid}/video", async (
+            Guid id,
+            StudioDbContext db,
+            IOptions<StorageOptions> storage,
+            CancellationToken ct) =>
+        {
+            var reel = await db.ReelDrafts.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+            if (reel is null || string.IsNullOrWhiteSpace(reel.OutputMp4Path))
+                return Results.NotFound();
+
+            var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), reel.OutputMp4Path);
+            if (!File.Exists(abs)) return Results.NotFound();
+
+            return Results.File(abs, "video/mp4", fileDownloadName: $"{reel.Id:N}_silent_reel.mp4", enableRangeProcessing: true);
+        });
+
+        group.MapGet("/{id:guid}/cue-sheet", async (
+            Guid id,
+            StudioDbContext db,
+            IOptions<StorageOptions> storage,
+            CancellationToken ct) =>
+        {
+            var reel = await db.ReelDrafts.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, ct);
+            if (reel is null || string.IsNullOrWhiteSpace(reel.CueSheetJsonPath) || string.IsNullOrWhiteSpace(reel.ElevenLabsPromptPath))
+                return Results.NotFound();
+
+            var root = Path.GetFullPath(storage.Value.MediaRoot);
+            var jsonAbs = Path.Combine(root, reel.CueSheetJsonPath);
+            var mdAbs = Path.Combine(root, reel.ElevenLabsPromptPath);
+            if (!File.Exists(jsonAbs) || !File.Exists(mdAbs))
+                return Results.NotFound();
+
+            var jsonNode = System.Text.Json.Nodes.JsonNode.Parse(await File.ReadAllTextAsync(jsonAbs, ct));
+            var mdText = await File.ReadAllTextAsync(mdAbs, ct);
+
+            return Results.Ok(new
+            {
+                cueSheet = jsonNode,
+                elevenLabsPromptMarkdown = mdText
+            });
+        });
+
+        return app;
+    }
+
+    private static async Task<object?> LoadReelDetailAsync(StudioDbContext db, Guid id, CancellationToken ct)
+    {
+        var r = await db.ReelDrafts.AsNoTracking()
+            .Include(x => x.MaterialKit)
+            .Include(x => x.Slots)
+                .ThenInclude(s => s.OutputClip)
+            .FirstOrDefaultAsync(x => x.Id == id, ct);
+        if (r is null) return null;
+
+        var orderedSlots = r.Slots.OrderBy(s => s.OrderIndex).ToList();
+        return new
+        {
+            r.Id,
+            r.MaterialKitId,
+            materialKit = r.MaterialKit is null ? null : new
+            {
+                r.MaterialKit.Id,
+                r.MaterialKit.NameEn,
+                r.MaterialKit.NameFa,
+                r.MaterialKit.Slug,
+                r.MaterialKit.CtaTextFa,
+                sellingPoints = System.Text.Json.JsonSerializer.Deserialize<List<string>>(r.MaterialKit.SellingPointsJson) ?? []
+            },
+            r.Title,
+            r.TargetDurationSec,
+            r.FarsiWordsPerSec,
+            status = r.Status.ToString(),
+            r.ActualDurationSec,
+            r.ErrorMessage,
+            plannedDurationSec = Math.Round(orderedSlots.Sum(s => Math.Max(0, s.TrimEndSec - s.TrimStartSec)), 3),
+            videoUrl = r.Status == ReelDraftStatus.Ready ? $"/api/reels/{r.Id}/video" : null,
+            cueSheetUrl = r.Status == ReelDraftStatus.Ready ? $"/api/reels/{r.Id}/cue-sheet" : null,
+            r.CreatedAt,
+            r.UpdatedAt,
+            slots = orderedSlots.Select(s => new
+            {
+                s.Id,
+                s.OrderIndex,
+                s.OutputClipId,
+                shotArchetype = s.ShotArchetype.ToString(),
+                s.TrimStartSec,
+                s.TrimEndSec,
+                s.VisualCueOverride,
+                s.SellingPointIndex,
+                clip = s.OutputClip is null ? null : new
+                {
+                    s.OutputClip.Id,
+                    s.OutputClip.Prompt,
+                    s.OutputClip.DurationMs,
+                    s.OutputClip.Width,
+                    s.OutputClip.Height,
+                    status = s.OutputClip.Status.ToString(),
+                    videoUrl = $"/api/clips/{s.OutputClip.Id}/video",
+                    posterUrl = $"/api/clips/{s.OutputClip.Id}/poster"
+                }
+            })
+        };
+    }
+
+    private static int StatusRank(ClipStatus status) => status switch
+    {
+        ClipStatus.Approved => 3,
+        ClipStatus.Starred => 2,
+        ClipStatus.Inbox => 1,
+        _ => 0
+    };
+}

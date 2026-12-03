@@ -18,7 +18,7 @@ public sealed record PatchClipRequest(
     List<string>? Tags = null,
     Guid? MaterialKitId = null,
     bool ClearMaterialKit = false,
-    ShotArchetype? ShotArchetype = null,
+    string? ShotArchetype = null,
     bool ClearShotArchetype = false,
     string? VisualCueSummary = null);
 
@@ -167,7 +167,7 @@ public static class ClipEndpoints
             if (req.ClearMaterialKit) c.MaterialKitId = null;
             else if (req.MaterialKitId.HasValue) c.MaterialKitId = req.MaterialKitId.Value;
             if (req.ClearShotArchetype) c.ShotArchetype = null;
-            else if (req.ShotArchetype.HasValue) c.ShotArchetype = req.ShotArchetype.Value;
+            else if (!string.IsNullOrWhiteSpace(req.ShotArchetype) && Enum.TryParse<ShotArchetype>(req.ShotArchetype, true, out var arch)) c.ShotArchetype = arch;
             if (req.VisualCueSummary is not null) c.VisualCueSummary = req.VisualCueSummary;
 
             if (req.Tags is not null)
