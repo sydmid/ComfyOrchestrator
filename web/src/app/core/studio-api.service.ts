@@ -11,6 +11,7 @@ import {
   ReelCueSheetResponse,
   ReelDraftDetail,
   ReelDraftSummary,
+  ReelRecipe,
   ServerStatus,
   ShotArchetype,
   WorkflowTemplate,
@@ -221,7 +222,14 @@ export class StudioApiService {
     nameEn: string;
     nameFa: string;
     slug?: string;
+    category?: string;
+    preferredRecipeId?: string;
     sellingPoints?: string[];
+    hookClaimFa?: string;
+    durabilityClaimFa?: string;
+    useCaseClaimFa?: string;
+    luxuryClaimFa?: string;
+    comparisonClaimFa?: string;
     ctaTextFa?: string;
     defaultAspectRatio?: string;
   }): Observable<MaterialKit> {
@@ -234,7 +242,14 @@ export class StudioApiService {
       nameEn: string;
       nameFa: string;
       slug?: string;
+      category?: string;
+      preferredRecipeId?: string;
       sellingPoints?: string[];
+      hookClaimFa?: string;
+      durabilityClaimFa?: string;
+      useCaseClaimFa?: string;
+      luxuryClaimFa?: string;
+      comparisonClaimFa?: string;
       ctaTextFa?: string;
       defaultAspectRatio?: string;
     }
@@ -248,7 +263,7 @@ export class StudioApiService {
 
   enqueueMaterialKit(
     id: string,
-    body: { workflowTemplateId: string; seedsPerArchetype?: number; onlyMissingArchetypes?: boolean }
+    body: { workflowTemplateId: string; seedsPerArchetype?: number; onlyMissingArchetypes?: boolean; recipeId?: string; archetypes?: string[] }
   ): Observable<{ enqueuedCount: number; jobIds: string[]; skippedArchetypes: string[] }> {
     return this.http.post<{ enqueuedCount: number; jobIds: string[]; skippedArchetypes: string[] }>(
       `/api/material-kits/${id}/enqueue-kit`,
@@ -256,12 +271,39 @@ export class StudioApiService {
     );
   }
 
+  importMaterialKitsCsv(file: File): Observable<{ createdCount: number; updatedCount: number; skippedCount: number; errors: string[] }> {
+    const form = new FormData();
+    form.append('file', file);
+    return this.http.post<{ createdCount: number; updatedCount: number; skippedCount: number; errors: string[] }>(
+      '/api/material-kits/import-csv',
+      form
+    );
+  }
+
+  enqueueBulkMaterialKits(body: {
+    kitIds: string[];
+    workflowTemplateId: string;
+    seedsPerArchetype?: number;
+    maxTotalJobs?: number;
+    onlyMissingArchetypes?: boolean;
+  }): Observable<{ enqueuedCount: number; cappedByLimit: boolean; jobIds: string[]; perKitSummary: { kitId: string; nameEn: string; enqueued: number }[] }> {
+    return this.http.post<{ enqueuedCount: number; cappedByLimit: boolean; jobIds: string[]; perKitSummary: { kitId: string; nameEn: string; enqueued: number }[] }>(
+      '/api/material-kits/enqueue-bulk',
+      body
+    );
+  }
+
   // Reels
+  getReelRecipes(): Observable<ReelRecipe[]> {
+    return this.http.get<ReelRecipe[]>('/api/reels/recipes');
+  }
+
   autoDraftReel(body: {
     materialKitId: string;
     title?: string;
     targetDurationSec?: number;
     farsiWordsPerSec?: number;
+    recipeId?: string;
   }): Observable<ReelDraftDetail> {
     return this.http.post<ReelDraftDetail>('/api/reels/auto-draft', body);
   }

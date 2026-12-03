@@ -171,7 +171,13 @@ export type ShotArchetype =
   | 'PovDemo'
   | 'EdgeStrength'
   | 'SwatchGrid'
-  | 'AmbientCloser';
+  | 'AmbientCloser'
+  | 'DramaticReveal'
+  | 'TortureTest'
+  | 'MaterialCompare'
+  | 'BeforeAfterSpace'
+  | 'HandPickSwatch'
+  | 'DetailInstall';
 
 export const SHOT_ARCHETYPES: { value: ShotArchetype; shortLabel: string; label: string }[] = [
   { value: 'HookMacro', shortLabel: 'Hook', label: '1. Hook Macro' },
@@ -180,14 +186,56 @@ export const SHOT_ARCHETYPES: { value: ShotArchetype; shortLabel: string; label:
   { value: 'EdgeStrength', shortLabel: 'Edge', label: '4. Edge Strength' },
   { value: 'SwatchGrid', shortLabel: 'Swatch', label: '5. Swatch Grid' },
   { value: 'AmbientCloser', shortLabel: 'Closer', label: '6. Ambient Closer' },
+  { value: 'DramaticReveal', shortLabel: 'Reveal', label: '7. Dramatic Reveal' },
+  { value: 'TortureTest', shortLabel: 'Torture', label: '8. Torture Test' },
+  { value: 'MaterialCompare', shortLabel: 'Compare', label: '9. Material Compare' },
+  { value: 'BeforeAfterSpace', shortLabel: 'Before/After', label: '10. Before/After Space' },
+  { value: 'HandPickSwatch', shortLabel: 'HandPick', label: '11. Hand-Pick Swatch' },
+  { value: 'DetailInstall', shortLabel: 'Detail', label: '12. Detail Install' },
 ];
+
+export type MaterialCategory =
+  | 'Glass'
+  | 'StoneAndMarble'
+  | 'WoodAndFluted'
+  | 'WallPanel'
+  | 'Flooring'
+  | 'MetalAndHardware'
+  | 'FabricAndAcoustic'
+  | 'Other';
+
+export const MATERIAL_CATEGORIES: { value: MaterialCategory; label: string }[] = [
+  { value: 'Glass', label: 'Glass' },
+  { value: 'StoneAndMarble', label: 'Stone & Marble' },
+  { value: 'WoodAndFluted', label: 'Wood & Fluted' },
+  { value: 'WallPanel', label: 'Wall Panel' },
+  { value: 'Flooring', label: 'Flooring' },
+  { value: 'MetalAndHardware', label: 'Metal & Hardware' },
+  { value: 'FabricAndAcoustic', label: 'Fabric & Acoustic' },
+  { value: 'Other', label: 'Other' },
+];
+
+export interface ReelRecipe {
+  id: string;
+  name: string;
+  description: string;
+  totalDurationSec: number;
+  steps: { archetype: ShotArchetype; durationSec: number }[];
+}
 
 export interface MaterialKit {
   id: string;
   nameEn: string;
   nameFa: string;
   slug: string;
+  category: MaterialCategory;
+  preferredRecipeId?: string | null;
   sellingPoints: string[];
+  hookClaimFa?: string | null;
+  durabilityClaimFa?: string | null;
+  useCaseClaimFa?: string | null;
+  luxuryClaimFa?: string | null;
+  comparisonClaimFa?: string | null;
   ctaTextFa?: string | null;
   defaultAspectRatio: string;
   createdAt: string;

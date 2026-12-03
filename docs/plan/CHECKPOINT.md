@@ -81,3 +81,9 @@ All **open** — see register in `01 §3`. Resolved only via `05_REMOTE_SERVER_C
 - [x] **R2** FFmpeg 15s Silent Reel Assembler & ElevenLabs Farsi Cue Sheet Generator (8/8 UnitTests, 13/13 IntegrationTests)
 - [x] **R3** Angular Studio UI (Material Kits & Reel Assembler) (`tsc --noEmit` + `ng build` clean)
 - [x] **R4** Permanent Playwright E2E Verification & Final Cleanup (`reel-factory.spec.ts` + full suite 6/6 E2E, 8/8 Unit, 13/13 Integration, `check-clean.ps1` PASSED)
+
+### Reel Factory Stage 1 Scale Upgrade (S1 → S4)
+- [x] **S1** 12 Shot Archetypes, `MaterialCategory`, `ArchetypePromptLibrary`, EF migration `AddReelFactoryScale`
+- [x] **S2** 5 Rotating Reel Recipes (`ReelRecipeCatalog`, `GET /api/reels/recipes`) & Semantic Claim-to-Slot Mapping
+- [x] **S3** Bulk 300-Product CSV Importer (`import-csv`, `import-template.csv`) & `enqueue-bulk` Night-Run Scheduler
+- [x] **S4** Angular Studio UI Updates, `ReelFactoryScaleIntegrationTests`, `reel-factory.spec.ts` (7/7 E2E, 8/8 Unit, 14/14 Integration, `check-clean.ps1` PASSED)

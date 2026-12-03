@@ -8,6 +8,7 @@ import {
   ReelCueSheetResponse,
   ReelDraftDetail,
   ReelDraftSummary,
+  ReelRecipe,
   ReelSlotDto,
   SHOT_ARCHETYPES,
 } from '../../core/models';
@@ -81,6 +82,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             </div>
 
             <div class="header-actions">
+              <select class="input recipe-pick" aria-label="Re-draft recipe" [ngModel]="selectedRecipeId()" (ngModelChange)="selectedRecipeId.set($event)">
+                @for (r of recipes(); track r.id) {
+                  <option [value]="r.id">{{ r.name }}</option>
+                }
+              </select>
+              <button type="button" class="btn sm" (click)="redraftWithRecipe()">New Draft w/ Recipe</button>
               <button type="button" class="btn" data-testid="save-slots-btn" [disabled]="busy()" (click)="saveSlots()">
                 Save Slots
               </button>
@@ -291,6 +298,8 @@ export class ReelsPage implements OnInit, OnDestroy {
   private readonly subs: Subscription[] = [];
 
   readonly archetypes = SHOT_ARCHETYPES;
+  readonly recipes = signal<ReelRecipe[]>([]);
+  readonly selectedRecipeId = signal('discovery');
   readonly reels = signal<ReelDraftSummary[]>([]);
   readonly activeReel = signal<ReelDraftDetail | null>(null);
   readonly editableSlots = signal<ReelSlotDto[]>([]);
@@ -307,6 +316,7 @@ export class ReelsPage implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadReels();
+    this.api.getReelRecipes().subscribe(list => this.recipes.set(list));
     this.subs.push(
       this.route.paramMap.subscribe(pm => {
         const id = pm.get('id');
@@ -344,6 +354,19 @@ export class ReelsPage implements OnInit, OnDestroy {
 
   openReel(id: string): void {
     this.router.navigate(['/reels', id]);
+  }
+
+  redraftWithRecipe(): void {
+    const reel = this.activeReel();
+    if (!reel) return;
+    this.api.autoDraftReel({
+      materialKitId: reel.materialKitId,
+      recipeId: this.selectedRecipeId(),
+      targetDurationSec: reel.targetDurationSec,
+    }).subscribe(next => {
+      this.loadReels();
+      this.openReel(next.id);
+    });
   }
 
   loadReelDetail(id: string): void {

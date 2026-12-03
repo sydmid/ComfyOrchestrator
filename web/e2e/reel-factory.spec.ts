@@ -71,7 +71,7 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
       .toBe(6);
 
     await page.reload();
-    await expect(page.locator('[data-testid^="kit-card-"]').first()).toContainText('6/6 archetypes');
+    await expect(page.locator('[data-testid^="kit-card-"]').first()).toContainText('6/12 archetypes');
 
     // 3. Click "Auto-Draft 15s Reel" -> navigates to /reels/:id
     await page.locator('[data-testid^="kit-card-"]').first().getByTestId('auto-draft-reel-btn').click();
@@ -105,5 +105,73 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
 
     await page.getByTestId('copy-elevenlabs-btn').click();
     await expect(page.getByTestId('reel-msg')).toContainText('Copied ElevenLabs Farsi prompt');
+  });
+
+  test('Import 3-product UTF-8 Persian CSV, run durability recipe, and verify semantic claims in cue sheet', async ({
+    page,
+    request,
+  }) => {
+    const tplRes = await request.post(`${API_BASE}/api/templates/import`, {
+      data: { workflowJson: i2vWf, descriptorJson: i2vDesc, activate: true },
+    });
+    expect(tplRes.ok()).toBeTruthy();
+
+    // Fetch template CSV bytes from API
+    const csvRes = await request.get(`${API_BASE}/api/material-kits/import-template.csv`);
+    expect(csvRes.ok()).toBeTruthy();
+    const csvBytes = await csvRes.body();
+
+    // 1. Open Import CSV modal and upload CSV
+    await page.goto('/material-kits');
+    await expect(page.getByTestId('server-badge')).toContainText('Connected');
+
+    await page.getByTestId('open-csv-modal-btn').click();
+    await expect(page.getByTestId('csv-import-modal')).toBeVisible();
+    await page.getByTestId('csv-file-input').setInputFiles({
+      name: 'catalog.csv',
+      mimeType: 'text/csv',
+      buffer: csvBytes,
+    });
+    await expect(page.getByTestId('csv-import-summary')).toContainText('Created 3, updated 0, skipped 0');
+    await page.getByTestId('csv-import-modal').getByRole('button', { name: '✕' }).click();
+
+    await expect(page.locator('[data-testid^="kit-card-"]')).toHaveCount(3);
+    const wireCard = page.locator('[data-testid^="kit-card-"]').filter({ hasText: 'Wire-Mesh Laminated Glass' });
+    await expect(wireCard).toContainText('شیشه‌ی سیمی');
+
+    // 2. Upload swatch & queue missing shots for 'durability' recipe
+    await wireCard.locator('input[type="file"]').setInputFiles({
+      name: 'wire-swatch.png',
+      mimeType: 'image/png',
+      buffer: tinyPng,
+    });
+    await expect(page.getByTestId('kit-msg')).toContainText('Uploaded wire-swatch.png');
+
+    await wireCard.getByTestId('queue-missing-btn').click();
+    await expect(page.getByTestId('kit-msg')).toContainText('Queued 6 missing shot(s)');
+
+    await expect
+      .poll(
+        async () => {
+          const kits = await (await request.get(`${API_BASE}/api/material-kits`)).json();
+          const wire = kits.find((k: { slug: string }) => k.slug === 'wire-mesh-laminated-glass');
+          return wire?.coveredArchetypes ?? 0;
+        },
+        { timeout: 35_000, intervals: [300] }
+      )
+      .toBe(6);
+
+    await page.reload();
+    await wireCard.getByTestId('auto-draft-reel-btn').click();
+    await expect(page).toHaveURL(/\/reels\/.+/);
+    await expect(page.getByTestId('reel-slot-0')).toContainText('TortureTest');
+    await expect(page.getByTestId('reel-slot-2')).toContainText('MaterialCompare');
+
+    await page.getByTestId('assemble-reel-btn').click();
+    await expect(page.getByTestId('reel-status-badge')).toContainText('Ready', { timeout: 30_000 });
+
+    const promptText = await page.getByTestId('elevenlabs-prompt-text').innerText();
+    expect(promptText).toContain('۱۰ برابر مقاوم‌تر از شیشه‌ی معمولی');
+    expect(promptText).toContain('تفاوت شفافیت و استحکام با شیشه ساده');
   });
 });
