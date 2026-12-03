@@ -1,8 +1,13 @@
 import { defineConfig } from '@playwright/test';
+import fs from 'node:fs';
 import path from 'node:path';
 
 const repoRoot = path.resolve(__dirname, '..');
 const e2eMediaRoot = path.resolve(__dirname, '.e2e-tmp', 'media');
+const localFfmpeg = path.join(repoRoot, 'tools', 'ffmpeg', 'ffmpeg.exe');
+const localFfprobe = path.join(repoRoot, 'tools', 'ffmpeg', 'ffprobe.exe');
+const ffmpegPath = fs.existsSync(localFfmpeg) ? localFfmpeg : 'ffmpeg';
+const ffprobePath = fs.existsSync(localFfprobe) ? localFfprobe : 'ffprobe';
 
 export default defineConfig({
   testDir: './e2e',
@@ -39,8 +44,8 @@ export default defineConfig({
         ComfyUi__WsBackoffMinMs: '100',
         Queue__IdleWakeMs: '100',
         Queue__PollIntervalMs: '100',
-        Media__FfmpegPath: path.join(repoRoot, 'tools', 'ffmpeg', 'ffmpeg.exe'),
-        Media__FfprobePath: path.join(repoRoot, 'tools', 'ffmpeg', 'ffprobe.exe'),
+        Media__FfmpegPath: ffmpegPath,
+        Media__FfprobePath: ffprobePath,
       },
     },
     {
