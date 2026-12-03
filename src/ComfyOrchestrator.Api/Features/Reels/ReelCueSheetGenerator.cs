@@ -58,6 +58,7 @@ public sealed class ReelCueSheetGenerator(IOptions<StorageOptions> storageOption
 
         var cursorSec = 0.0;
         var totalWords = 0;
+        var usedClaims = new HashSet<string>(StringComparer.Ordinal);
 
         for (var i = 0; i < orderedSlots.Count; i++)
         {
@@ -78,8 +79,8 @@ public sealed class ReelCueSheetGenerator(IOptions<StorageOptions> storageOption
                         ? slot.OutputClip.Prompt.Trim()
                         : $"{slot.ShotArchetype} shot of {kit.NameEn}";
 
-            var semanticClaim = ReelRecipeCatalog.ResolveSemanticClaim(kit, slot.ShotArchetype, sellingPoints, i);
-            var sellingPoint = (slot.SellingPointIndex is int idx && idx >= 0 && idx < sellingPoints.Count && string.IsNullOrWhiteSpace(GetDedicatedClaim(kit, slot.ShotArchetype)))
+            var semanticClaim = ReelRecipeCatalog.ResolveSemanticClaim(kit, slot.ShotArchetype, sellingPoints, i, usedClaims);
+            var sellingPoint = (i > 0 && slot.SellingPointIndex is int idx && idx >= 0 && idx < sellingPoints.Count && string.IsNullOrWhiteSpace(GetDedicatedClaim(kit, slot.ShotArchetype)))
                 ? sellingPoints[idx]
                 : (semanticClaim ?? kit.NameFa);
 

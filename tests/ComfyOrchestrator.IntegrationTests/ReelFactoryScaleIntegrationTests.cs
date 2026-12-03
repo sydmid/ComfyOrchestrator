@@ -242,11 +242,54 @@ public sealed class ReelFactoryScaleIntegrationTests : IAsyncLifetime
 
         var cueRes = await _http.GetFromJsonAsync<JsonObject>($"/api/reels/{reelId}/cue-sheet");
         var beats = cueRes!["cueSheet"]!["beats"]!.AsArray();
-        beats[0]!["sellingPoint"]!.GetValue<string>().ShouldContain("۱۰ برابر مقاوم‌تر"); // TortureTest -> DurabilityClaimFa
+        beats[0]!["sellingPoint"]!.GetValue<string>().ShouldContain("این شیشه با بقیه فرق داره"); // Slot 0 -> HookClaimFa
+        beats[1]!["sellingPoint"]!.GetValue<string>().ShouldContain("۱۰ برابر مقاوم‌تر"); // EdgeStrength -> DurabilityClaimFa
         beats[2]!["sellingPoint"]!.GetValue<string>().ShouldContain("تفاوت شفافیت"); // MaterialCompare -> ComparisonClaimFa
         beats[3]!["sellingPoint"]!.GetValue<string>().ShouldContain("درهای کابینت"); // DetailInstall -> UseCaseClaimFa
         beats[4]!["sellingPoint"]!.GetValue<string>().ShouldContain("فضاهای تجاری"); // HeroLuxury -> LuxuryClaimFa
         beats[5]!["sellingPoint"]!.GetValue<string>().ShouldContain("پیج ما رو دنبال کن"); // AmbientCloser -> CtaTextFa
+        beats.Take(5).Select(b => b!["sellingPoint"]!.GetValue<string>()).Distinct().Count().ShouldBe(5);
+
+        // Also verify transformation recipe: Slot 0 gets HookClaimFa and Slots 0..4 have 0 duplicates
+        var transKit = kitsList.First(x => x!["slug"]!.GetValue<string>() == "fluted-walnut-thermowood")!;
+        var transKitId = Guid.Parse(transKit["id"]!.GetValue<string>());
+        var transArchetypes = new[]
+        {
+            ShotArchetype.BeforeAfterSpace,
+            ShotArchetype.DramaticReveal,
+            ShotArchetype.PovDemo,
+            ShotArchetype.HandPickSwatch,
+            ShotArchetype.HeroLuxury,
+            ShotArchetype.AmbientCloser
+        };
+        using (var scope2 = _factory.Services.CreateScope())
+        {
+            var db2 = scope2.ServiceProvider.GetRequiredService<StudioDbContext>();
+            var now2 = DateTimeOffset.UtcNow;
+            for (var i = 0; i < transArchetypes.Length; i++)
+            {
+                var arch = transArchetypes[i];
+                var clipId = Guid.CreateVersion7();
+                var relPath = $"clips/s2t/{clipId:N}.mp4";
+                var absPath = Path.Combine(_tempRoot, relPath);
+                Directory.CreateDirectory(Path.GetDirectoryName(absPath)!);
+                await GenerateSyntheticMp4Async(absPath, 3.0);
+                var j = new Job { Id = Guid.CreateVersion7(), ProjectId = StorageInitializer.DefaultProjectId, TemplateId = tplId, ParamsJson = "{}", State = JobState.Completed, QueueOrder = 200_000 + i * 1024L, MaterialKitId = transKitId, ShotArchetype = arch, CreatedAt = now2, UpdatedAt = now2 };
+                var r = new JobRun { Id = Guid.CreateVersion7(), JobId = j.Id, AttemptNo = 1, ServerKey = "synth", ClientId = "synth", PromptId = Guid.NewGuid().ToString("N"), State = JobRunState.Succeeded, ResolvedWorkflowJson = "{}" };
+                db2.Jobs.Add(j);
+                db2.JobRuns.Add(r);
+                db2.OutputClips.Add(new OutputClip { Id = clipId, JobId = j.Id, JobRunId = r.Id, ProjectId = StorageInitializer.DefaultProjectId, Status = ClipStatus.Approved, StatusChangedAt = now2, StoragePath = relPath, PosterPath = relPath, Sha256 = Guid.NewGuid().ToString("N"), SizeBytes = new FileInfo(absPath).Length, DurationMs = 3000, Width = 320, Height = 240, Fps = 24, VideoCodec = "h264", HasAudio = false, Prompt = $"Prompt {arch}", TemplateKey = "mock-t2v", TemplateVersion = 1, SourceFile = "s.mp4", MaterialKitId = transKitId, ShotArchetype = arch, IngestedAt = now2 });
+            }
+            await db2.SaveChangesAsync();
+        }
+
+        var transDraft = await (await _http.PostAsJsonAsync("/api/reels/auto-draft", new { materialKitId = transKitId, recipeId = "transformation", targetDurationSec = 15.0 })).Content.ReadFromJsonAsync<JsonObject>();
+        var transReelId = Guid.Parse(transDraft!["id"]!.GetValue<string>());
+        (await _http.PostAsJsonAsync($"/api/reels/{transReelId}/assemble", new { })).EnsureSuccessStatusCode();
+        var transCue = await _http.GetFromJsonAsync<JsonObject>($"/api/reels/{transReelId}/cue-sheet");
+        var transBeats = transCue!["cueSheet"]!["beats"]!.AsArray();
+        transBeats[0]!["sellingPoint"]!.GetValue<string>().ShouldContain("دیوار ساده رو توی یک روز متحول کن"); // Slot 0 -> HookClaimFa
+        transBeats.Take(5).Select(b => b!["sellingPoint"]!.GetValue<string>()).Distinct().Count().ShouldBe(5);
     }
 
     private static async Task GenerateSyntheticMp4Async(string outPath, double durationSec)

@@ -95,28 +95,58 @@ public static class ReelRecipeCatalog
         return All[0];
     }
 
-    public static string? ResolveSemanticClaim(MaterialKit kit, ShotArchetype archetype, IReadOnlyList<string> fallbackSellingPoints, int slotIndex)
+    public static string? ResolveSemanticClaim(
+        MaterialKit kit,
+        ShotArchetype archetype,
+        IReadOnlyList<string> fallbackSellingPoints,
+        int slotIndex,
+        ISet<string>? usedClaims = null)
     {
-        var claim = archetype switch
+        var primary = slotIndex == 0 && !string.IsNullOrWhiteSpace(kit.HookClaimFa)
+            ? kit.HookClaimFa.Trim()
+            : archetype switch
+            {
+                ShotArchetype.HookMacro or ShotArchetype.DramaticReveal => kit.HookClaimFa?.Trim(),
+                ShotArchetype.EdgeStrength or ShotArchetype.TortureTest => kit.DurabilityClaimFa?.Trim(),
+                ShotArchetype.PovDemo or ShotArchetype.DetailInstall => kit.UseCaseClaimFa?.Trim(),
+                ShotArchetype.HeroLuxury or ShotArchetype.BeforeAfterSpace => kit.LuxuryClaimFa?.Trim(),
+                ShotArchetype.MaterialCompare or ShotArchetype.SwatchGrid or ShotArchetype.HandPickSwatch => kit.ComparisonClaimFa?.Trim(),
+                ShotArchetype.AmbientCloser => kit.CtaTextFa?.Trim(),
+                _ => null
+            };
+
+        if (usedClaims is null)
         {
-            ShotArchetype.HookMacro or ShotArchetype.DramaticReveal => kit.HookClaimFa,
-            ShotArchetype.EdgeStrength or ShotArchetype.TortureTest => kit.DurabilityClaimFa,
-            ShotArchetype.PovDemo or ShotArchetype.DetailInstall => kit.UseCaseClaimFa,
-            ShotArchetype.HeroLuxury or ShotArchetype.BeforeAfterSpace => kit.LuxuryClaimFa,
-            ShotArchetype.MaterialCompare or ShotArchetype.SwatchGrid or ShotArchetype.HandPickSwatch => kit.ComparisonClaimFa,
-            ShotArchetype.AmbientCloser => kit.CtaTextFa,
-            _ => null
+            if (!string.IsNullOrWhiteSpace(primary)) return primary;
+            if (archetype == ShotArchetype.AmbientCloser && !string.IsNullOrWhiteSpace(kit.CtaTextFa))
+                return kit.CtaTextFa.Trim();
+            if (fallbackSellingPoints.Count > 0)
+                return fallbackSellingPoints[slotIndex % fallbackSellingPoints.Count];
+            return !string.IsNullOrWhiteSpace(kit.CtaTextFa) ? kit.CtaTextFa.Trim() : kit.NameFa;
+        }
+
+        if (!string.IsNullOrWhiteSpace(primary) && usedClaims.Add(primary))
+            return primary;
+
+        var candidates = new List<string?>
+        {
+            kit.DurabilityClaimFa,
+            kit.UseCaseClaimFa,
+            kit.LuxuryClaimFa,
+            kit.ComparisonClaimFa,
+            kit.HookClaimFa
         };
+        candidates.AddRange(fallbackSellingPoints);
+        candidates.Add(kit.CtaTextFa);
+        candidates.Add(kit.NameFa);
 
-        if (!string.IsNullOrWhiteSpace(claim))
-            return claim.Trim();
+        foreach (var c in candidates)
+        {
+            var trimmed = c?.Trim();
+            if (!string.IsNullOrWhiteSpace(trimmed) && usedClaims.Add(trimmed))
+                return trimmed;
+        }
 
-        if (archetype == ShotArchetype.AmbientCloser && !string.IsNullOrWhiteSpace(kit.CtaTextFa))
-            return kit.CtaTextFa.Trim();
-
-        if (fallbackSellingPoints.Count > 0)
-            return fallbackSellingPoints[slotIndex % fallbackSellingPoints.Count];
-
-        return !string.IsNullOrWhiteSpace(kit.CtaTextFa) ? kit.CtaTextFa.Trim() : kit.NameFa;
+        return !string.IsNullOrWhiteSpace(primary) ? primary : kit.NameFa;
     }
 }
