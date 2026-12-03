@@ -806,6 +806,24 @@ public sealed class GpuWorker(
 
     private async Task PublishJobChangedAsync(Job job, CancellationToken ct)
     {
+        if (job.SourceClipIdForUpscale is Guid clipId && job.State is JobState.Running or JobState.Failed)
+        {
+            using var scope = scopeFactory.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<StudioDbContext>();
+            var nextStatus = job.State == JobState.Running ? ClipUpscaleStatus.Running : ClipUpscaleStatus.Failed;
+            await db.OutputClips
+                .Where(c => c.Id == clipId)
+                .ExecuteUpdateAsync(s => s.SetProperty(c => c.UpscaleStatus, nextStatus), ct);
+
+            await eventBus.PublishClipUpscaledAsync(new ClipUpscaledEvent(
+                eventBus.NextSeq(),
+                clipId,
+                nextStatus.ToString(),
+                null,
+                null,
+                job.State == JobState.Failed ? job.LastError : null), ct);
+        }
+
         await eventBus.PublishJobChangedAsync(new JobChangedEvent(
             eventBus.NextSeq(),
             job.Id,

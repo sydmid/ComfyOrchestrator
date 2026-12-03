@@ -29,6 +29,12 @@ public sealed class IngestPipeline(
         CancellationToken ct)
     {
         // Idempotency guard: if OutputClip already exists for this JobRun, just finalize job state
+        if (job.SourceClipIdForUpscale is Guid upscaleClipId)
+        {
+            await IngestUpscaleJobRunAsync(db, job, run, history, template, upscaleClipId, ct);
+            return;
+        }
+
         var existingClip = await db.OutputClips.AsNoTracking()
             .FirstOrDefaultAsync(c => c.JobRunId == run.Id, ct);
         if (existingClip is not null)
@@ -207,6 +213,93 @@ public sealed class IngestPipeline(
                 try { Directory.Delete(absClipDir, recursive: true); } catch { /* ignore */ }
             }
             throw;
+        }
+        finally
+        {
+            try { if (File.Exists(tmpPart)) File.Delete(tmpPart); } catch { /* ignore */ }
+        }
+    }
+
+    private async Task IngestUpscaleJobRunAsync(
+        StudioDbContext db,
+        Job job,
+        JobRun run,
+        HistoryEntryDto history,
+        WorkflowTemplate template,
+        Guid targetClipId,
+        CancellationToken ct)
+    {
+        var targetClip = await db.OutputClips.FirstOrDefaultAsync(c => c.Id == targetClipId && c.DeletedAt == null, ct)
+            ?? throw new InvalidOperationException($"Target clip {targetClipId} for upscale was not found.");
+
+        var descriptor = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(
+            template.DescriptorJson, TemplateJsonOptions.Default)
+            ?? throw new InvalidOperationException("Invalid template descriptor JSON.");
+
+        var resolvedWorkflow = JsonNode.Parse(run.ResolvedWorkflowJson)?.AsObject() ?? new JsonObject();
+        var outputFile = SelectOutputFile(history, descriptor, resolvedWorkflow)
+            ?? throw new InvalidOperationException($"No matching output file found in history for upscale prompt '{run.PromptId}'.");
+
+        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
+        var tmpDir = Path.Combine(mediaRoot, "tmp");
+        Directory.CreateDirectory(tmpDir);
+        var tmpPart = Path.Combine(tmpDir, $"{Guid.NewGuid():N}.part");
+
+        var relUpscaledPath = $"upscaled/{targetClipId:N}.mp4";
+        var absUpscaledPath = Path.Combine(mediaRoot, relUpscaledPath);
+        Directory.CreateDirectory(Path.GetDirectoryName(absUpscaledPath)!);
+
+        try
+        {
+            await using (var viewStream = await comfyClient.ViewAsync(
+                new ComfyViewFile(outputFile.Filename, outputFile.Subfolder, outputFile.Type), ct))
+            await using (var fs = new FileStream(tmpPart, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true))
+            {
+                await viewStream.CopyToAsync(fs, ct);
+            }
+
+            if (new FileInfo(tmpPart).Length == 0)
+                throw new InvalidOperationException("Downloaded upscaled clip file is empty.");
+
+            var probe = await mediaTool.ProbeAsync(tmpPart, ct);
+            if (probe.Width <= 0 || probe.Height <= 0)
+                throw new InvalidOperationException("Upscaled file has no valid video stream.");
+
+            File.Move(tmpPart, absUpscaledPath, overwrite: true);
+
+            var now = timeProvider.GetUtcNow();
+            targetClip.UpscaledFilePath = relUpscaledPath;
+            targetClip.UpscaledWidth = probe.Width;
+            targetClip.UpscaledHeight = probe.Height;
+            targetClip.UpscaleStatus = ClipUpscaleStatus.Ready;
+            targetClip.UpscaleJobId = job.Id;
+
+            run.State = JobRunState.Succeeded;
+            run.FinishedAt ??= now;
+            if (run.StartedAt.HasValue && run.ExecMs is null)
+                run.ExecMs = (long)(run.FinishedAt.Value - run.StartedAt.Value).TotalMilliseconds;
+            run.HistoryJson = history.RawJson.ToJsonString();
+
+            JobStateMachine.Transition(job, JobState.Completed, timeProvider);
+            await db.SaveChangesAsync(ct);
+
+            await eventBus.PublishClipUpscaledAsync(new ClipUpscaledEvent(
+                eventBus.NextSeq(),
+                targetClip.Id,
+                targetClip.UpscaleStatus.ToString(),
+                targetClip.UpscaledWidth,
+                targetClip.UpscaledHeight,
+                null), ct);
+
+            await eventBus.PublishJobChangedAsync(new JobChangedEvent(
+                eventBus.NextSeq(),
+                job.Id,
+                job.BatchId,
+                job.State.ToString(),
+                job.AttemptCount,
+                null,
+                null,
+                job.QueueOrder), ct);
         }
         finally
         {

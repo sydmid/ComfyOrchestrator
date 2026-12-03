@@ -356,6 +356,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("ShotArchetype")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SourceClipIdForUpscale")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("StartedAt")
                         .HasColumnType("TEXT");
 
@@ -369,6 +372,21 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("UpdatedAt")
                         .IsRequired()
                         .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("UpscaleJobId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("UpscaleStatus")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("UpscaledFilePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("UpscaledHeight")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("UpscaledWidth")
+                        .HasColumnType("INTEGER");
 
                     b.Property<string>("VisualCueSummary")
                         .HasColumnType("TEXT");
@@ -642,6 +660,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<long>("SizeBytes")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("SourceClipIdForUpscale")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("SourceFile")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -663,6 +684,24 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<int>("TemplateVersion")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid?>("UpscaleJobId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpscaleStatus")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("None");
+
+                    b.Property<string>("UpscaledFilePath")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("UpscaledHeight")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<int?>("UpscaledWidth")
                         .HasColumnType("INTEGER");
 
                     b.Property<string>("VideoCodec")

@@ -19,6 +19,7 @@ public sealed class ReelAssemblerService(
     public async Task<ReelAssemblyResult> AssembleSilentReelAsync(
         ReelDraft reel,
         IReadOnlyList<ReelSlot> orderedSlots,
+        bool preferUpscaled = true,
         CancellationToken ct = default)
     {
         if (orderedSlots.Count == 0)
@@ -35,7 +36,11 @@ public sealed class ReelAssemblerService(
             var clip = slot.OutputClip
                 ?? throw new InvalidOperationException($"Slot {slot.OrderIndex} is missing its OutputClip.");
 
-            var absClipPath = Path.Combine(mediaRoot, clip.StoragePath);
+            var useUpscaled = preferUpscaled &&
+                clip.UpscaleStatus == ClipUpscaleStatus.Ready &&
+                !string.IsNullOrWhiteSpace(clip.UpscaledFilePath) &&
+                File.Exists(Path.Combine(mediaRoot, clip.UpscaledFilePath));
+            var absClipPath = Path.Combine(mediaRoot, useUpscaled ? clip.UpscaledFilePath! : clip.StoragePath);
             if (!File.Exists(absClipPath))
                 throw new FileNotFoundException($"Source clip file not found: {clip.StoragePath}", absClipPath);
 

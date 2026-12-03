@@ -20,6 +20,8 @@ public sealed class StorageInitializer(
         Directory.CreateDirectory(Path.Combine(root, "backups"));
         Directory.CreateDirectory(Path.Combine(root, "assets"));
         Directory.CreateDirectory(Path.Combine(root, "clips"));
+        Directory.CreateDirectory(Path.Combine(root, "reels"));
+        Directory.CreateDirectory(Path.Combine(root, "upscaled"));
 
         var tmpDir = Path.Combine(root, "tmp");
         Directory.CreateDirectory(tmpDir);

@@ -1,5 +1,9 @@
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.MaterialKits;
+using ComfyOrchestrator.Api.Features.Queue;
+using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -13,6 +17,9 @@ public sealed record AutoDraftReelRequest(
     double TargetDurationSec = 15.0,
     double FarsiWordsPerSec = 2.6,
     string? RecipeId = null);
+
+public sealed record AssembleReelRequest(bool PreferUpscaled = true);
+public sealed record UpscaleReelClipsRequest(Guid UpscaleTemplateId);
 
 public sealed record ReelSlotInput(
     Guid OutputClipId,
@@ -281,8 +288,149 @@ public static class ReelEndpoints
             return Results.NoContent();
         });
 
+        group.MapPost("/{id:guid}/upscale-clips", async (
+            Guid id,
+            UpscaleReelClipsRequest req,
+            StudioDbContext db,
+            QueueWakeupSignal wakeup,
+            IStudioEventBus bus,
+            IOptions<QueueOptions> queueOpts,
+            TimeProvider timeProvider,
+            CancellationToken ct) =>
+        {
+            var reel = await db.ReelDrafts
+                .Include(r => r.Slots)
+                    .ThenInclude(s => s.OutputClip)
+                .FirstOrDefaultAsync(r => r.Id == id, ct);
+            if (reel is null) return Results.NotFound(new { error = "Reel draft not found." });
+
+            var tpl = await db.WorkflowTemplates.AsNoTracking().FirstOrDefaultAsync(t => t.Id == req.UpscaleTemplateId, ct);
+            if (tpl is null) return Results.NotFound(new { error = "Upscale workflow template not found." });
+
+            var desc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(tpl.DescriptorJson, TemplateJsonOptions.Default)!;
+            var mediaBinding = desc.Bindings.FirstOrDefault(b => b.Type == "media");
+            var hasPromptBinding = desc.Bindings.Any(b => b.Name == "prompt");
+            var hasSeedBinding = desc.Bindings.Any(b => b.Type == "seed");
+            var hasVideoPathBinding = desc.Bindings.Any(b => b.Name == "video_path");
+
+            var uniqueClips = reel.Slots
+                .Where(s => s.OutputClip is not null && s.OutputClip.DeletedAt == null)
+                .Select(s => s.OutputClip!)
+                .DistinctBy(c => c.Id)
+                .ToList();
+
+            var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
+            var now = timeProvider.GetUtcNow();
+            var jobIds = new List<Guid>();
+            var skippedCount = 0;
+
+            foreach (var clip in uniqueClips)
+            {
+                if (clip.UpscaleStatus is ClipUpscaleStatus.Ready or ClipUpscaleStatus.Queued or ClipUpscaleStatus.Running)
+                {
+                    skippedCount++;
+                    continue;
+                }
+
+                Asset? boundAsset = null;
+                if (mediaBinding is not null)
+                {
+                    boundAsset = await db.Assets.FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256 && a.DeletedAt == null, ct);
+                    if (boundAsset is null)
+                    {
+                        boundAsset = new Asset
+                        {
+                            Id = Guid.CreateVersion7(),
+                            ProjectId = clip.ProjectId,
+                            MediaType = MediaType.Video,
+                            OriginalFileName = clip.SourceFile,
+                            StoragePath = clip.StoragePath,
+                            Sha256 = clip.Sha256,
+                            SizeBytes = clip.SizeBytes,
+                            MimeType = "video/mp4",
+                            Width = clip.Width,
+                            Height = clip.Height,
+                            DurationMs = clip.DurationMs,
+                            Fps = clip.Fps,
+                            HasAudio = clip.HasAudio,
+                            ThumbPath = clip.PosterPath,
+                            Origin = AssetOrigin.Generated,
+                            DerivedFromClipId = clip.Id,
+                            Label = $"Upscale source {clip.Id:N}",
+                            MaterialKitId = clip.MaterialKitId,
+                            SuggestedArchetype = clip.ShotArchetype,
+                            CreatedAt = now
+                        };
+                        db.Assets.Add(boundAsset);
+                    }
+                }
+
+                var resolvedParams = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
+                if (hasPromptBinding) resolvedParams["prompt"] = JsonValue.Create(clip.Prompt);
+                if (hasSeedBinding) resolvedParams["seed"] = JsonValue.Create(clip.Seed ?? 42L);
+                if (hasVideoPathBinding) resolvedParams["video_path"] = JsonValue.Create(clip.StoragePath);
+
+                var mediaRefs = new Dictionary<string, IReadOnlyList<string>>(StringComparer.Ordinal);
+                if (mediaBinding is not null && boundAsset is not null)
+                    mediaRefs[mediaBinding.Name] = [$"{boundAsset.Id:N}.mp4"];
+
+                try
+                {
+                    TemplateBinder.Bind(JsonNode.Parse(tpl.WorkflowJson)!.AsObject(), desc, resolvedParams, mediaRefs);
+                }
+                catch (TemplateBindException ex)
+                {
+                    return Results.BadRequest(new { error = $"Upscale template bind failed: {ex.Message}" });
+                }
+
+                maxOrder += 1024L;
+                var job = new Job
+                {
+                    Id = Guid.CreateVersion7(),
+                    ProjectId = clip.ProjectId,
+                    TemplateId = tpl.Id,
+                    ParamsJson = JsonSerializer.Serialize(resolvedParams),
+                    Label = $"Upscale · {clip.ShotArchetype?.ToString() ?? clip.Id.ToString("N")[..8]}",
+                    State = JobState.Pending,
+                    QueueOrder = maxOrder,
+                    MaxAttempts = queueOpts.Value.MaxAttempts,
+                    MaterialKitId = clip.MaterialKitId,
+                    ShotArchetype = clip.ShotArchetype,
+                    VisualCueSummary = clip.VisualCueSummary,
+                    SourceClipIdForUpscale = clip.Id,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                };
+                if (mediaBinding is not null && boundAsset is not null)
+                    job.Assets.Add(new JobAsset { JobId = job.Id, Role = mediaBinding.Name, Ordinal = 0, AssetId = boundAsset.Id });
+
+                db.Jobs.Add(job);
+                clip.UpscaleStatus = ClipUpscaleStatus.Queued;
+                clip.UpscaleJobId = job.Id;
+                jobIds.Add(job.Id);
+            }
+
+            await db.SaveChangesAsync(ct);
+            if (jobIds.Count > 0)
+                wakeup.Wake();
+
+            foreach (var jid in jobIds)
+            {
+                await bus.PublishJobChangedAsync(new JobChangedEvent(
+                    bus.NextSeq(), jid, null, JobState.Pending.ToString(), 0, null, null, maxOrder), ct);
+            }
+
+            return Results.Ok(new
+            {
+                queuedCount = jobIds.Count,
+                skippedCount,
+                jobIds
+            });
+        });
+
         group.MapPost("/{id:guid}/assemble", async (
             Guid id,
+            AssembleReelRequest? req,
             StudioDbContext db,
             ReelAssemblerService assembler,
             ReelCueSheetGenerator cueGen,
@@ -306,7 +454,8 @@ public static class ReelEndpoints
 
             try
             {
-                var assembly = await assembler.AssembleSilentReelAsync(reel, orderedSlots, ct);
+                var preferUpscaled = req?.PreferUpscaled ?? true;
+                var assembly = await assembler.AssembleSilentReelAsync(reel, orderedSlots, preferUpscaled, ct);
                 var cue = await cueGen.GenerateAsync(reel, reel.MaterialKit, orderedSlots, ct);
 
                 reel.Status = ReelDraftStatus.Ready;
@@ -435,6 +584,9 @@ public static class ReelEndpoints
                     s.OutputClip.Width,
                     s.OutputClip.Height,
                     status = s.OutputClip.Status.ToString(),
+                    upscaleStatus = s.OutputClip.UpscaleStatus.ToString(),
+                    s.OutputClip.UpscaledWidth,
+                    s.OutputClip.UpscaledHeight,
                     videoUrl = $"/api/clips/{s.OutputClip.Id}/video",
                     posterUrl = $"/api/clips/{s.OutputClip.Id}/poster"
                 }

@@ -110,6 +110,15 @@ public enum ReelDraftStatus
     Published
 }
 
+public enum ClipUpscaleStatus
+{
+    None = 0,
+    Queued = 1,
+    Running = 2,
+    Ready = 3,
+    Failed = 4
+}
+
 public sealed class MaterialKit
 {
     public Guid Id { get; set; }
@@ -298,6 +307,12 @@ public sealed class Job
     public Guid? MaterialKitId { get; set; }
     public ShotArchetype? ShotArchetype { get; set; }
     public string? VisualCueSummary { get; set; }
+    public string? UpscaledFilePath { get; set; }
+    public int? UpscaledWidth { get; set; }
+    public int? UpscaledHeight { get; set; }
+    public ClipUpscaleStatus UpscaleStatus { get; set; } = ClipUpscaleStatus.None;
+    public Guid? UpscaleJobId { get; set; }
+    public Guid? SourceClipIdForUpscale { get; set; }
 
     public Project? Project { get; set; }
     public Batch? Batch { get; set; }
@@ -381,6 +396,12 @@ public sealed class OutputClip
     public Guid? MaterialKitId { get; set; }
     public ShotArchetype? ShotArchetype { get; set; }
     public string? VisualCueSummary { get; set; }
+    public string? UpscaledFilePath { get; set; }
+    public int? UpscaledWidth { get; set; }
+    public int? UpscaledHeight { get; set; }
+    public ClipUpscaleStatus UpscaleStatus { get; set; } = ClipUpscaleStatus.None;
+    public Guid? UpscaleJobId { get; set; }
+    public Guid? SourceClipIdForUpscale { get; set; }
 
     public JobRun? JobRun { get; set; }
     public Job? Job { get; set; }

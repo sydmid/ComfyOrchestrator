@@ -136,6 +136,7 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasKey(x => x.Id);
             e.Property(x => x.Status).HasConversion<string>();
             e.Property(x => x.ShotArchetype).HasConversion<string?>();
+            e.Property(x => x.UpscaleStatus).HasConversion<string>().HasDefaultValue(ClipUpscaleStatus.None);
             e.HasIndex(x => x.JobRunId).IsUnique();
             e.HasIndex(x => new { x.Status, x.IngestedAt });
             e.HasIndex(x => new { x.ProjectId, x.IngestedAt });
