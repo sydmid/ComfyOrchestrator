@@ -69,6 +69,9 @@ export interface Asset {
   origin: string;
   derivedFromClipId?: string;
   label?: string;
+  materialKitId?: string | null;
+  suggestedArchetype?: ShotArchetype | null;
+  isReusableMotionRef?: boolean;
   createdAt: string;
   contentUrl: string;
   thumbUrl?: string;
@@ -129,6 +132,9 @@ export interface OutputClip {
   templateKey: string;
   templateVersion: number;
   parentClipId?: string;
+  materialKitId?: string | null;
+  shotArchetype?: ShotArchetype | null;
+  visualCueSummary?: string | null;
   ingestedAt: string;
   videoUrl: string;
   posterUrl: string;
@@ -157,4 +163,133 @@ export interface StudioAlertEvent {
   level: string;
   code: string;
   message: string;
+}
+
+export type ShotArchetype =
+  | 'HookMacro'
+  | 'HeroLuxury'
+  | 'PovDemo'
+  | 'EdgeStrength'
+  | 'SwatchGrid'
+  | 'AmbientCloser';
+
+export const SHOT_ARCHETYPES: { value: ShotArchetype; shortLabel: string; label: string }[] = [
+  { value: 'HookMacro', shortLabel: 'Hook', label: '1. Hook Macro' },
+  { value: 'HeroLuxury', shortLabel: 'Hero', label: '2. Hero Luxury' },
+  { value: 'PovDemo', shortLabel: 'POV', label: '3. POV Demo' },
+  { value: 'EdgeStrength', shortLabel: 'Edge', label: '4. Edge Strength' },
+  { value: 'SwatchGrid', shortLabel: 'Swatch', label: '5. Swatch Grid' },
+  { value: 'AmbientCloser', shortLabel: 'Closer', label: '6. Ambient Closer' },
+];
+
+export interface MaterialKit {
+  id: string;
+  nameEn: string;
+  nameFa: string;
+  slug: string;
+  sellingPoints: string[];
+  ctaTextFa?: string | null;
+  defaultAspectRatio: string;
+  createdAt: string;
+  updatedAt: string;
+  coverage: Record<string, number>;
+  coveredArchetypes: number;
+  totalArchetypes: number;
+  totalClips: number;
+  assetCount: number;
+}
+
+export interface ReelSlotDto {
+  id: string;
+  orderIndex: number;
+  outputClipId: string;
+  shotArchetype: ShotArchetype;
+  trimStartSec: number;
+  trimEndSec: number;
+  visualCueOverride?: string | null;
+  sellingPointIndex?: number | null;
+  clip?: {
+    id: string;
+    prompt: string;
+    durationMs: number;
+    width: number;
+    height: number;
+    status: string;
+    videoUrl: string;
+    posterUrl: string;
+  } | null;
+}
+
+export interface ReelDraftSummary {
+  id: string;
+  materialKitId: string;
+  materialNameEn?: string;
+  materialNameFa?: string;
+  title: string;
+  targetDurationSec: number;
+  farsiWordsPerSec: number;
+  status: 'Draft' | 'Assembling' | 'Ready' | 'Failed' | 'Published';
+  actualDurationSec?: number | null;
+  errorMessage?: string | null;
+  slotCount: number;
+  plannedDurationSec: number;
+  videoUrl?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface ReelDraftDetail {
+  id: string;
+  materialKitId: string;
+  materialKit?: {
+    id: string;
+    nameEn: string;
+    nameFa: string;
+    slug: string;
+    ctaTextFa?: string | null;
+    sellingPoints: string[];
+  } | null;
+  title: string;
+  targetDurationSec: number;
+  farsiWordsPerSec: number;
+  status: 'Draft' | 'Assembling' | 'Ready' | 'Failed' | 'Published';
+  actualDurationSec?: number | null;
+  errorMessage?: string | null;
+  plannedDurationSec: number;
+  videoUrl?: string | null;
+  cueSheetUrl?: string | null;
+  createdAt: string;
+  updatedAt: string;
+  slots: ReelSlotDto[];
+}
+
+export interface ReelBeatDto {
+  orderIndex: number;
+  slotId: string;
+  clipId: string;
+  archetype: string;
+  startSec: number;
+  endSec: number;
+  durationSec: number;
+  timecodeRange: string;
+  maxFarsiWords: number;
+  visualCue: string;
+  sellingPoint: string;
+  rtlCaptionStub: string;
+}
+
+export interface ReelCueSheetResponse {
+  cueSheet: {
+    reelId: string;
+    title: string;
+    materialKitId: string;
+    materialNameEn: string;
+    materialNameFa: string;
+    ctaTextFa?: string | null;
+    totalDurationSec: number;
+    farsiWordsPerSec: number;
+    totalMaxFarsiWords: number;
+    beats: ReelBeatDto[];
+  };
+  elevenLabsPromptMarkdown: string;
 }

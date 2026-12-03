@@ -21,6 +21,8 @@ export class StudioRealtimeService {
 
   readonly queueDirty$ = new Subject<void>();
   readonly clipReady$ = new Subject<{ clipId: string; jobId: string }>();
+  readonly reelAssembled$ = new Subject<{ reelId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
+  readonly reelFailed$ = new Subject<{ reelId: string; error: string }>();
 
   start(): void {
     if (this.connection) return;
@@ -89,6 +91,16 @@ export class StudioRealtimeService {
     this.connection.on('Alert', (ev: StudioAlertEvent) => {
       this.trackSeq(ev.seq);
       this.alerts.update(list => [ev, ...list].slice(0, 10));
+    });
+
+    this.connection.on('ReelAssembled', (ev: { seq: number; reelId: string; status: string; actualDurationSec?: number; videoUrl?: string }) => {
+      this.trackSeq(ev.seq);
+      this.reelAssembled$.next({ reelId: ev.reelId, status: ev.status, actualDurationSec: ev.actualDurationSec, videoUrl: ev.videoUrl });
+    });
+
+    this.connection.on('ReelAssemblyFailed', (ev: { seq: number; reelId: string; error: string }) => {
+      this.trackSeq(ev.seq);
+      this.reelFailed$.next({ reelId: ev.reelId, error: ev.error });
     });
 
     this.connection.onreconnected(() => {

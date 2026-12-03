@@ -4,10 +4,15 @@ import { Observable } from 'rxjs';
 import {
   Asset,
   ClipsResponse,
+  MaterialKit,
   OutputClip,
   QueueJob,
   QueueResponse,
+  ReelCueSheetResponse,
+  ReelDraftDetail,
+  ReelDraftSummary,
   ServerStatus,
+  ShotArchetype,
   WorkflowTemplate,
 } from './models';
 
@@ -66,9 +71,15 @@ export class StudioApiService {
     return this.http.get<{ items: Asset[]; nextCursor?: string }>('/api/assets', { params });
   }
 
-  uploadAsset(file: File): Observable<Asset> {
+  uploadAsset(
+    file: File,
+    opts?: { materialKitId?: string; suggestedArchetype?: ShotArchetype; isReusableMotionRef?: boolean }
+  ): Observable<Asset> {
     const form = new FormData();
     form.append('file', file);
+    if (opts?.materialKitId) form.append('materialKitId', opts.materialKitId);
+    if (opts?.suggestedArchetype) form.append('suggestedArchetype', opts.suggestedArchetype);
+    if (opts?.isReusableMotionRef) form.append('isReusableMotionRef', 'true');
     return this.http.post<Asset>('/api/assets', form);
   }
 
@@ -123,11 +134,23 @@ export class StudioApiService {
   }
 
   // Clips
-  getClips(opts: { status?: string; tag?: string; collection?: string; q?: string; sort?: string; cursor?: string; limit?: number } = {}): Observable<ClipsResponse> {
+  getClips(opts: {
+    status?: string;
+    tag?: string;
+    collection?: string;
+    materialKitId?: string;
+    shotArchetype?: string;
+    q?: string;
+    sort?: string;
+    cursor?: string;
+    limit?: number;
+  } = {}): Observable<ClipsResponse> {
     let params = new HttpParams();
     if (opts.status) params = params.set('status', opts.status);
     if (opts.tag) params = params.set('tag', opts.tag);
     if (opts.collection) params = params.set('collection', opts.collection);
+    if (opts.materialKitId) params = params.set('materialKitId', opts.materialKitId);
+    if (opts.shotArchetype) params = params.set('shotArchetype', opts.shotArchetype);
     if (opts.q) params = params.set('q', opts.q);
     if (opts.sort) params = params.set('sort', opts.sort);
     if (opts.cursor) params = params.set('cursor', opts.cursor);
@@ -139,7 +162,20 @@ export class StudioApiService {
     return this.http.get<{ clip: OutputClip; children: { id: string; seed?: number; posterUrl: string }[] }>(`/api/clips/${id}`);
   }
 
-  patchClip(id: string, body: { status?: string; note?: string; publishedUrl?: string; tags?: string[] }): Observable<OutputClip> {
+  patchClip(
+    id: string,
+    body: {
+      status?: string;
+      note?: string;
+      publishedUrl?: string;
+      tags?: string[];
+      materialKitId?: string;
+      clearMaterialKit?: boolean;
+      shotArchetype?: string;
+      clearShotArchetype?: boolean;
+      visualCueSummary?: string;
+    }
+  ): Observable<OutputClip> {
     return this.http.patch<OutputClip>(`/api/clips/${id}`, body);
   }
 
@@ -170,5 +206,103 @@ export class StudioApiService {
 
   getTags(): Observable<{ id: string; name: string }[]> {
     return this.http.get<{ id: string; name: string }[]>('/api/tags');
+  }
+
+  // Material Kits
+  getMaterialKits(): Observable<MaterialKit[]> {
+    return this.http.get<MaterialKit[]>('/api/material-kits');
+  }
+
+  getMaterialKit(id: string): Observable<{ kit: MaterialKit; assets: Asset[]; clips: OutputClip[] }> {
+    return this.http.get<{ kit: MaterialKit; assets: Asset[]; clips: OutputClip[] }>(`/api/material-kits/${id}`);
+  }
+
+  createMaterialKit(body: {
+    nameEn: string;
+    nameFa: string;
+    slug?: string;
+    sellingPoints?: string[];
+    ctaTextFa?: string;
+    defaultAspectRatio?: string;
+  }): Observable<MaterialKit> {
+    return this.http.post<MaterialKit>('/api/material-kits', body);
+  }
+
+  updateMaterialKit(
+    id: string,
+    body: {
+      nameEn: string;
+      nameFa: string;
+      slug?: string;
+      sellingPoints?: string[];
+      ctaTextFa?: string;
+      defaultAspectRatio?: string;
+    }
+  ): Observable<MaterialKit> {
+    return this.http.put<MaterialKit>(`/api/material-kits/${id}`, body);
+  }
+
+  deleteMaterialKit(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/material-kits/${id}`);
+  }
+
+  enqueueMaterialKit(
+    id: string,
+    body: { workflowTemplateId: string; seedsPerArchetype?: number; onlyMissingArchetypes?: boolean }
+  ): Observable<{ enqueuedCount: number; jobIds: string[]; skippedArchetypes: string[] }> {
+    return this.http.post<{ enqueuedCount: number; jobIds: string[]; skippedArchetypes: string[] }>(
+      `/api/material-kits/${id}/enqueue-kit`,
+      body
+    );
+  }
+
+  // Reels
+  autoDraftReel(body: {
+    materialKitId: string;
+    title?: string;
+    targetDurationSec?: number;
+    farsiWordsPerSec?: number;
+  }): Observable<ReelDraftDetail> {
+    return this.http.post<ReelDraftDetail>('/api/reels/auto-draft', body);
+  }
+
+  getReels(materialKitId?: string): Observable<ReelDraftSummary[]> {
+    const params = materialKitId ? new HttpParams().set('materialKitId', materialKitId) : undefined;
+    return this.http.get<ReelDraftSummary[]>('/api/reels', { params });
+  }
+
+  getReel(id: string): Observable<ReelDraftDetail> {
+    return this.http.get<ReelDraftDetail>(`/api/reels/${id}`);
+  }
+
+  updateReelSlots(
+    id: string,
+    body: {
+      title?: string;
+      targetDurationSec?: number;
+      farsiWordsPerSec?: number;
+      slots?: {
+        outputClipId: string;
+        shotArchetype: string;
+        trimStartSec: number;
+        trimEndSec: number;
+        visualCueOverride?: string | null;
+        sellingPointIndex?: number | null;
+      }[];
+    }
+  ): Observable<ReelDraftDetail> {
+    return this.http.put<ReelDraftDetail>(`/api/reels/${id}/slots`, body);
+  }
+
+  deleteReel(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/reels/${id}`);
+  }
+
+  assembleReel(id: string): Observable<ReelDraftDetail> {
+    return this.http.post<ReelDraftDetail>(`/api/reels/${id}/assemble`, {});
+  }
+
+  getReelCueSheet(id: string): Observable<ReelCueSheetResponse> {
+    return this.http.get<ReelCueSheetResponse>(`/api/reels/${id}/cue-sheet`);
   }
 }

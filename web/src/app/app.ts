@@ -23,6 +23,8 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
           <a routerLink="/gallery" routerLinkActive="active">Gallery</a>
           <a routerLink="/library" routerLinkActive="active">Library</a>
           <a routerLink="/templates" routerLinkActive="active">Templates</a>
+          <a routerLink="/material-kits" routerLinkActive="active">Material Kits</a>
+          <a routerLink="/reels" routerLinkActive="active">Reels</a>
         </nav>
 
         <div class="server-pill" data-testid="server-badge">

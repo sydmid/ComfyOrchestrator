@@ -16,7 +16,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { OutputClip } from '../../core/models';
+import { MaterialKit, OutputClip, SHOT_ARCHETYPES } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
@@ -56,6 +56,18 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             <option value="">All Collections</option>
             @for (c of collections(); track c.id) {
               <option [value]="c.id">{{ c.name }}</option>
+            }
+          </select>
+          <select class="input sm-w" aria-label="Filter by material kit" [ngModel]="kitFilter()" (ngModelChange)="setKitFilter($event)">
+            <option value="">All Material Kits</option>
+            @for (k of materialKits(); track k.id) {
+              <option [value]="k.id">{{ k.nameEn }}</option>
+            }
+          </select>
+          <select class="input sm-w" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
+            <option value="">All Archetypes</option>
+            @for (a of archetypes; track a.value) {
+              <option [value]="a.value">{{ a.label }}</option>
             }
           </select>
           <button type="button" class="btn sm" (click)="createCollection()">+ Collection</button>
@@ -191,6 +203,24 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 <button type="button" class="btn sm" (click)="saveNote(clip)">Save Note</button>
               </div>
 
+              <div class="field">
+                <label>Reel Factory Tagging (Material Kit & Archetype)</label>
+                <select class="input" aria-label="Clip Material Kit" [ngModel]="kitDraft()" (ngModelChange)="kitDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (k of materialKits(); track k.id) {
+                    <option [value]="k.id">{{ k.nameEn }}</option>
+                  }
+                </select>
+                <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (a of archetypes; track a.value) {
+                    <option [value]="a.value">{{ a.label }}</option>
+                  }
+                </select>
+                <input class="input" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
+                <button type="button" class="btn sm" data-testid="save-reel-meta-btn" (click)="saveReelMeta(clip)">Save Reel Tag</button>
+              </div>
+
               @if (provenance(); as prov) {
                 <div class="prov-box" data-testid="provenance-panel">
                   <h4>Provenance</h4>
@@ -290,8 +320,12 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly search = signal('');
   readonly tagFilter = signal('');
   readonly collectionFilter = signal('');
+  readonly kitFilter = signal('');
+  readonly archetypeFilter = signal('');
   readonly tags = signal<{ id: string; name: string }[]>([]);
   readonly collections = signal<{ id: string; name: string }[]>([]);
+  readonly materialKits = signal<MaterialKit[]>([]);
+  readonly archetypes = SHOT_ARCHETYPES;
   readonly selectedIds = signal<string[]>([]);
 
   readonly theatreClipId = signal<string | null>(null);
@@ -306,6 +340,9 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly provenance = signal<Record<string, unknown> | null>(null);
   readonly tagsDraft = signal('');
   readonly noteDraft = signal('');
+  readonly kitDraft = signal('');
+  readonly archetypeDraft = signal('');
+  readonly cueDraft = signal('');
   readonly actionMsg = signal('');
   readonly showHelp = signal(false);
   readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
@@ -358,6 +395,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   loadMeta(): void {
     this.api.getTags().subscribe(t => this.tags.set(t));
     this.api.getCollections().subscribe(c => this.collections.set(c));
+    this.api.getMaterialKits().subscribe(k => this.materialKits.set(k));
   }
 
   loadClips(cursor?: string): void {
@@ -365,6 +403,8 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
       status: this.statusFilter() || undefined,
       tag: this.tagFilter() || undefined,
       collection: this.collectionFilter() || undefined,
+      materialKitId: this.kitFilter() || undefined,
+      shotArchetype: this.archetypeFilter() || undefined,
       q: this.search() || undefined,
       cursor,
     }).subscribe(res => {
@@ -403,6 +443,16 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
 
   setCollection(c: string): void {
     this.collectionFilter.set(c);
+    this.loadClips();
+  }
+
+  setKitFilter(k: string): void {
+    this.kitFilter.set(k);
+    this.loadClips();
+  }
+
+  setArchetypeFilter(a: string): void {
+    this.archetypeFilter.set(a);
     this.loadClips();
   }
 
@@ -469,6 +519,9 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     if (!clip) return;
     this.tagsDraft.set(clip.tags.join(', '));
     this.noteDraft.set(clip.note ?? '');
+    this.kitDraft.set(clip.materialKitId ?? '');
+    this.archetypeDraft.set(clip.shotArchetype ?? '');
+    this.cueDraft.set(clip.visualCueSummary ?? '');
     this.api.getClipProvenance(clip.id).subscribe(p => this.provenance.set(p));
   }
 
@@ -505,6 +558,19 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.api.patchClip(clip.id, { note: this.noteDraft() }).subscribe(updated => {
       this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
       this.actionMsg.set('Note saved');
+    });
+  }
+
+  saveReelMeta(clip: OutputClip): void {
+    this.api.patchClip(clip.id, {
+      materialKitId: this.kitDraft() || undefined,
+      clearMaterialKit: !this.kitDraft(),
+      shotArchetype: this.archetypeDraft() || undefined,
+      clearShotArchetype: !this.archetypeDraft(),
+      visualCueSummary: this.cueDraft(),
+    }).subscribe(updated => {
+      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+      this.actionMsg.set('Reel tag saved');
     });
   }
 
