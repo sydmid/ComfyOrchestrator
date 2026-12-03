@@ -5,6 +5,7 @@ using ComfyOrchestrator.Api.Features.Assets;
 using ComfyOrchestrator.Api.Features.Clips;
 using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.Queue;
+using ComfyOrchestrator.Api.Features.Reels;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
@@ -20,14 +21,23 @@ public sealed record UpsertMaterialKitRequest(
     string? Slug = null,
     List<string>? SellingPoints = null,
     string? CtaTextFa = null,
-    string? DefaultAspectRatio = "9:16");
+    string? DefaultAspectRatio = "9:16",
+    string? Category = null,
+    string? PreferredRecipeId = null,
+    string? HookClaimFa = null,
+    string? DurabilityClaimFa = null,
+    string? UseCaseClaimFa = null,
+    string? LuxuryClaimFa = null,
+    string? ComparisonClaimFa = null);
 
 public sealed record EnqueueKitRequest(
     Guid WorkflowTemplateId,
     int SeedsPerArchetype = 1,
     Dictionary<string, string>? ArchetypePrompts = null,
     bool OnlyMissingArchetypes = true,
-    Guid? ProjectId = null);
+    Guid? ProjectId = null,
+    string? RecipeId = null,
+    List<string>? Archetypes = null);
 
 public static partial class MaterialKitEndpoints
 {
@@ -38,7 +48,13 @@ public static partial class MaterialKitEndpoints
         ShotArchetype.PovDemo,
         ShotArchetype.EdgeStrength,
         ShotArchetype.SwatchGrid,
-        ShotArchetype.AmbientCloser
+        ShotArchetype.AmbientCloser,
+        ShotArchetype.DramaticReveal,
+        ShotArchetype.TortureTest,
+        ShotArchetype.MaterialCompare,
+        ShotArchetype.BeforeAfterSpace,
+        ShotArchetype.HandPickSwatch,
+        ShotArchetype.DetailInstall
     ];
 
     public static IEndpointRouteBuilder MapMaterialKitEndpoints(this IEndpointRouteBuilder app)
@@ -59,13 +75,21 @@ public static partial class MaterialKitEndpoints
                 return Results.Conflict(new { error = $"Material kit with slug '{slug}' already exists." });
 
             var now = timeProvider.GetUtcNow();
+            var category = ParseCategory(req.Category);
             var kit = new MaterialKit
             {
                 Id = Guid.CreateVersion7(),
                 NameEn = req.NameEn.Trim(),
                 NameFa = (req.NameFa ?? "").Trim(),
                 Slug = slug,
+                Category = category,
+                PreferredRecipeId = string.IsNullOrWhiteSpace(req.PreferredRecipeId) ? null : req.PreferredRecipeId.Trim(),
                 SellingPointsJson = JsonSerializer.Serialize(req.SellingPoints ?? []),
+                HookClaimFa = NullIfBlank(req.HookClaimFa),
+                DurabilityClaimFa = NullIfBlank(req.DurabilityClaimFa),
+                UseCaseClaimFa = NullIfBlank(req.UseCaseClaimFa),
+                LuxuryClaimFa = NullIfBlank(req.LuxuryClaimFa),
+                ComparisonClaimFa = NullIfBlank(req.ComparisonClaimFa),
                 CtaTextFa = string.IsNullOrWhiteSpace(req.CtaTextFa) ? null : req.CtaTextFa.Trim(),
                 DefaultAspectRatio = string.IsNullOrWhiteSpace(req.DefaultAspectRatio) ? "9:16" : req.DefaultAspectRatio.Trim(),
                 CreatedAt = now,
@@ -158,7 +182,17 @@ public static partial class MaterialKitEndpoints
             kit.NameEn = req.NameEn.Trim();
             kit.NameFa = (req.NameFa ?? "").Trim();
             kit.Slug = newSlug;
-            kit.SellingPointsJson = JsonSerializer.Serialize(req.SellingPoints ?? []);
+            if (!string.IsNullOrWhiteSpace(req.Category))
+                kit.Category = ParseCategory(req.Category);
+            if (req.PreferredRecipeId is not null)
+                kit.PreferredRecipeId = NullIfBlank(req.PreferredRecipeId);
+            if (req.SellingPoints is not null)
+                kit.SellingPointsJson = JsonSerializer.Serialize(req.SellingPoints);
+            if (req.HookClaimFa is not null) kit.HookClaimFa = NullIfBlank(req.HookClaimFa);
+            if (req.DurabilityClaimFa is not null) kit.DurabilityClaimFa = NullIfBlank(req.DurabilityClaimFa);
+            if (req.UseCaseClaimFa is not null) kit.UseCaseClaimFa = NullIfBlank(req.UseCaseClaimFa);
+            if (req.LuxuryClaimFa is not null) kit.LuxuryClaimFa = NullIfBlank(req.LuxuryClaimFa);
+            if (req.ComparisonClaimFa is not null) kit.ComparisonClaimFa = NullIfBlank(req.ComparisonClaimFa);
             kit.CtaTextFa = string.IsNullOrWhiteSpace(req.CtaTextFa) ? null : req.CtaTextFa.Trim();
             kit.DefaultAspectRatio = string.IsNullOrWhiteSpace(req.DefaultAspectRatio) ? "9:16" : req.DefaultAspectRatio.Trim();
             kit.UpdatedAt = timeProvider.GetUtcNow();
@@ -227,7 +261,9 @@ public static partial class MaterialKitEndpoints
             var skippedArchetypes = new List<string>();
             var hasSeedBinding = desc.Bindings.Any(b => b.Type == "seed");
 
-            foreach (var arch in AllArchetypes)
+            var targetArchetypes = ResolveTargetArchetypes(kit, req.RecipeId, req.Archetypes);
+
+            foreach (var arch in targetArchetypes)
             {
                 if (req.OnlyMissingArchetypes && existingClipArchetypes.Contains(arch))
                 {
@@ -245,9 +281,10 @@ public static partial class MaterialKitEndpoints
                     continue;
                 }
 
-                var prompt = req.ArchetypePrompts?.GetValueOrDefault(arch.ToString());
-                if (string.IsNullOrWhiteSpace(prompt))
-                    prompt = DefaultPromptForArchetype(kit, arch);
+                var generated = ArchetypePromptLibrary.Generate(kit, arch);
+                var customPrompt = req.ArchetypePrompts?.GetValueOrDefault(arch.ToString());
+                var prompt = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.Prompt;
+                var visualCue = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.VisualCueSummary;
 
                 var targetsForArch = archAssets.Count > 0 ? archAssets : [null!];
                 foreach (var asset in targetsForArch)
@@ -288,7 +325,7 @@ public static partial class MaterialKitEndpoints
                             MaxAttempts = queueOpts.Value.MaxAttempts,
                             MaterialKitId = kit.Id,
                             ShotArchetype = arch,
-                            VisualCueSummary = prompt,
+                            VisualCueSummary = visualCue,
                             CreatedAt = now,
                             UpdatedAt = now
                         };
@@ -348,7 +385,14 @@ public static partial class MaterialKitEndpoints
             k.NameEn,
             k.NameFa,
             k.Slug,
+            category = k.Category.ToString(),
+            k.PreferredRecipeId,
             sellingPoints,
+            k.HookClaimFa,
+            k.DurabilityClaimFa,
+            k.UseCaseClaimFa,
+            k.LuxuryClaimFa,
+            k.ComparisonClaimFa,
             k.CtaTextFa,
             k.DefaultAspectRatio,
             k.CreatedAt,
@@ -361,16 +405,35 @@ public static partial class MaterialKitEndpoints
         };
     }
 
-    private static string DefaultPromptForArchetype(MaterialKit kit, ShotArchetype arch) => arch switch
+    internal static IReadOnlyList<ShotArchetype> ResolveTargetArchetypes(
+        MaterialKit kit,
+        string? recipeId,
+        IReadOnlyList<string>? explicitArchetypes)
     {
-        ShotArchetype.HookMacro => $"Extreme macro slow-motion close-up of {kit.NameEn} surface texture under soft studio rim light, 9:16 vertical, ultra-realistic architectural detail",
-        ShotArchetype.HeroLuxury => $"Wide architectural luxury interior showcase featuring {kit.NameEn}, natural daylight, slow cinematic dolly, 9:16 vertical",
-        ShotArchetype.PovDemo => $"First-person POV hand gliding gently across {kit.NameEn} finish, tactile realistic lighting, 9:16 vertical",
-        ShotArchetype.EdgeStrength => $"Precision 45-degree edge profile and seam craftsmanship of {kit.NameEn}, crisp architectural lighting, 9:16 vertical",
-        ShotArchetype.SwatchGrid => $"Curated architectural flat-lay swatch grid of {kit.NameEn} alongside complementary wood and stone samples, slow top-down pan, 9:16 vertical",
-        ShotArchetype.AmbientCloser => $"Serene twilight ambient interior room finished in {kit.NameEn}, warm indirect LED cove glow, calm slow push-in, 9:16 vertical",
-        _ => $"{kit.NameEn} architectural showcase"
-    };
+        if (explicitArchetypes is { Count: > 0 })
+        {
+            var parsed = new List<ShotArchetype>();
+            foreach (var item in explicitArchetypes)
+            {
+                if (Enum.TryParse<ShotArchetype>(item, true, out var arch) && !parsed.Contains(arch))
+                    parsed.Add(arch);
+            }
+            if (parsed.Count > 0) return parsed;
+        }
+
+        var recipe = ReelRecipeCatalog.GetOrDefault(recipeId ?? kit.PreferredRecipeId);
+        return recipe.Steps.Select(s => s.Archetype).Distinct().ToList();
+    }
+
+    internal static MaterialCategory ParseCategory(string? value)
+    {
+        if (!string.IsNullOrWhiteSpace(value) && Enum.TryParse<MaterialCategory>(value.Trim(), true, out var cat))
+            return cat;
+        return MaterialCategory.Other;
+    }
+
+    internal static string? NullIfBlank(string? value) =>
+        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
     private static string NormalizeSlug(string input)
     {

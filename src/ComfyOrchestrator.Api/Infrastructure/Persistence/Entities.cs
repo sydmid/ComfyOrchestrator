@@ -80,7 +80,25 @@ public enum ShotArchetype
     PovDemo = 3,
     EdgeStrength = 4,
     SwatchGrid = 5,
-    AmbientCloser = 6
+    AmbientCloser = 6,
+    DramaticReveal = 7,
+    TortureTest = 8,
+    MaterialCompare = 9,
+    BeforeAfterSpace = 10,
+    HandPickSwatch = 11,
+    DetailInstall = 12
+}
+
+public enum MaterialCategory
+{
+    Glass = 1,
+    StoneAndMarble = 2,
+    WoodAndFluted = 3,
+    WallPanel = 4,
+    Flooring = 5,
+    MetalAndHardware = 6,
+    FabricAndAcoustic = 7,
+    Other = 99
 }
 
 public enum ReelDraftStatus
@@ -98,7 +116,14 @@ public sealed class MaterialKit
     public string NameEn { get; set; } = "";
     public string NameFa { get; set; } = "";
     public string Slug { get; set; } = "";
+    public MaterialCategory Category { get; set; } = MaterialCategory.Other;
+    public string? PreferredRecipeId { get; set; }
     public string SellingPointsJson { get; set; } = "[]";
+    public string? HookClaimFa { get; set; }
+    public string? DurabilityClaimFa { get; set; }
+    public string? UseCaseClaimFa { get; set; }
+    public string? LuxuryClaimFa { get; set; }
+    public string? ComparisonClaimFa { get; set; }
     public string? CtaTextFa { get; set; }
     public string DefaultAspectRatio { get; set; } = "9:16";
     public DateTimeOffset CreatedAt { get; set; }

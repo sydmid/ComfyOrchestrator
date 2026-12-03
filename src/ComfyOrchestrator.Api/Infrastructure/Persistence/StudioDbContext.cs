@@ -183,6 +183,7 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
         b.Entity<MaterialKit>(e =>
         {
             e.HasKey(x => x.Id);
+            e.Property(x => x.Category).HasConversion<string>().HasDefaultValue(MaterialCategory.Other);
             e.HasIndex(x => x.Slug).IsUnique();
         });
 

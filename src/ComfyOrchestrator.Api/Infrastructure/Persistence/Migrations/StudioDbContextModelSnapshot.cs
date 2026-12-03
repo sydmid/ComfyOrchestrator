@@ -499,6 +499,15 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Other");
+
+                    b.Property<string>("ComparisonClaimFa")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("CreatedAt")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -510,12 +519,24 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("DurabilityClaimFa")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("HookClaimFa")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LuxuryClaimFa")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("NameEn")
                         .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("NameFa")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PreferredRecipeId")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SellingPointsJson")
@@ -528,6 +549,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("UpdatedAt")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UseCaseClaimFa")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
