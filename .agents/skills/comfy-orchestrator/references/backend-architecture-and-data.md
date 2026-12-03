@@ -1,0 +1,62 @@
+# Backend Architecture & Data Model
+
+## Solution Layout (`ComfyOrchestrator.slnx`)
+- `src/ComfyOrchestrator.Api/` — ASP.NET Core `.NET 10` host (`Program.cs`), Vertical Slices under `Features/`, infra under `Infrastructure/`.
+- `src/ComfyOrchestrator.Comfy/` — `IComfyUiClient`, `HttpComfyUiClient`, `InMemoryFakeComfyUiClient`, `ComfyUiOptions`, `ComfyModels.cs`.
+- `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default).
+- `tests/ComfyOrchestrator.UnitTests/` — 8 unit tests (state machine, schema, template binder).
+- `tests/ComfyOrchestrator.IntegrationTests/` — 14 integration tests (contract, pipeline, gallery, Material Kits, Reel assembly, scale/CSV).
+
+## Vertical Slices (`src/ComfyOrchestrator.Api/Features/`)
+| Slice | Key Files | Base Route |
+|---|---|---|
+| `Assets` | `AssetEndpoints.cs`, `AssetService.cs` | `/api/assets` |
+| `Batches` | `BatchEndpoints.cs`, `BatchMatrixExpander.cs` | `/api/batches` |
+| `Clips` | `ClipEndpoints.cs` | `/api/clips` |
+| `Hub` | `StudioHub.cs` | `/hubs/studio` |
+| `Jobs` | `JobEndpoints.cs` | `/api/jobs` |
+| `MaterialKits` | `MaterialKitEndpoints.cs`, `ArchetypePromptLibrary.cs`, `MaterialKitCsvHelper.cs` | `/api/material-kits` |
+| `Organization` | `OrganizationEndpoints.cs` | `/api/projects`, `/api/collections`, `/api/tags` |
+| `Queue` | `QueueEndpoints.cs`, `GpuWorker.cs`, `IngestPipeline.cs`, `JobStateMachine.cs`, `QueueWakeupSignal.cs` | `/api/queue` |
+| `Reels` | `ReelEndpoints.cs`, `ReelAssemblerService.cs`, `ReelCueSheetGenerator.cs`, `ReelRecipeCatalog.cs` | `/api/reels` |
+| `Server` | `ServerEndpoints.cs`, `HeartbeatService.cs` | `/api/server`, `/api/healthz`, `/api/readyz` |
+| `Templates` | `TemplateEndpoints.cs`, `TemplateBinder.cs`, `TemplateValidator.cs`, `TemplateDescriptorModels.cs` | `/api/templates` |
+
+## Database (`StudioDbContext.cs` + SQLite WAL)
+- **Pragmas (`SqlitePragmaInterceptor.cs`):** `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`.
+- **Converters:** `DateTimeOffset` / `DateTimeOffset?` stored as UTC ISO-8601 `"O"` strings; all enums stored as strings.
+- **Migrations (`Infrastructure/Persistence/Migrations/`):**
+  - `20261202075147_InitialCreate`
+  - `20261203153538_AddReelFactory`
+  - `20261203165946_AddReelFactoryScale`
+
+### Core Entities (`Infrastructure/Persistence/Entities.cs`)
+| Entity | Key Columns & Relationships |
+|---|---|
+| `Project` / `Collection` / `Tag` | Default project ID `01900000-0000-7000-8000-000000000001` (`StorageInitializer.DefaultProjectId`) |
+| `Asset` | `Id`, `MediaType`, `StoragePath`, `Sha256` (UQ), `MaterialKitId?`, `SuggestedArchetype?`, `IsReusableMotionRef` (default `false`) |
+| `AssetRemoteCopy` | `(AssetId, ServerKey)` PK; avoids collisions between Mock and live servers |
+| `WorkflowTemplate` | `Id`, `(Key, Version)` UQ, `Kind` (`T2v\|I2v\|R2v\|Other`), `WorkflowJson`, `DescriptorJson`, `IsActive` |
+| `Batch` | `Id`, `ProjectId`, `TemplateId`, `MatrixJson`, `JobCount` |
+| `Job` | `Id`, `State`, `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?` |
+| `JobRun` | `Id`, `JobId`, `PromptId` (UQ), `(JobId, AttemptNo)` UQ, `ResolvedWorkflowJson`, `HistoryJson` |
+| `OutputClip` | `Id`, `JobRunId` (UQ), `Status` (`Inbox\|Starred\|Approved\|Published\|Archived`), `StoragePath`, `PosterPath`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?` |
+| `MaterialKit` | `Id`, `NameEn`, `NameFa`, `Slug` (UQ), `Category`, `PreferredRecipeId?`, `SellingPointsJson`, `HookClaimFa?`, `DurabilityClaimFa?`, `UseCaseClaimFa?`, `LuxuryClaimFa?`, `ComparisonClaimFa?`, `CtaTextFa?`, `DefaultAspectRatio` (`"9:16"`) |
+| `ReelDraft` | `Id`, `MaterialKitId` (Cascade), `Title`, `TargetDurationSec` (`15.0`), `FarsiWordsPerSec` (`2.6`), `Status`, `OutputMp4Path?`, `CueSheetJsonPath?`, `ElevenLabsPromptPath?`, `ActualDurationSec?` |
+| `ReelSlot` | `Id`, `ReelDraftId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotArchetype`, `TrimStartSec`, `TrimEndSec`, `VisualCueOverride?`, `SellingPointIndex?` |
+
+### Enums (`Entities.cs`)
+- `ShotArchetype`: `HookMacro = 1`, `HeroLuxury = 2`, `PovDemo = 3`, `EdgeStrength = 4`, `SwatchGrid = 5`, `AmbientCloser = 6`, `DramaticReveal = 7`, `TortureTest = 8`, `MaterialCompare = 9`, `BeforeAfterSpace = 10`, `HandPickSwatch = 11`, `DetailInstall = 12`.
+- `MaterialCategory`: `Glass = 1`, `StoneAndMarble = 2`, `WoodAndFluted = 3`, `WallPanel = 4`, `Flooring = 5`, `MetalAndHardware = 6`, `FabricAndAcoustic = 7`, `Other = 99`.
+- `ReelDraftStatus`: `Draft`, `Assembling`, `Ready`, `Failed`, `Published`.
+
+## SignalR Hub (`/hubs/studio`, `StudioHub.cs`)
+- All events include monotonic `Seq` (`IStudioEventBus.NextSeq()`).
+- Events: `ServerStatus`, `QueueState`, `JobChanged`, `JobProgress`, `QueueReordered`, `ClipReady`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`.
+
+## Configuration Keys (`StudioOptions.cs` & `appsettings*.json`)
+- `ComfyUi`: `Provider` (`Http`\|`InMemoryFake`), `BaseUrl` (`192.168.1.156:8188` in `appsettings.Development.json`; `127.0.0.1:8189` in `appsettings.json`), `HeartbeatSeconds`, `RequestTimeoutSeconds`, `AssetTransfer` (`Http`\|`SharedPath`), `Capabilities`, `Free:Policy` (`OnOomAndIdle`).
+- `Queue`: `MaxOomRetries`, `MaxAttempts`, `JobTimeoutSeconds`, `AutoPauseAfterConsecutiveFailures`, `MaxBatchSize` (`500`), `PollIntervalMs`, `IdleWakeMs`.
+- `Storage:MediaRoot`: `./.data` (dev) — stores `db/`, `backups/`, `assets/`, `clips/`, `reels/`, `tmp/`.
+- `Media`: `FfmpegPath`, `FfprobePath` (`MediaTool.ResolveTool` walks up for configured relative paths and falls back to `Path.GetFileName` on `PATH`).
+- `Security:ApiKey`: optional `X-Api-Key` header / `access_token` query (`ApiKeyMiddleware.cs`).
