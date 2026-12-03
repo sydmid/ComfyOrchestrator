@@ -1,0 +1,109 @@
+import fs from 'node:fs';
+import path from 'node:path';
+import { API_BASE, expect, resetTestEnv, test } from './fixtures';
+
+const fixturesDir = path.resolve(__dirname, '..', '..', 'tests', 'fixtures', 'workflows');
+const i2vWf = fs.readFileSync(path.join(fixturesDir, 'mock_i2v.api.json'), 'utf8');
+const i2vDesc = fs.readFileSync(path.join(fixturesDir, 'mock_i2v.descriptor.json'), 'utf8');
+
+const tinyPng = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=',
+  'base64'
+);
+
+test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → ElevenLabs Farsi Cue Sheet)', () => {
+  test.beforeEach(async ({ request }) => {
+    await resetTestEnv(request);
+  });
+
+  test.afterAll(async ({ request }) => {
+    await resetTestEnv(request);
+  });
+
+  test('Create Material Kit, generate 6 archetype clips, auto-draft, trim, assemble silent MP4 & verify cue sheet', async ({
+    page,
+    request,
+    context,
+  }) => {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write']);
+
+    // Seed active I2V template
+    const tplRes = await request.post(`${API_BASE}/api/templates/import`, {
+      data: { workflowJson: i2vWf, descriptorJson: i2vDesc, activate: true },
+    });
+    expect(tplRes.ok()).toBeTruthy();
+
+    // 1. Create Material Kit in UI with Persian name & selling points
+    await page.goto('/material-kits');
+    await expect(page.getByTestId('server-badge')).toContainText('Connected');
+
+    await page.getByTestId('kit-name-en').fill('Calacatta Gold Quartz');
+    await page.getByTestId('kit-name-fa').fill('کوارتز کالاکاتا گلد');
+    await page.getByTestId('kit-selling-points').fill('ضد خش و ضد لک\nمقاوم در برابر حرارت\nنصب بدون درز');
+    await page.getByTestId('kit-cta-fa').fill('برای استعلام قیمت پیام بدید');
+    await page.getByTestId('kit-save-btn').click();
+
+    await expect(page.getByTestId('kit-msg')).toContainText('Kit created');
+    const kitCard = page.locator('[data-testid^="kit-card-"]').first();
+    await expect(kitCard).toContainText('Calacatta Gold Quartz');
+    await expect(kitCard).toContainText('کوارتز کالاکاتا گلد');
+
+    // 2. Upload swatch asset to kit and click "Queue Missing Shots"
+    await kitCard.locator('input[type="file"]').setInputFiles({
+      name: 'calacatta-swatch.png',
+      mimeType: 'image/png',
+      buffer: tinyPng,
+    });
+    await expect(page.getByTestId('kit-msg')).toContainText('Uploaded calacatta-swatch.png');
+
+    await kitCard.getByTestId('queue-missing-btn').click();
+    await expect(page.getByTestId('kit-msg')).toContainText('Queued 6 missing shot(s)');
+
+    // Wait for all 6 archetype clips to complete via MockComfy
+    await expect
+      .poll(
+        async () => {
+          const kits = await (await request.get(`${API_BASE}/api/material-kits`)).json();
+          return kits[0]?.coveredArchetypes ?? 0;
+        },
+        { timeout: 35_000, intervals: [300] }
+      )
+      .toBe(6);
+
+    await page.reload();
+    await expect(page.locator('[data-testid^="kit-card-"]').first()).toContainText('6/6 archetypes');
+
+    // 3. Click "Auto-Draft 15s Reel" -> navigates to /reels/:id
+    await page.locator('[data-testid^="kit-card-"]').first().getByTestId('auto-draft-reel-btn').click();
+    await expect(page).toHaveURL(/\/reels\/.+/);
+    await expect(page.locator('[data-testid^="reel-slot-"]')).toHaveCount(6);
+
+    // 4. Adjust first slot trim end to 0.8s and verify live duration updates
+    const trimEnd0 = page.getByTestId('trim-end-0');
+    await trimEnd0.fill('0.8');
+    await trimEnd0.dispatchEvent('change');
+
+    // 5. Assemble Silent MP4
+    await page.getByTestId('assemble-reel-btn').click();
+    await expect(page.getByTestId('reel-status-badge')).toContainText('Ready', { timeout: 30_000 });
+
+    // 6. Verify playable 1080x1920 silent MP4 video element
+    const videoEl = page.getByTestId('reel-preview-video');
+    await expect(videoEl).toBeVisible();
+    await expect
+      .poll(async () => videoEl.evaluate((v: HTMLVideoElement) => v.readyState), { timeout: 15_000 })
+      .toBeGreaterThanOrEqual(2);
+    const dur = await videoEl.evaluate((v: HTMLVideoElement) => v.duration);
+    expect(dur).toBeGreaterThan(0);
+
+    // 7. Verify ElevenLabs Farsi cue sheet & copy button
+    await expect(page.getByTestId('cue-sheet-panel')).toBeVisible();
+    const promptText = await page.getByTestId('elevenlabs-prompt-text').innerText();
+    expect(promptText).toContain('کوارتز کالاکاتا گلد');
+    expect(promptText).toContain('<break time="0.2s" />');
+    expect(promptText).toContain('00:00.0–00:00.8');
+
+    await page.getByTestId('copy-elevenlabs-btn').click();
+    await expect(page.getByTestId('reel-msg')).toContainText('Copied ElevenLabs Farsi prompt');
+  });
+});

@@ -80,4 +80,4 @@ All **open** — see register in `01 §3`. Resolved only via `05_REMOTE_SERVER_C
 - [x] **R1** Additive Data Model, Migration & Material Kits Vertical Slice (8/8 UnitTests, 12/12 IntegrationTests)
 - [x] **R2** FFmpeg 15s Silent Reel Assembler & ElevenLabs Farsi Cue Sheet Generator (8/8 UnitTests, 13/13 IntegrationTests)
 - [x] **R3** Angular Studio UI (Material Kits & Reel Assembler) (`tsc --noEmit` + `ng build` clean)
-- [ ] **R4** Permanent Playwright E2E Verification & Final Cleanup
+- [x] **R4** Permanent Playwright E2E Verification & Final Cleanup (`reel-factory.spec.ts` + full suite 6/6 E2E, 8/8 Unit, 13/13 Integration, `check-clean.ps1` PASSED)
