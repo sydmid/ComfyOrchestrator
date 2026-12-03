@@ -11,7 +11,8 @@ public sealed record AutoDraftReelRequest(
     Guid MaterialKitId,
     string? Title = null,
     double TargetDurationSec = 15.0,
-    double FarsiWordsPerSec = 2.6);
+    double FarsiWordsPerSec = 2.6,
+    string? RecipeId = null);
 
 public sealed record ReelSlotInput(
     Guid OutputClipId,
@@ -33,6 +34,15 @@ public static class ReelEndpoints
     {
         var group = app.MapGroup("/api/reels");
 
+        group.MapGet("/recipes", () => Results.Ok(ReelRecipeCatalog.All.Select(r => new
+        {
+            r.Id,
+            r.Name,
+            r.Description,
+            r.TotalDurationSec,
+            steps = r.Steps.Select(s => new { archetype = s.Archetype.ToString(), s.DurationSec })
+        })));
+
         group.MapPost("/auto-draft", async (
             AutoDraftReelRequest req,
             StudioDbContext db,
@@ -46,16 +56,39 @@ public static class ReelEndpoints
                 .Where(c => c.DeletedAt == null && c.MaterialKitId == req.MaterialKitId && c.ShotArchetype != null && c.DurationMs > 0)
                 .ToListAsync(ct);
 
-            var selected = new List<(ShotArchetype Arch, OutputClip Clip)>();
-            foreach (var arch in MaterialKitEndpoints.AllArchetypes)
+            var recipe = ReelRecipeCatalog.GetOrDefault(req.RecipeId ?? kit.PreferredRecipeId);
+            var selected = new List<(ShotArchetype Arch, OutputClip Clip, double DesiredSec)>();
+            var usedClipIds = new HashSet<Guid>();
+
+            foreach (var step in recipe.Steps)
             {
-                var best = clips
-                    .Where(c => c.ShotArchetype == arch)
+                var candidates = clips
+                    .Where(c => c.ShotArchetype == step.Archetype)
                     .OrderByDescending(c => StatusRank(c.Status))
                     .ThenByDescending(c => c.Id)
-                    .FirstOrDefault();
-                if (best is not null)
-                    selected.Add((arch, best));
+                    .ToList();
+
+                var pick = candidates.FirstOrDefault(c => !usedClipIds.Contains(c.Id)) ?? candidates.FirstOrDefault();
+                if (pick is not null)
+                {
+                    usedClipIds.Add(pick.Id);
+                    selected.Add((step.Archetype, pick, step.DurationSec));
+                }
+            }
+
+            if (selected.Count == 0)
+            {
+                // Fallback: pick any available categorized clips for the kit
+                foreach (var arch in MaterialKitEndpoints.AllArchetypes)
+                {
+                    var best = clips
+                        .Where(c => c.ShotArchetype == arch)
+                        .OrderByDescending(c => StatusRank(c.Status))
+                        .ThenByDescending(c => c.Id)
+                        .FirstOrDefault();
+                    if (best is not null)
+                        selected.Add((arch, best, 2.5));
+                }
             }
 
             if (selected.Count == 0)
@@ -64,14 +97,13 @@ public static class ReelEndpoints
             var targetDur = Math.Clamp(req.TargetDurationSec, 2.0, 60.0);
             var wordsPerSec = Math.Clamp(req.FarsiWordsPerSec, 1.0, 5.0);
             var totalAvailSec = selected.Sum(x => x.Clip.DurationMs / 1000.0);
-            var perSlotTarget = targetDur / selected.Count;
 
             var now = timeProvider.GetUtcNow();
             var reel = new ReelDraft
             {
                 Id = Guid.CreateVersion7(),
                 MaterialKitId = kit.Id,
-                Title = string.IsNullOrWhiteSpace(req.Title) ? $"{kit.NameEn} — 15s Reel" : req.Title.Trim(),
+                Title = string.IsNullOrWhiteSpace(req.Title) ? $"{kit.NameEn} — {recipe.Name}" : req.Title.Trim(),
                 TargetDurationSec = targetDur,
                 FarsiWordsPerSec = wordsPerSec,
                 Status = ReelDraftStatus.Draft,
@@ -79,9 +111,10 @@ public static class ReelEndpoints
                 UpdatedAt = now
             };
 
-            // Two-pass proportional trim distribution so shorter clips don't leave deficit when longer clips have headroom
             var durations = new double[selected.Count];
             var maxDurs = selected.Select(x => Math.Round(x.Clip.DurationMs / 1000.0, 3)).ToArray();
+            var desiredSum = selected.Sum(x => x.DesiredSec);
+
             if (totalAvailSec <= targetDur)
             {
                 for (var i = 0; i < selected.Count; i++)
@@ -89,39 +122,14 @@ public static class ReelEndpoints
             }
             else
             {
-                var remainingTarget = targetDur;
-                var remainingIndices = Enumerable.Range(0, selected.Count).ToList();
-                while (remainingIndices.Count > 0)
-                {
-                    var share = remainingTarget / remainingIndices.Count;
-                    var cappedAny = false;
-                    var nextRemaining = new List<int>();
-                    foreach (var idx in remainingIndices)
-                    {
-                        if (maxDurs[idx] <= share)
-                        {
-                            durations[idx] = maxDurs[idx];
-                            remainingTarget -= maxDurs[idx];
-                            cappedAny = true;
-                        }
-                        else
-                        {
-                            nextRemaining.Add(idx);
-                        }
-                    }
-                    if (!cappedAny)
-                    {
-                        foreach (var idx in nextRemaining)
-                            durations[idx] = Math.Round(share, 3);
-                        break;
-                    }
-                    remainingIndices = nextRemaining;
-                }
+                var scale = desiredSum > 0 ? targetDur / desiredSum : 1.0;
+                for (var i = 0; i < selected.Count; i++)
+                    durations[i] = Math.Min(maxDurs[i], Math.Round(selected[i].DesiredSec * scale, 3));
             }
 
             for (var i = 0; i < selected.Count; i++)
             {
-                var (arch, clip) = selected[i];
+                var (arch, clip, _) = selected[i];
                 var trimEnd = Math.Max(0.1, Math.Min(maxDurs[i], Math.Round(durations[i], 3)));
                 reel.Slots.Add(new ReelSlot
                 {

@@ -41,7 +41,11 @@ public sealed record CueSheetGenerationResult(
 
 public sealed class ReelCueSheetGenerator(IOptions<StorageOptions> storageOptions)
 {
-    private static readonly JsonSerializerOptions PrettyJson = new(JsonSerializerDefaults.Web) { WriteIndented = true };
+    private static readonly JsonSerializerOptions PrettyJson = new(JsonSerializerDefaults.Web)
+    {
+        WriteIndented = true,
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     public async Task<CueSheetGenerationResult> GenerateAsync(
         ReelDraft reel,
@@ -74,12 +78,10 @@ public sealed class ReelCueSheetGenerator(IOptions<StorageOptions> storageOption
                         ? slot.OutputClip.Prompt.Trim()
                         : $"{slot.ShotArchetype} shot of {kit.NameEn}";
 
-            var spIdx = slot.SellingPointIndex ?? (sellingPoints.Count > 0 ? i % sellingPoints.Count : -1);
-            var sellingPoint = (spIdx >= 0 && spIdx < sellingPoints.Count)
-                ? sellingPoints[spIdx]
-                : (i == orderedSlots.Count - 1 && !string.IsNullOrWhiteSpace(kit.CtaTextFa)
-                    ? kit.CtaTextFa!
-                    : kit.NameFa);
+            var semanticClaim = ReelRecipeCatalog.ResolveSemanticClaim(kit, slot.ShotArchetype, sellingPoints, i);
+            var sellingPoint = (slot.SellingPointIndex is int idx && idx >= 0 && idx < sellingPoints.Count && string.IsNullOrWhiteSpace(GetDedicatedClaim(kit, slot.ShotArchetype)))
+                ? sellingPoints[idx]
+                : (semanticClaim ?? kit.NameFa);
 
             var timecodeRange = $"{FormatTimecode(startSec)}–{FormatTimecode(endSec)}";
             var rtlStub = BuildRtlCaptionStub(slot.ShotArchetype, sellingPoint, kit.NameFa);
@@ -181,16 +183,31 @@ public sealed class ReelCueSheetGenerator(IOptions<StorageOptions> storageOption
         return sb.ToString();
     }
 
+    private static string? GetDedicatedClaim(MaterialKit kit, ShotArchetype arch) => arch switch
+    {
+        ShotArchetype.HookMacro or ShotArchetype.DramaticReveal => kit.HookClaimFa,
+        ShotArchetype.EdgeStrength or ShotArchetype.TortureTest => kit.DurabilityClaimFa,
+        ShotArchetype.PovDemo or ShotArchetype.DetailInstall => kit.UseCaseClaimFa,
+        ShotArchetype.HeroLuxury or ShotArchetype.BeforeAfterSpace => kit.LuxuryClaimFa,
+        ShotArchetype.MaterialCompare or ShotArchetype.SwatchGrid or ShotArchetype.HandPickSwatch => kit.ComparisonClaimFa,
+        ShotArchetype.AmbientCloser => kit.CtaTextFa,
+        _ => null
+    };
+
     private static string BuildRtlCaptionStub(ShotArchetype arch, string sellingPoint, string nameFa)
     {
         var subject = string.IsNullOrWhiteSpace(nameFa) ? "این متریال" : nameFa;
         return arch switch
         {
             ShotArchetype.HookMacro => $"بافت واقعی {subject} از نزدیک",
+            ShotArchetype.DramaticReveal => $"رونمایی از {subject} در فضا",
             ShotArchetype.HeroLuxury => $"نمای لوکس اجرا با {subject}",
+            ShotArchetype.BeforeAfterSpace => $"تغییر فضا با {subject}",
             ShotArchetype.PovDemo => string.IsNullOrWhiteSpace(sellingPoint) ? $"لمس کیفیت {subject}" : sellingPoint,
-            ShotArchetype.EdgeStrength => "ظرافت لبه و اجرای بدون درز",
-            ShotArchetype.SwatchGrid => $"ترکیب رنگ و بافت {subject}",
+            ShotArchetype.DetailInstall => "اجرای دقیق و اتصالات بدون درز",
+            ShotArchetype.EdgeStrength or ShotArchetype.TortureTest => string.IsNullOrWhiteSpace(sellingPoint) ? "مقاومت و دوام فوق‌العاده" : sellingPoint,
+            ShotArchetype.MaterialCompare => string.IsNullOrWhiteSpace(sellingPoint) ? $"تفاوت {subject} با نمونه معمولی" : sellingPoint,
+            ShotArchetype.SwatchGrid or ShotArchetype.HandPickSwatch => $"تنوع رنگ و بافت {subject}",
             ShotArchetype.AmbientCloser => string.IsNullOrWhiteSpace(sellingPoint) ? $"برای مشاوره {subject} پیام بدید" : sellingPoint,
             _ => sellingPoint
         };
