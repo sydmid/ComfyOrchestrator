@@ -153,6 +153,18 @@ public sealed class MaterialKitIntegrationTests : IAsyncLifetime
         var enqAgainJson = await enqAgain.Content.ReadFromJsonAsync<JsonObject>();
         enqAgainJson!["enqueuedCount"]!.GetValue<int>().ShouldBe(0);
 
+        // 6b. Regression: POST /api/jobs accepts string ShotArchetype ("HookMacro")
+        var singleJobRes = await _http.PostAsJsonAsync("/api/jobs", new
+        {
+            templateId = tplId,
+            @params = new { prompt = "single hook test", seed = 777, steps = 6 },
+            assets = new Dictionary<string, string[]> { ["start_image"] = [assetJson["id"]!.GetValue<string>()] },
+            materialKitId = kitId,
+            shotArchetype = "HookMacro",
+            visualCueSummary = "Single hook cue"
+        });
+        singleJobRes.StatusCode.ShouldBe(HttpStatusCode.Created);
+
         // 7. Delete kit -> returns 204
         var delRes = await _http.DeleteAsync($"/api/material-kits/{kitId}");
         delRes.StatusCode.ShouldBe(HttpStatusCode.NoContent);

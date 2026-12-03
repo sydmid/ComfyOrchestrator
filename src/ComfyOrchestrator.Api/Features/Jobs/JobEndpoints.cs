@@ -19,7 +19,7 @@ public sealed record CreateJobRequest(
     string? Label = null,
     Guid? ParentClipId = null,
     Guid? MaterialKitId = null,
-    ShotArchetype? ShotArchetype = null,
+    string? ShotArchetype = null,
     string? VisualCueSummary = null);
 
 public static class JobEndpoints
@@ -87,6 +87,14 @@ public static class JobEndpoints
                 return Results.BadRequest(new { error = ex.Message });
             }
 
+            ShotArchetype? parsedArchetype = null;
+            if (!string.IsNullOrWhiteSpace(req.ShotArchetype))
+            {
+                if (!Enum.TryParse<ShotArchetype>(req.ShotArchetype, true, out var arch))
+                    return Results.BadRequest(new { error = $"Invalid ShotArchetype '{req.ShotArchetype}'." });
+                parsedArchetype = arch;
+            }
+
             var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
             var now = timeProvider.GetUtcNow();
 
@@ -104,7 +112,7 @@ public static class JobEndpoints
                 MaxAttempts = queueOpts.Value.MaxAttempts,
                 ParentClipId = req.ParentClipId,
                 MaterialKitId = req.MaterialKitId,
-                ShotArchetype = req.ShotArchetype,
+                ShotArchetype = parsedArchetype,
                 VisualCueSummary = req.VisualCueSummary,
                 CreatedAt = now,
                 UpdatedAt = now
