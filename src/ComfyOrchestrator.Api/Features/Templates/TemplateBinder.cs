@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -137,6 +139,8 @@ public static class TemplateBinder
                 }
             }
         }
+
+        ShortenOutputPrefixes(workflow, writes);
 
         return new BoundWorkflowResult(workflow, writes, resolved);
     }
@@ -386,5 +390,78 @@ public static class TemplateBinder
         if (!resolved.TryGetValue(key, out var node) || node is null)
             throw new TemplateBindException($"Missing input '{key}' for computed op.");
         return node is JsonValue jv && jv.TryGetValue<string>(out var s) ? s : node.ToString();
+    }
+
+    private static readonly HashSet<string> OutputPrefixKeys = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "filename_prefix",
+        "file_prefix",
+        "output_prefix"
+    };
+
+    private static void ShortenOutputPrefixes(JsonObject workflow, List<BoundWrite> writes)
+    {
+        foreach (var (nodeId, nodeVal) in workflow)
+        {
+            if (nodeVal is not JsonObject nodeObj || nodeObj["inputs"] is not JsonObject inputs)
+                continue;
+
+            foreach (var (inputKey, inputVal) in inputs.ToList())
+            {
+                if (!OutputPrefixKeys.Contains(inputKey))
+                    continue;
+                if (inputVal is not JsonValue jv || !jv.TryGetValue<string>(out var rawPrefix) || string.IsNullOrEmpty(rawPrefix))
+                    continue;
+
+                var shortened = ShortenOutputPrefix(rawPrefix);
+                if (string.Equals(shortened, rawPrefix, StringComparison.Ordinal))
+                    continue;
+
+                var oldClone = inputVal.DeepClone();
+                var newNode = JsonValue.Create(shortened);
+                inputs[inputKey] = newNode;
+                writes.Add(new BoundWrite($"{nodeId}.{inputKey}", oldClone, newNode.DeepClone()));
+            }
+        }
+    }
+
+    /// <summary>
+    /// Ensures ComfyUI output filename prefixes stay well under Linux's 255-byte NAME_MAX
+    /// (preventing Errno 36 when a template binds a long prompt into filename_prefix).
+    /// </summary>
+    public static string ShortenOutputPrefix(string rawPrefix, int maxSegmentBytes = 100, int truncatedBodyBytes = 80)
+    {
+        var normalized = rawPrefix.Replace('\\', '/');
+        var segments = normalized.Split('/');
+        for (var i = 0; i < segments.Length; i++)
+        {
+            var seg = segments[i];
+            if (string.IsNullOrEmpty(seg))
+                continue;
+
+            var cleaned = new string(seg.Where(c => !char.IsControl(c)).ToArray());
+            if (Encoding.UTF8.GetByteCount(cleaned) <= maxSegmentBytes)
+            {
+                segments[i] = cleaned;
+                continue;
+            }
+
+            var hash8 = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(seg)))[..8];
+            var sb = new StringBuilder();
+            var bytes = 0;
+            foreach (var rune in cleaned.EnumerateRunes())
+            {
+                var runeBytes = rune.Utf8SequenceLength;
+                if (bytes + runeBytes > truncatedBodyBytes)
+                    break;
+                sb.Append(rune.ToString());
+                bytes += runeBytes;
+            }
+
+            var stem = sb.ToString().TrimEnd(' ', '.', '_');
+            segments[i] = string.IsNullOrEmpty(stem) ? hash8 : $"{stem}_{hash8}";
+        }
+
+        return string.Join('/', segments);
     }
 }

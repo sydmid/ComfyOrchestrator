@@ -113,4 +113,36 @@ public sealed class TemplateBinderTests
         var r2 = TemplateBinder.Bind(wf, descJsonPath, p);
         r1.Workflow.ToJsonString().ShouldBe(r2.Workflow.ToJsonString());
     }
+
+    [Fact]
+    public void Bind_Shortens_Long_Filename_Prefix_While_Preserving_Full_Prompt_And_Subfolders()
+    {
+        var wf = JsonNode.Parse(LoadFixture("mock_t2v.api.json"))!.AsObject();
+        var descNode = JsonNode.Parse(LoadFixture("mock_t2v.descriptor.json"))!.AsObject();
+        // Simulate a template that also binds prompt into SaveVideo/SaveImage filename_prefix
+        descNode["bindings"]![0]!["targets"]!.AsArray().Add(new JsonObject { ["ref"] = "5.filename_prefix" });
+        var desc = descNode.Deserialize<WorkflowTemplateDescriptor>(TemplateJsonOptions.Default)!;
+
+        var longPrompt = "Photorealistic vertical 9:16 POV interior video, a person's hand smoothly interacting with a minimalist modern installation of Smart PDLC Switchable Glass in a sunlit room, crisp light refraction, specular glass reflections, subtle internal depth, slow optical camera move, locked geometry, sharp material texture, zero shimmer, no text, no watermarks, no dissolves.";
+
+        var result = TemplateBinder.Bind(wf, desc, new Dictionary<string, JsonNode?>
+        {
+            ["prompt"] = JsonValue.Create(longPrompt),
+            ["seed"] = JsonValue.Create(42L)
+        });
+
+        // Full prompt is preserved on the text encoder
+        result.Workflow["1"]!["inputs"]!["text"]!.GetValue<string>().ShouldBe(longPrompt);
+
+        // filename_prefix is automatically shortened well below Linux's 255-byte NAME_MAX
+        var prefix = result.Workflow["5"]!["inputs"]!["filename_prefix"]!.GetValue<string>();
+        System.Text.Encoding.UTF8.GetByteCount(prefix).ShouldBeLessThanOrEqualTo(100);
+        prefix.ShouldStartWith("Photorealistic vertical 9:16");
+
+        // Subfolder paths preserve folder structure and short prefixes are untouched
+        TemplateBinder.ShortenOutputPrefix("orch-live").ShouldBe("orch-live");
+        var withFolder = TemplateBinder.ShortenOutputPrefix($"reels/{longPrompt}");
+        withFolder.ShouldStartWith("reels/");
+        System.Text.Encoding.UTF8.GetByteCount(withFolder.Split('/')[1]).ShouldBeLessThanOrEqualTo(100);
+    }
 }
