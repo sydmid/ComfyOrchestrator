@@ -1,0 +1,31 @@
+# Optional, non-intrusive Caddy reverse-proxy snippet for future HTTPS integration.
+# Do NOT modify Rasta's live Caddyfile until you decide to expose ComfyOrchestrator
+# on a dedicated subdomain (recommended over subpath, because the Angular SPA uses
+# root-relative /api and /hubs/studio paths).
+#
+# Prerequisites if enabled later:
+#   1) Change ASPNETCORE_URLS in /data/comfy-orchestrator/shared/app.env to:
+#        ASPNETCORE_URLS=http://127.0.0.1:5080
+#   2) Restart the service: sudo systemctl restart comfy-orchestrator
+#   3) Add this block into Caddy (or sites.d/comfy.caddy) and reload Caddy.
+
+comfy.example.com {
+	encode zstd gzip
+
+	# Optional HTTP Basic Auth gate (generate hash with: caddy hash-password)
+	# basic_auth {
+	# 	omid $2a$14$REPLACE_WITH_CADDY_BCRYPT_HASH
+	# }
+
+	request_body {
+		max_size 500MB
+	}
+
+	# SignalR WebSockets / SSE (/hubs/studio) + API + Angular SPA
+	reverse_proxy 127.0.0.1:5080 {
+		flush_interval -1
+		header_up X-Forwarded-Proto {scheme}
+		header_up X-Forwarded-Host {host}
+		header_up X-Real-IP {remote_host}
+	}
+}

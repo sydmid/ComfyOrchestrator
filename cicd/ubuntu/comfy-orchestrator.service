@@ -1,0 +1,24 @@
+[Unit]
+Description=ComfyOrchestrator Studio & Reel Factory (.NET 10 + Angular SPA)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=REPLACE_USER
+Group=REPLACE_GROUP
+WorkingDirectory=/data/comfy-orchestrator/current
+EnvironmentFile=/data/comfy-orchestrator/shared/app.env
+ExecStart=/data/comfy-orchestrator/current/run-app.sh
+Restart=always
+RestartSec=5
+KillSignal=SIGINT
+TimeoutStopSec=30
+SyslogIdentifier=comfy-orchestrator
+
+# Hardening defaults (compatible with /data/comfy-orchestrator and ffmpeg subprocesses)
+NoNewPrivileges=true
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
