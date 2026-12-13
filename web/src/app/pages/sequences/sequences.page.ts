@@ -1,0 +1,560 @@
+import { DecimalPipe } from '@angular/common';
+import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { FormsModule } from '@angular/forms';
+import { ActivatedRoute, Router } from '@angular/router';
+import { Subscription } from 'rxjs';
+import {
+  FilmSequenceDetail,
+  FilmSequenceShotDto,
+  FilmSequenceSummary,
+  OutputClip,
+  SceneBoard,
+  WorkflowTemplate,
+} from '../../core/models';
+import { StudioApiService } from '../../core/studio-api.service';
+import { StudioRealtimeService } from '../../core/studio-realtime.service';
+
+@Component({
+  selector: 'app-sequences-page',
+  standalone: true,
+  imports: [FormsModule, DecimalPipe],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <div class="seq-layout">
+      <!-- Left: Create + Sequence List -->
+      <aside class="seq-sidebar">
+        <section class="card form-panel">
+          <h2>New Film Sequence</h2>
+          <div class="field">
+            <label for="seq-title">Sequence Title</label>
+            <input id="seq-title" class="input" data-testid="seq-title-input" [ngModel]="newTitle()" (ngModelChange)="newTitle.set($event)" placeholder="Act 1 Opening Animatic" />
+          </div>
+          <div class="field">
+            <label for="seq-board">Seed from Scene Board (optional)</label>
+            <select id="seq-board" class="input" data-testid="seq-board-select" [ngModel]="newSceneBoardId()" (ngModelChange)="newSceneBoardId.set($event)">
+              <option value="">(Empty sequence)</option>
+              @for (sb of sceneBoards(); track sb.id) {
+                <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }} ({{ sb.totalClips }} clips)</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="seq-profile">Output Profile</label>
+            <select id="seq-profile" class="input" data-testid="seq-profile-select" [ngModel]="newProfile()" (ngModelChange)="newProfile.set($event)">
+              <option value="16:9">16:9 HD (1920×1080 · 24fps)</option>
+              <option value="2.39:1">2.39:1 CinemaScope (1920×804 · 24fps)</option>
+              <option value="1.85:1">1.85:1 Theatrical Flat (1920×1038 · 24fps)</option>
+              <option value="9:16">9:16 Vertical (1080×1920 · 30fps)</option>
+            </select>
+          </div>
+          <button type="button" class="btn primary" data-testid="seq-create-btn" (click)="createSequence()">Create Sequence</button>
+        </section>
+
+        <section class="card list-panel">
+          <div class="head-row">
+            <h3>Sequences ({{ sequences().length }})</h3>
+          </div>
+          @if (sequences().length === 0) {
+            <p class="muted">No film sequences yet.</p>
+          } @else {
+            <div class="seq-list">
+              @for (s of sequences(); track s.id) {
+                <button
+                  type="button"
+                  class="seq-item"
+                  [class.active]="activeSeq()?.id === s.id"
+                  [attr.data-testid]="'seq-nav-' + s.id"
+                  (click)="openSequence(s.id)">
+                  <div class="b-top">
+                    <strong>{{ s.title }}</strong>
+                    <span class="badge" [class.ok]="s.status === 'Ready'" [class.err]="s.status === 'Failed'">{{ s.status }}</span>
+                  </div>
+                  <div class="b-sub">
+                    <span>{{ s.outputProfile }} · {{ s.shotCount }} shots</span>
+                    <span>{{ (s.actualDurationSec ?? s.plannedDurationSec) | number:'1.1-1' }}s</span>
+                  </div>
+                </button>
+              }
+            </div>
+          }
+        </section>
+      </aside>
+
+      <!-- Main: Timeline Editor & NLE Export -->
+      <main class="seq-main">
+        @if (msg()) { <div class="badge ok" data-testid="seq-msg">{{ msg() }}</div> }
+        @if (err()) { <div class="badge err">{{ err() }}</div> }
+
+        @if (!activeSeq()) {
+          <div class="card empty">Create or select a Film Sequence to cut animatics and export to Resolve / Premiere (.otio / .edl).</div>
+        } @else {
+          @let seq = activeSeq()!;
+          <section class="card seq-header">
+            <div class="title-block">
+              <h2>{{ seq.title }}</h2>
+              <div class="meta-row">
+                <span class="badge accent">{{ editProfile() }} · {{ editScaleMode() }}</span>
+                <span class="badge" data-testid="seq-status-badge" [class.ok]="seq.status === 'Ready'" [class.warn]="seq.status === 'Assembling'" [class.err]="seq.status === 'Failed'">{{ seq.status }}</span>
+                <span class="badge">{{ totalDuration() | number:'1.1-1' }}s total ({{ editableShots().length }} shots)</span>
+              </div>
+            </div>
+
+            <div class="header-actions">
+              <select class="input sm-sel" aria-label="Output profile" data-testid="seq-edit-profile" [ngModel]="editProfile()" (ngModelChange)="editProfile.set($event)">
+                <option value="16:9">16:9 (1920×1080)</option>
+                <option value="2.39:1">2.39:1 (1920×804)</option>
+                <option value="1.85:1">1.85:1 (1920×1038)</option>
+                <option value="9:16">9:16 (1080×1920)</option>
+              </select>
+              <select class="input sm-sel" aria-label="Scale mode" data-testid="seq-edit-scale" [ngModel]="editScaleMode()" (ngModelChange)="editScaleMode.set($event)">
+                <option value="FitLetterbox">Fit / Letterbox</option>
+                <option value="FillCrop">Fill / Crop</option>
+              </select>
+              <label class="inline-check">
+                <input type="checkbox" data-testid="seq-slate-checkbox" [ngModel]="editBurnInSlate()" (ngModelChange)="editBurnInSlate.set($event)" />
+                Burn-In Slate
+              </label>
+              <label class="inline-check">
+                <input type="checkbox" data-testid="seq-prefer-upscaled" [ngModel]="editPreferUpscaled()" (ngModelChange)="editPreferUpscaled.set($event)" />
+                Prefer Upscaled
+              </label>
+              <select class="input sm-sel" aria-label="Upscale template" data-testid="seq-upscale-tpl-select" [ngModel]="selectedUpscaleTplId()" (ngModelChange)="selectedUpscaleTplId.set($event)">
+                <option value="">Upscale tpl…</option>
+                @for (t of templates(); track t.id) {
+                  <option [value]="t.id">{{ t.displayName }}</option>
+                }
+              </select>
+              <button type="button" class="btn sm" data-testid="seq-upscale-btn" [disabled]="busy() || !selectedUpscaleTplId() || editableShots().length === 0" (click)="upscaleShots()">Upscale Video Shots</button>
+              <button type="button" class="btn" data-testid="seq-save-btn" [disabled]="busy()" (click)="saveTimeline()">Save Timeline</button>
+              <button type="button" class="btn primary" data-testid="seq-assemble-btn" [disabled]="busy() || editableShots().length === 0" (click)="assemble()">
+                {{ busy() ? 'Assembling…' : 'Assemble Animatic MP4' }}
+              </button>
+              <button type="button" class="btn danger sm" (click)="deleteActive()">Delete</button>
+            </div>
+          </section>
+
+          <!-- Add Shot Bar -->
+          <section class="card add-shot-bar">
+            <select class="input" aria-label="Pick clip to add" data-testid="seq-add-clip-select" [ngModel]="clipToAddId()" (ngModelChange)="clipToAddId.set($event)">
+              <option value="">Select clip or concept still to append…</option>
+              @for (c of availableClips(); track c.id) {
+                <option [value]="c.id">[{{ c.mediaType || 'Video' }}] {{ c.shotCode ? c.shotCode + ' · ' : '' }}{{ c.prompt || c.id.slice(0, 8) }} ({{ c.width }}×{{ c.height }})</option>
+              }
+            </select>
+            <button type="button" class="btn sm primary" data-testid="seq-add-shot-btn" [disabled]="!clipToAddId()" (click)="addSelectedClip()">+ Add Shot</button>
+          </section>
+
+          <!-- Timeline Strip -->
+          <section class="card">
+            <h3>Timeline Shots ({{ editableShots().length }})</h3>
+            @if (editableShots().length === 0) {
+              <p class="muted">No shots in timeline yet. Append clips or stills above.</p>
+            } @else {
+              <div class="timeline-strip" data-testid="seq-timeline-strip">
+                @for (shot of editableShots(); track shot.id; let idx = $index) {
+                  <div class="shot-card" [attr.data-testid]="'seq-shot-' + idx">
+                    <div class="b-top">
+                      <div class="shot-badges">
+                        <span class="badge">#{{ idx + 1 }}</span>
+                        <span class="badge" [class.ok]="shot.clip?.upscaleStatus === 'Ready'" [class.accent]="shot.clip?.mediaType === 'Image'">
+                          {{ shotBadge(shot) }}
+                        </span>
+                      </div>
+                      <div class="move-btns">
+                        <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveShot(idx, -1)">◀</button>
+                        <button type="button" class="btn sm" [disabled]="idx === editableShots().length - 1" (click)="moveShot(idx, 1)">▶</button>
+                        <button type="button" class="btn sm danger" (click)="removeShot(idx)">×</button>
+                      </div>
+                    </div>
+
+                    @if (shot.clip?.posterUrl) {
+                      <img class="shot-poster" [src]="shot.clip!.posterUrl" [alt]="shot.shotCode || 'shot'" />
+                    }
+
+                    <div class="field">
+                      <label>Shot Code</label>
+                      <input type="text" class="input" [ngModel]="shot.shotCode ?? ''" (ngModelChange)="updateShotField(idx, 'shotCode', $event)" placeholder="SC01_010" />
+                    </div>
+
+                    @if (shot.clip?.mediaType === 'Image') {
+                      <div class="field">
+                        <label>Still Hold (s)</label>
+                        <input type="number" step="0.2" min="0.2" class="input" [ngModel]="shot.holdDurationSec" (ngModelChange)="updateShotNumber(idx, 'hold', +$event)" />
+                      </div>
+                    } @else {
+                      <div class="two-col">
+                        <div class="field">
+                          <label>Trim In (s)</label>
+                          <input type="number" step="0.1" min="0" class="input" [ngModel]="shot.trimStartSec" (ngModelChange)="updateShotNumber(idx, 'start', +$event)" />
+                        </div>
+                        <div class="field">
+                          <label>Trim Out (s)</label>
+                          <input type="number" step="0.1" min="0.1" class="input" [ngModel]="shot.trimEndSec" (ngModelChange)="updateShotNumber(idx, 'end', +$event)" />
+                        </div>
+                      </div>
+                    }
+
+                    <div class="field">
+                      <label>Director Note</label>
+                      <input type="text" class="input" [ngModel]="shot.directorNote ?? ''" (ngModelChange)="updateShotField(idx, 'directorNote', $event)" placeholder="Push in to key light..." />
+                    </div>
+                  </div>
+                }
+              </div>
+            }
+          </section>
+
+          <!-- Output Player & NLE Exports -->
+          <section class="card output-panel">
+            <div class="head-row">
+              <h3>Animatic Output & NLE Handoff</h3>
+              <div class="export-btns">
+                <a class="btn sm" [href]="seq.otioUrl" [download]="seq.id + '.otio'" data-testid="seq-export-otio">Export .OTIO (Resolve/Premiere)</a>
+                <a class="btn sm" [href]="seq.edlUrl" [download]="seq.id + '.edl'" data-testid="seq-export-edl">Export .EDL (CMX 3600)</a>
+                <a class="btn sm" [href]="seq.shotListUrl" [download]="seq.id + '_shotlist.json'" data-testid="seq-export-json">Shot-List JSON</a>
+                @if (seq.status === 'Ready' && seq.videoUrl) {
+                  <a class="btn sm primary" [href]="seq.videoUrl" [download]="seq.id + '_animatic.mp4'" data-testid="seq-download-mp4">Download Animatic MP4</a>
+                }
+              </div>
+            </div>
+
+            @if (seq.status === 'Ready' && seq.videoUrl) {
+              <div class="animatic-wrap">
+                <video
+                  data-testid="seq-preview-video"
+                  [src]="seq.videoUrl"
+                  controls
+                  playsinline
+                  preload="auto">
+                </video>
+              </div>
+            } @else {
+              <p class="muted">Assemble the timeline to preview the rendered animatic MP4. You can export .otio, .edl, and shot-list JSON at any time.</p>
+            }
+          </section>
+        }
+      </main>
+    </div>
+  `,
+  styles: [`
+    .seq-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
+    @media (max-width: 980px) { .seq-layout { grid-template-columns: 1fr; } }
+    .seq-sidebar, .seq-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+    h2, h3 { margin: 0; font-size: 16px; }
+    .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; label { font-size: 11px; color: var(--muted); font-weight: 600; } }
+    .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+    .head-row { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+    .seq-list { display: flex; flex-direction: column; gap: 6px; }
+    .seq-item {
+      text-align: left; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
+      background: var(--bg); color: var(--text); cursor: pointer; display: flex; flex-direction: column; gap: 4px;
+      &.active { border-color: var(--accent); background: rgba(99, 102, 241, 0.14); }
+    }
+    .b-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .b-sub { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+    .seq-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
+    .meta-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .sm-sel { width: auto; min-width: 150px; }
+    .inline-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
+    .add-shot-bar { display: flex; gap: 8px; align-items: center; select { flex: 1; } }
+    .timeline-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
+    .shot-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
+    .shot-badges { display: flex; gap: 4px; align-items: center; }
+    .move-btns { display: flex; gap: 4px; }
+    .shot-poster { width: 100%; aspect-ratio: 16 / 9; max-height: 125px; object-fit: cover; border-radius: 6px; background: #000; }
+    .export-btns { display: flex; gap: 6px; flex-wrap: wrap; }
+    .animatic-wrap { background: #000; border-radius: 8px; overflow: hidden; max-height: 500px; video { width: 100%; max-height: 500px; display: block; object-fit: contain; } }
+    .muted { color: var(--muted); font-size: 12px; }
+    .empty { text-align: center; padding: 36px; color: var(--muted); }
+  `],
+})
+export class SequencesPage implements OnInit, OnDestroy {
+  private readonly api = inject(StudioApiService);
+  private readonly rt = inject(StudioRealtimeService);
+  private readonly route = inject(ActivatedRoute);
+  private readonly router = inject(Router);
+  private readonly subs: Subscription[] = [];
+
+  readonly sequences = signal<FilmSequenceSummary[]>([]);
+  readonly sceneBoards = signal<SceneBoard[]>([]);
+  readonly templates = signal<WorkflowTemplate[]>([]);
+  readonly availableClips = signal<OutputClip[]>([]);
+  readonly activeSeq = signal<FilmSequenceDetail | null>(null);
+  readonly editableShots = signal<FilmSequenceShotDto[]>([]);
+
+  // Create form
+  readonly newTitle = signal('');
+  readonly newSceneBoardId = signal('');
+  readonly newProfile = signal('16:9');
+
+  // Edit controls
+  readonly editProfile = signal('16:9');
+  readonly editScaleMode = signal<'FitLetterbox' | 'FillCrop'>('FitLetterbox');
+  readonly editBurnInSlate = signal(true);
+  readonly editPreferUpscaled = signal(true);
+  readonly selectedUpscaleTplId = signal('');
+  readonly clipToAddId = signal('');
+
+  readonly busy = signal(false);
+  readonly msg = signal('');
+  readonly err = signal('');
+
+  readonly totalDuration = computed(() =>
+    this.editableShots().reduce((acc, s) => {
+      if (s.clip?.mediaType === 'Image') return acc + Math.max(0.2, s.holdDurationSec);
+      return acc + Math.max(0.1, s.trimEndSec - s.trimStartSec);
+    }, 0)
+  );
+
+  ngOnInit(): void {
+    this.loadSequences();
+    this.api.getSceneBoards().subscribe(b => this.sceneBoards.set(b));
+    this.api.getTemplates(true).subscribe(t => this.templates.set(t));
+    this.api.getClips({ limit: 200 }).subscribe(res => this.availableClips.set(res.items));
+
+    this.subs.push(
+      this.route.paramMap.subscribe(pm => {
+        const id = pm.get('id');
+        if (id) this.loadSequenceDetail(id);
+      }),
+      this.rt.clipUpscaled$.subscribe(ev => {
+        if (this.editableShots().some(s => s.outputClipId === ev.clipId)) {
+          const status = ev.upscaleStatus as NonNullable<FilmSequenceShotDto['clip']>['upscaleStatus'];
+          this.editableShots.update(shots =>
+            shots.map(s =>
+              s.outputClipId === ev.clipId && s.clip
+                ? { ...s, clip: { ...s.clip, upscaleStatus: status, upscaledWidth: ev.upscaledWidth ?? s.clip.upscaledWidth, upscaledHeight: ev.upscaledHeight ?? s.clip.upscaledHeight } }
+                : s
+            )
+          );
+        }
+      }),
+      this.rt.sequenceAssembled$.subscribe(ev => {
+        if (this.activeSeq()?.id === ev.sequenceId) {
+          this.busy.set(false);
+          this.loadSequenceDetail(ev.sequenceId);
+          this.loadSequences();
+        }
+      }),
+      this.rt.sequenceFailed$.subscribe(ev => {
+        if (this.activeSeq()?.id === ev.sequenceId) {
+          this.busy.set(false);
+          this.err.set(ev.error);
+          this.loadSequenceDetail(ev.sequenceId);
+        }
+      })
+    );
+  }
+
+  ngOnDestroy(): void {
+    for (const s of this.subs) s.unsubscribe();
+  }
+
+  loadSequences(): void {
+    this.api.getFilmSequences().subscribe(list => {
+      this.sequences.set(list);
+      if (!this.activeSeq() && !this.route.snapshot.paramMap.get('id') && list.length > 0) {
+        this.openSequence(list[0].id);
+      }
+    });
+  }
+
+  openSequence(id: string): void {
+    this.router.navigate(['/sequences', id]);
+  }
+
+  loadSequenceDetail(id: string): void {
+    this.api.getFilmSequence(id).subscribe(detail => {
+      this.activeSeq.set(detail);
+      this.editableShots.set(detail.shots.map(s => ({ ...s })));
+      this.editProfile.set(detail.outputProfile);
+      this.editScaleMode.set(detail.scaleMode);
+      this.editBurnInSlate.set(detail.burnInSlate);
+      this.editPreferUpscaled.set(detail.preferUpscaled);
+    });
+  }
+
+  createSequence(): void {
+    const title = this.newTitle().trim();
+    if (!title) return;
+    this.err.set('');
+    this.msg.set('');
+    this.api.createFilmSequence({
+      title,
+      sceneBoardId: this.newSceneBoardId() || undefined,
+      outputProfile: this.newProfile(),
+      scaleMode: 'FitLetterbox',
+      burnInSlate: true,
+    }).subscribe({
+      next: created => {
+        this.newTitle.set('');
+        this.msg.set(`Created sequence "${created.title}"`);
+        this.loadSequences();
+        this.openSequence(created.id);
+      },
+      error: e => this.err.set(e?.error?.error ?? 'Failed to create sequence'),
+    });
+  }
+
+  addSelectedClip(): void {
+    const cid = this.clipToAddId();
+    const clip = this.availableClips().find(c => c.id === cid);
+    if (!clip) return;
+    const isStill = clip.mediaType === 'Image';
+    const dur = isStill ? 2.0 : Math.max(0.5, Math.round((clip.durationMs / 1000) * 1000) / 1000);
+    const nextIdx = this.editableShots().length;
+    this.editableShots.update(arr => [
+      ...arr,
+      {
+        id: `tmp-${Date.now()}-${nextIdx}`,
+        orderIndex: nextIdx,
+        outputClipId: clip.id,
+        shotCode: clip.shotCode ?? `Shot_${String(nextIdx + 1).padStart(3, '0')}`,
+        directorNote: clip.visualCueSummary ?? '',
+        trimStartSec: 0,
+        trimEndSec: isStill ? 0 : dur,
+        holdDurationSec: isStill ? 2.0 : dur,
+        clip: {
+          id: clip.id,
+          mediaType: clip.mediaType,
+          prompt: clip.prompt,
+          seed: clip.seed,
+          durationMs: clip.durationMs,
+          width: clip.width,
+          height: clip.height,
+          status: clip.status,
+          upscaleStatus: clip.upscaleStatus,
+          upscaledWidth: clip.upscaledWidth,
+          upscaledHeight: clip.upscaledHeight,
+          videoUrl: clip.videoUrl,
+          mediaUrl: clip.mediaUrl,
+          posterUrl: clip.posterUrl,
+        },
+      },
+    ]);
+    this.clipToAddId.set('');
+  }
+
+  moveShot(idx: number, delta: -1 | 1): void {
+    const next = idx + delta;
+    const arr = [...this.editableShots()];
+    if (next < 0 || next >= arr.length) return;
+    [arr[idx], arr[next]] = [arr[next], arr[idx]];
+    this.editableShots.set(arr);
+  }
+
+  removeShot(idx: number): void {
+    this.editableShots.update(arr => arr.filter((_, i) => i !== idx));
+  }
+
+  updateShotField(idx: number, field: 'shotCode' | 'directorNote', val: string): void {
+    this.editableShots.update(arr =>
+      arr.map((s, i) => (i !== idx ? s : { ...s, [field]: val }))
+    );
+  }
+
+  updateShotNumber(idx: number, field: 'start' | 'end' | 'hold', val: number): void {
+    if (!Number.isFinite(val)) return;
+    this.editableShots.update(arr =>
+      arr.map((s, i) => {
+        if (i !== idx) return s;
+        if (field === 'start') return { ...s, trimStartSec: val };
+        if (field === 'end') return { ...s, trimEndSec: val };
+        return { ...s, holdDurationSec: val };
+      })
+    );
+  }
+
+  shotBadge(shot: FilmSequenceShotDto): string {
+    if (shot.clip?.mediaType === 'Image') return 'Still';
+    const up = shot.clip?.upscaleStatus ?? 'None';
+    if (up === 'Ready') return 'HD Upscaled';
+    if (up === 'Queued' || up === 'Running') return 'Upscaling…';
+    return 'Raw';
+  }
+
+  saveTimeline(after?: () => void): void {
+    const seq = this.activeSeq();
+    if (!seq) return;
+    this.err.set('');
+    this.msg.set('');
+    this.api.updateFilmSequence(seq.id, {
+      outputProfile: this.editProfile(),
+      scaleMode: this.editScaleMode(),
+      burnInSlate: this.editBurnInSlate(),
+      preferUpscaled: this.editPreferUpscaled(),
+      shots: this.editableShots().map(s => ({
+        outputClipId: s.outputClipId,
+        shotCode: s.shotCode ?? null,
+        directorNote: s.directorNote ?? null,
+        trimStartSec: s.trimStartSec,
+        trimEndSec: s.trimEndSec,
+        holdDurationSec: s.holdDurationSec,
+      })),
+    }).subscribe({
+      next: updated => {
+        this.activeSeq.set(updated);
+        this.editableShots.set(updated.shots.map(s => ({ ...s })));
+        if (after) after();
+        else this.msg.set('Timeline saved.');
+      },
+      error: e => {
+        this.busy.set(false);
+        this.err.set(e?.error?.error ?? 'Failed to save timeline');
+      },
+    });
+  }
+
+  upscaleShots(): void {
+    const seq = this.activeSeq();
+    const tplId = this.selectedUpscaleTplId();
+    if (!seq || !tplId) return;
+    this.err.set('');
+    this.msg.set('');
+    this.api.upscaleFilmSequenceShots(seq.id, tplId).subscribe({
+      next: res => {
+        this.msg.set(`Queued ${res.queuedCount} upscale job(s) (${res.skippedCount} skipped).`);
+        this.loadSequenceDetail(seq.id);
+      },
+      error: e => this.err.set(e?.error?.error ?? 'Failed to queue upscales'),
+    });
+  }
+
+  assemble(): void {
+    const seq = this.activeSeq();
+    if (!seq) return;
+    this.busy.set(true);
+    this.err.set('');
+    this.msg.set('');
+
+    this.saveTimeline(() => {
+      this.api.assembleFilmSequence(seq.id, {
+        preferUpscaled: this.editPreferUpscaled(),
+        burnInSlate: this.editBurnInSlate(),
+      }).subscribe({
+        next: assembled => {
+          this.busy.set(false);
+          this.activeSeq.set(assembled);
+          this.msg.set(`Animatic assembled (${assembled.outputProfile} · ${assembled.actualDurationSec?.toFixed(1)}s).`);
+          this.loadSequences();
+        },
+        error: e => {
+          this.busy.set(false);
+          this.err.set(e?.error?.detail ?? e?.error?.error ?? 'Animatic assembly failed');
+        },
+      });
+    });
+  }
+
+  deleteActive(): void {
+    const seq = this.activeSeq();
+    if (!seq) return;
+    this.api.deleteFilmSequence(seq.id).subscribe(() => {
+      this.activeSeq.set(null);
+      this.editableShots.set([]);
+      this.loadSequences();
+      this.router.navigate(['/sequences']);
+    });
+  }
+}

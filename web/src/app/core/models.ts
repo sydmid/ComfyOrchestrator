@@ -72,6 +72,9 @@ export interface Asset {
   materialKitId?: string | null;
   suggestedArchetype?: ShotArchetype | null;
   isReusableMotionRef?: boolean;
+  sceneBoardId?: string | null;
+  lookbookSubjectId?: string | null;
+  shotCode?: string | null;
   createdAt: string;
   contentUrl: string;
   thumbUrl?: string;
@@ -114,6 +117,8 @@ export interface OutputClip {
   jobRunId: string;
   projectId: string;
   status: 'Inbox' | 'Starred' | 'Approved' | 'Published' | 'Archived';
+  mediaType?: 'Image' | 'Video' | 'Audio';
+  mimeType?: string;
   statusChangedAt: string;
   note?: string;
   publishedAt?: string;
@@ -135,11 +140,17 @@ export interface OutputClip {
   materialKitId?: string | null;
   shotArchetype?: ShotArchetype | null;
   visualCueSummary?: string | null;
+  sceneBoardId?: string | null;
+  lookbookSubjectId?: string | null;
+  shotCode?: string | null;
+  presetKeys?: string[];
+  cameraMetaJson?: string | null;
   upscaleStatus?: 'None' | 'Queued' | 'Running' | 'Ready' | 'Failed';
   upscaledWidth?: number | null;
   upscaledHeight?: number | null;
   ingestedAt: string;
   videoUrl: string;
+  mediaUrl?: string;
   posterUrl: string;
   tags: string[];
 }
@@ -347,4 +358,131 @@ export interface ReelCueSheetResponse {
     beats: ReelBeatDto[];
   };
   elevenLabsPromptMarkdown: string;
+}
+
+export type PresetCategory = 'Framing' | 'CameraMove' | 'LightingStock' | 'Custom';
+
+export interface PromptPreset {
+  id: string;
+  projectId?: string | null;
+  packKey: string;
+  category: PresetCategory;
+  key: string;
+  label: string;
+  promptFragment: string;
+  cameraMetaJson?: string | null;
+  isBuiltIn: boolean;
+  sortOrder: number;
+  createdAt: string;
+}
+
+export type LookbookKind = 'Character' | 'Location' | 'Prop' | 'LightingRig';
+
+export interface SceneBoard {
+  id: string;
+  projectId: string;
+  title: string;
+  sceneNumber: string;
+  slug: string;
+  synopsis?: string | null;
+  locationNotes?: string | null;
+  timeOfDay?: string | null;
+  moodPaletteNotes?: string | null;
+  defaultOutputProfile: string;
+  targetFps: number;
+  createdAt: string;
+  updatedAt: string;
+  totalClips: number;
+  imageCount: number;
+  videoCount: number;
+  assetCount: number;
+  lookbookCount: number;
+}
+
+export interface LookbookSubject {
+  id: string;
+  projectId: string;
+  sceneBoardId?: string | null;
+  kind: LookbookKind;
+  name: string;
+  slug: string;
+  promptAnchorText: string;
+  notes?: string | null;
+  primaryReferenceAssetId?: string | null;
+  primaryReferenceThumbUrl?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FilmSequenceShotDto {
+  id: string;
+  orderIndex: number;
+  outputClipId: string;
+  shotCode?: string | null;
+  directorNote?: string | null;
+  trimStartSec: number;
+  trimEndSec: number;
+  holdDurationSec: number;
+  clip?: {
+    id: string;
+    mediaType?: 'Image' | 'Video' | 'Audio';
+    prompt: string;
+    seed?: number;
+    durationMs: number;
+    width: number;
+    height: number;
+    status: string;
+    upscaleStatus?: 'None' | 'Queued' | 'Running' | 'Ready' | 'Failed';
+    upscaledWidth?: number | null;
+    upscaledHeight?: number | null;
+    videoUrl: string;
+    mediaUrl?: string;
+    posterUrl: string;
+  } | null;
+}
+
+export interface FilmSequenceSummary {
+  id: string;
+  projectId: string;
+  sceneBoardId?: string | null;
+  sceneTitle?: string | null;
+  sceneNumber?: string | null;
+  title: string;
+  outputProfile: string;
+  scaleMode: 'FitLetterbox' | 'FillCrop';
+  targetFps: number;
+  burnInSlate: boolean;
+  preferUpscaled: boolean;
+  status: 'Draft' | 'Assembling' | 'Ready' | 'Failed';
+  actualDurationSec?: number | null;
+  errorMessage?: string | null;
+  shotCount: number;
+  plannedDurationSec: number;
+  videoUrl?: string | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface FilmSequenceDetail {
+  id: string;
+  projectId: string;
+  sceneBoardId?: string | null;
+  sceneBoard?: { id: string; sceneNumber: string; title: string } | null;
+  title: string;
+  outputProfile: string;
+  scaleMode: 'FitLetterbox' | 'FillCrop';
+  targetFps: number;
+  burnInSlate: boolean;
+  preferUpscaled: boolean;
+  status: 'Draft' | 'Assembling' | 'Ready' | 'Failed';
+  actualDurationSec?: number | null;
+  errorMessage?: string | null;
+  plannedDurationSec: number;
+  videoUrl?: string | null;
+  otioUrl: string;
+  edlUrl: string;
+  shotListUrl: string;
+  createdAt: string;
+  updatedAt: string;
+  shots: FilmSequenceShotDto[];
 }

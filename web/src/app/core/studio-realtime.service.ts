@@ -24,6 +24,8 @@ export class StudioRealtimeService {
   readonly reelAssembled$ = new Subject<{ reelId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
   readonly reelFailed$ = new Subject<{ reelId: string; error: string }>();
   readonly clipUpscaled$ = new Subject<{ clipId: string; upscaleStatus: string; upscaledWidth?: number; upscaledHeight?: number }>();
+  readonly sequenceAssembled$ = new Subject<{ sequenceId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
+  readonly sequenceFailed$ = new Subject<{ sequenceId: string; error: string }>();
 
   start(): void {
     if (this.connection) return;
@@ -107,6 +109,16 @@ export class StudioRealtimeService {
     this.connection.on('ClipUpscaled', (ev: { seq: number; clipId: string; upscaleStatus: string; upscaledWidth?: number; upscaledHeight?: number }) => {
       this.trackSeq(ev.seq);
       this.clipUpscaled$.next({ clipId: ev.clipId, upscaleStatus: ev.upscaleStatus, upscaledWidth: ev.upscaledWidth, upscaledHeight: ev.upscaledHeight });
+    });
+
+    this.connection.on('FilmSequenceAssembled', (ev: { seq: number; sequenceId: string; status: string; actualDurationSec?: number; videoUrl?: string }) => {
+      this.trackSeq(ev.seq);
+      this.sequenceAssembled$.next({ sequenceId: ev.sequenceId, status: ev.status, actualDurationSec: ev.actualDurationSec, videoUrl: ev.videoUrl });
+    });
+
+    this.connection.on('FilmSequenceAssemblyFailed', (ev: { seq: number; sequenceId: string; error: string }) => {
+      this.trackSeq(ev.seq);
+      this.sequenceFailed$.next({ sequenceId: ev.sequenceId, error: ev.error });
     });
 
     this.connection.onreconnected(() => {

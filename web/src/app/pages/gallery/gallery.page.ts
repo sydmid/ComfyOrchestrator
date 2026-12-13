@@ -16,7 +16,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { MaterialKit, OutputClip, SHOT_ARCHETYPES } from '../../core/models';
+import { MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
@@ -64,11 +64,27 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <option [value]="k.id">{{ k.nameEn }}</option>
             }
           </select>
+          <select class="input sm-w" aria-label="Filter by scene board" data-testid="gallery-scene-filter" [ngModel]="sceneBoardFilter()" (ngModelChange)="setSceneBoardFilter($event)">
+            <option value="">All Scene Boards</option>
+            @for (sb of sceneBoards(); track sb.id) {
+              <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
+            }
+          </select>
           <select class="input sm-w" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
             <option value="">All Archetypes</option>
             @for (a of archetypes; track a.value) {
               <option [value]="a.value">{{ a.label }}</option>
             }
+          </select>
+          <select class="input sm-w" aria-label="Filter by media type" data-testid="gallery-media-filter" [ngModel]="mediaTypeFilter()" (ngModelChange)="setMediaType($event)">
+            <option value="">All Media</option>
+            <option value="Video">Videos</option>
+            <option value="Image">Images (T2I)</option>
+          </select>
+          <select class="input sm-w" aria-label="Gallery card aspect" data-testid="gallery-aspect-select" [ngModel]="aspectMode()" (ngModelChange)="aspectMode.set($event)">
+            <option value="9:16">9:16 Vertical</option>
+            <option value="auto">Auto Aspect</option>
+            <option value="16:9">16:9 Widescreen</option>
           </select>
           <button type="button" class="btn sm" (click)="createCollection()">+ Collection</button>
         </div>
@@ -91,17 +107,26 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         <div class="clip-grid" data-testid="clip-grid">
           @for (c of clips(); track c.id; let idx = $index) {
             <article class="clip-card card" [attr.data-testid]="'clip-card-' + c.id">
-              <div class="video-wrap" (click)="openTheatre(idx)">
-                <video
-                  #clipVideo
-                  [attr.data-clip-id]="c.id"
-                  [poster]="c.posterUrl"
-                  [src]="c.videoUrl"
-                  muted
-                  loop
-                  playsinline
-                  preload="metadata">
-                </video>
+              <div class="video-wrap" [style.aspect-ratio]="cardAspectRatio(c)" (click)="openTheatre(idx)">
+                @if (c.mediaType === 'Image') {
+                  <img
+                    class="clip-image"
+                    [attr.data-clip-id]="c.id"
+                    [src]="c.mediaUrl || c.videoUrl"
+                    [alt]="c.prompt || 'Generated concept image'"
+                    loading="lazy" />
+                } @else {
+                  <video
+                    #clipVideo
+                    [attr.data-clip-id]="c.id"
+                    [poster]="c.posterUrl"
+                    [src]="c.videoUrl"
+                    muted
+                    loop
+                    playsinline
+                    preload="metadata">
+                  </video>
+                }
                 <span class="status-pill badge">{{ c.status }}</span>
                 <label class="select-box" (click)="$event.stopPropagation()">
                   <input type="checkbox" [checked]="isSelected(c.id)" (change)="toggleSelect(c.id, $event)" />
@@ -110,7 +135,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <div class="clip-meta">
                 <div class="prompt" [title]="c.prompt">{{ c.prompt || '(no prompt)' }}</div>
                 <div class="sub">
-                  <span>{{ (c.durationMs / 1000).toFixed(1) }}s · {{ c.width }}×{{ c.height }}</span>
+                  <span>{{ c.mediaType === 'Image' ? 'Still' : ((c.durationMs / 1000).toFixed(1) + 's') }} · {{ c.width }}×{{ c.height }}</span>
                   <span>Seed {{ c.seed }}</span>
                 </div>
                 @if (c.tags.length > 0) {
@@ -137,15 +162,23 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         <div class="theatre-backdrop" data-testid="theatre-modal" (click)="closeTheatre()">
           <div class="theatre-dialog" (click)="$event.stopPropagation()">
             <div class="theatre-media">
-              <video
-                #theatreVideo
-                [src]="clip.videoUrl"
-                [poster]="clip.posterUrl"
-                controls
-                autoplay
-                loop
-                playsinline>
-              </video>
+              @if (clip.mediaType === 'Image') {
+                <img
+                  class="theatre-img"
+                  data-testid="theatre-image"
+                  [src]="clip.mediaUrl || clip.videoUrl"
+                  [alt]="clip.prompt || 'Generated concept image'" />
+              } @else {
+                <video
+                  #theatreVideo
+                  [src]="clip.videoUrl"
+                  [poster]="clip.posterUrl"
+                  controls
+                  autoplay
+                  loop
+                  playsinline>
+                </video>
+              }
               <div class="theatre-nav">
                 <button type="button" class="btn sm" (click)="stepTheatre(-1)" [disabled]="theatreIndex() <= 0">← Prev (k)</button>
                 <span class="muted">{{ theatreIndex() + 1 }} / {{ clips().length }}</span>
@@ -183,7 +216,15 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
               <div class="loop-btns">
                 <button type="button" class="btn sm" data-testid="rerun-btn" (click)="rerun(clip)">↻ Re-run New Seed (r)</button>
-                <button type="button" class="btn sm" data-testid="extract-frame-btn" (click)="extractFrame(clip)">⊞ Extract Frame (f)</button>
+                @if (clip.mediaType !== 'Image') {
+                  <button type="button" class="btn sm" data-testid="extract-frame-btn" (click)="extractFrame(clip)">⊞ Extract Frame (f)</button>
+                }
+                @if (clip.mediaType === 'Image') {
+                  <button type="button" class="btn sm primary" data-testid="promote-asset-btn" (click)="promoteToAsset(clip)">↗ Promote to I2V Asset</button>
+                }
+                @if (promotedAssetId(); as aid) {
+                  <button type="button" class="btn sm" (click)="useFrameInCompose(aid)">Use in Compose →</button>
+                }
               </div>
               @if (actionMsg()) {
                 <div class="badge ok" data-testid="theatre-action-msg">{{ actionMsg() }}</div>
@@ -221,6 +262,18 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 <button type="button" class="btn sm" data-testid="save-reel-meta-btn" (click)="saveReelMeta(clip)">Save Reel Tag</button>
               </div>
 
+              <div class="field">
+                <label>Film Scene Board & Shot Code</label>
+                <select class="input" aria-label="Clip Scene Board" [ngModel]="sceneBoardDraft()" (ngModelChange)="sceneBoardDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (sb of sceneBoards(); track sb.id) {
+                    <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
+                  }
+                </select>
+                <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
+                <button type="button" class="btn sm" data-testid="save-scene-meta-btn" (click)="saveSceneMeta(clip)">Save Scene Tag</button>
+              </div>
+
               @if (provenance(); as prov) {
                 <div class="prov-box" data-testid="provenance-panel">
                   <h4>Provenance</h4>
@@ -254,7 +307,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .video-wrap {
       position: relative; aspect-ratio: 9 / 16; max-height: 360px; width: 100%;
       background: #000; border-radius: 8px; overflow: hidden; cursor: pointer;
-      video { width: 100%; height: 100%; object-fit: cover; display: block; }
+      video, img.clip-image { width: 100%; height: 100%; object-fit: cover; display: block; }
     }
     .status-pill { position: absolute; top: 8px; left: 8px; backdrop-filter: blur(4px); }
     .select-box { position: absolute; top: 8px; right: 8px; background: rgba(0,0,0,0.55); padding: 4px; border-radius: 6px; }
@@ -275,7 +328,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     }
     @media (max-width: 900px) { .theatre-dialog { grid-template-columns: 1fr; overflow-y: auto; } }
     .theatre-media { background: #000; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; }
-    .theatre-media video { max-height: 76vh; width: 100%; object-fit: contain; }
+    .theatre-media video, .theatre-media img.theatre-img { max-height: 76vh; width: 100%; object-fit: contain; }
     .theatre-nav { display: flex; justify-content: space-between; align-items: center; padding-top: 8px; }
     .theatre-side { padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; border-left: 1px solid var(--border); }
     .side-head { display: flex; justify-content: space-between; align-items: center; }
@@ -317,14 +370,18 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly statusCounts = signal<Record<string, number>>({});
   readonly nextCursor = signal<string | undefined>(undefined);
   readonly statusFilter = signal('');
+  readonly mediaTypeFilter = signal('');
+  readonly aspectMode = signal<'9:16' | 'auto' | '16:9'>('9:16');
   readonly search = signal('');
   readonly tagFilter = signal('');
   readonly collectionFilter = signal('');
   readonly kitFilter = signal('');
+  readonly sceneBoardFilter = signal('');
   readonly archetypeFilter = signal('');
   readonly tags = signal<{ id: string; name: string }[]>([]);
   readonly collections = signal<{ id: string; name: string }[]>([]);
   readonly materialKits = signal<MaterialKit[]>([]);
+  readonly sceneBoards = signal<SceneBoard[]>([]);
   readonly archetypes = SHOT_ARCHETYPES;
   readonly selectedIds = signal<string[]>([]);
 
@@ -343,7 +400,10 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly kitDraft = signal('');
   readonly archetypeDraft = signal('');
   readonly cueDraft = signal('');
+  readonly sceneBoardDraft = signal('');
+  readonly shotCodeDraft = signal('');
   readonly actionMsg = signal('');
+  readonly promotedAssetId = signal<string | null>(null);
   readonly showHelp = signal(false);
   readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
 
@@ -396,14 +456,17 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.api.getTags().subscribe(t => this.tags.set(t));
     this.api.getCollections().subscribe(c => this.collections.set(c));
     this.api.getMaterialKits().subscribe(k => this.materialKits.set(k));
+    this.api.getSceneBoards().subscribe(s => this.sceneBoards.set(s));
   }
 
   loadClips(cursor?: string): void {
     this.api.getClips({
       status: this.statusFilter() || undefined,
+      mediaType: this.mediaTypeFilter() || undefined,
       tag: this.tagFilter() || undefined,
       collection: this.collectionFilter() || undefined,
       materialKitId: this.kitFilter() || undefined,
+      sceneBoardId: this.sceneBoardFilter() || undefined,
       shotArchetype: this.archetypeFilter() || undefined,
       q: this.search() || undefined,
       cursor,
@@ -451,9 +514,26 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.loadClips();
   }
 
+  setSceneBoardFilter(sb: string): void {
+    this.sceneBoardFilter.set(sb);
+    this.loadClips();
+  }
+
   setArchetypeFilter(a: string): void {
     this.archetypeFilter.set(a);
     this.loadClips();
+  }
+
+  setMediaType(mt: string): void {
+    this.mediaTypeFilter.set(mt);
+    this.loadClips();
+  }
+
+  cardAspectRatio(clip: OutputClip): string {
+    const mode = this.aspectMode();
+    if (mode === '16:9') return '16 / 9';
+    if (mode === 'auto' && clip.width > 0 && clip.height > 0) return `${clip.width} / ${clip.height}`;
+    return '9 / 16';
   }
 
   createCollection(): void {
@@ -495,12 +575,14 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     if (!clip) return;
     this.theatreClipId.set(clip.id);
     this.actionMsg.set('');
+    this.promotedAssetId.set(null);
     this.loadTheatreDetails();
   }
 
   closeTheatre(): void {
     this.theatreClipId.set(null);
     this.provenance.set(null);
+    this.promotedAssetId.set(null);
   }
 
   stepTheatre(delta: number): void {
@@ -510,6 +592,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     if (next >= 0 && next < this.clips().length) {
       this.theatreClipId.set(this.clips()[next].id);
       this.actionMsg.set('');
+      this.promotedAssetId.set(null);
       this.loadTheatreDetails();
     }
   }
@@ -522,6 +605,8 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.kitDraft.set(clip.materialKitId ?? '');
     this.archetypeDraft.set(clip.shotArchetype ?? '');
     this.cueDraft.set(clip.visualCueSummary ?? '');
+    this.sceneBoardDraft.set(clip.sceneBoardId ?? '');
+    this.shotCodeDraft.set(clip.shotCode ?? '');
     this.api.getClipProvenance(clip.id).subscribe(p => this.provenance.set(p));
   }
 
@@ -574,6 +659,17 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
+  saveSceneMeta(clip: OutputClip): void {
+    this.api.patchClip(clip.id, {
+      sceneBoardId: this.sceneBoardDraft() || undefined,
+      clearSceneBoard: !this.sceneBoardDraft(),
+      shotCode: this.shotCodeDraft(),
+    }).subscribe(updated => {
+      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+      this.actionMsg.set('Scene tag saved');
+    });
+  }
+
   rerun(clip: OutputClip): void {
     this.api.rerunClip(clip.id, 'new').subscribe(() => {
       this.actionMsg.set('Re-run queued with new seed');
@@ -581,10 +677,19 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   extractFrame(clip: OutputClip): void {
+    if (clip.mediaType === 'Image') return;
     const vid = this.theatreVideoEls?.first?.nativeElement;
     const atMs = vid ? Math.round(vid.currentTime * 1000) : 0;
     this.api.extractFrame(clip.id, atMs).subscribe(asset => {
+      this.promotedAssetId.set(asset.id);
       this.actionMsg.set(`Extracted frame ${asset.originalFileName}`);
+    });
+  }
+
+  promoteToAsset(clip: OutputClip): void {
+    this.api.promoteClipToAsset(clip.id).subscribe(asset => {
+      this.promotedAssetId.set(asset.id);
+      this.actionMsg.set(`Promoted to asset ${asset.originalFileName}`);
     });
   }
 

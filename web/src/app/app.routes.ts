@@ -10,4 +10,8 @@ export const routes: Routes = [
   { path: 'material-kits', loadComponent: () => import('./pages/material-kits/material-kits.page').then(m => m.MaterialKitsPage) },
   { path: 'reels', loadComponent: () => import('./pages/reels/reels.page').then(m => m.ReelsPage) },
   { path: 'reels/:id', loadComponent: () => import('./pages/reels/reels.page').then(m => m.ReelsPage) },
+  { path: 'scene-boards', loadComponent: () => import('./pages/scene-boards/scene-boards.page').then(m => m.SceneBoardsPage) },
+  { path: 'scene-boards/:id', loadComponent: () => import('./pages/scene-boards/scene-boards.page').then(m => m.SceneBoardsPage) },
+  { path: 'sequences', loadComponent: () => import('./pages/sequences/sequences.page').then(m => m.SequencesPage) },
+  { path: 'sequences/:id', loadComponent: () => import('./pages/sequences/sequences.page').then(m => m.SequencesPage) },
 ];
