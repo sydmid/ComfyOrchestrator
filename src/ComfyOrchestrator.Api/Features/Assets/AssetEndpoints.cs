@@ -14,7 +14,12 @@ public sealed record PatchAssetRequest(
     bool ClearMaterialKit = false,
     string? SuggestedArchetype = null,
     bool ClearSuggestedArchetype = false,
-    bool? IsReusableMotionRef = null);
+    bool? IsReusableMotionRef = null,
+    Guid? SceneBoardId = null,
+    bool ClearSceneBoard = false,
+    Guid? LookbookSubjectId = null,
+    bool ClearLookbookSubject = false,
+    string? ShotCode = null);
 public sealed record ExtractFrameRequest(Guid ClipId, int AtMs = 0);
 
 public static class AssetEndpoints
@@ -55,6 +60,17 @@ public static class AssetEndpoints
 
             var isReusableMotionRef = string.Equals(form["isReusableMotionRef"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
 
+            Guid? sceneBoardId = null;
+            if (Guid.TryParse(form["sceneBoardId"].FirstOrDefault(), out var sbid))
+                sceneBoardId = sbid;
+
+            Guid? lookbookSubjectId = null;
+            if (Guid.TryParse(form["lookbookSubjectId"].FirstOrDefault(), out var lbid))
+                lookbookSubjectId = lbid;
+
+            var shotCode = form["shotCode"].FirstOrDefault();
+            if (string.IsNullOrWhiteSpace(shotCode)) shotCode = null;
+
             var created = new List<object>();
             foreach (var file in files)
             {
@@ -66,17 +82,23 @@ public static class AssetEndpoints
                     projectId,
                     AssetOrigin.Upload,
                     ct: ct);
-                if (materialKitId.HasValue || suggestedArchetype.HasValue || isReusableMotionRef)
+                if (materialKitId.HasValue || suggestedArchetype.HasValue || isReusableMotionRef || sceneBoardId.HasValue || lookbookSubjectId.HasValue || shotCode is not null)
                 {
                     await db.Assets
                         .Where(x => x.Id == asset.Id)
                         .ExecuteUpdateAsync(s => s
-                            .SetProperty(x => x.MaterialKitId, materialKitId)
-                            .SetProperty(x => x.SuggestedArchetype, suggestedArchetype)
-                            .SetProperty(x => x.IsReusableMotionRef, isReusableMotionRef), ct);
-                    asset.MaterialKitId = materialKitId;
-                    asset.SuggestedArchetype = suggestedArchetype;
-                    asset.IsReusableMotionRef = isReusableMotionRef;
+                            .SetProperty(x => x.MaterialKitId, materialKitId ?? asset.MaterialKitId)
+                            .SetProperty(x => x.SuggestedArchetype, suggestedArchetype ?? asset.SuggestedArchetype)
+                            .SetProperty(x => x.IsReusableMotionRef, isReusableMotionRef || asset.IsReusableMotionRef)
+                            .SetProperty(x => x.SceneBoardId, sceneBoardId ?? asset.SceneBoardId)
+                            .SetProperty(x => x.LookbookSubjectId, lookbookSubjectId ?? asset.LookbookSubjectId)
+                            .SetProperty(x => x.ShotCode, shotCode ?? asset.ShotCode), ct);
+                    asset.MaterialKitId = materialKitId ?? asset.MaterialKitId;
+                    asset.SuggestedArchetype = suggestedArchetype ?? asset.SuggestedArchetype;
+                    asset.IsReusableMotionRef = isReusableMotionRef || asset.IsReusableMotionRef;
+                    asset.SceneBoardId = sceneBoardId ?? asset.SceneBoardId;
+                    asset.LookbookSubjectId = lookbookSubjectId ?? asset.LookbookSubjectId;
+                    asset.ShotCode = shotCode ?? asset.ShotCode;
                 }
                 created.Add(ToDto(asset, []));
             }
@@ -90,6 +112,7 @@ public static class AssetEndpoints
             StudioDbContext db,
             string? mediaType,
             Guid? materialKitId,
+            Guid? sceneBoardId,
             string? q,
             string? tag,
             Guid? cursor,
@@ -104,6 +127,9 @@ public static class AssetEndpoints
 
             if (materialKitId.HasValue)
                 query = query.Where(a => a.MaterialKitId == materialKitId.Value);
+
+            if (sceneBoardId.HasValue)
+                query = query.Where(a => a.SceneBoardId == sceneBoardId.Value);
 
             if (!string.IsNullOrWhiteSpace(q))
             {
@@ -162,6 +188,11 @@ public static class AssetEndpoints
             if (req.ClearSuggestedArchetype) a.SuggestedArchetype = null;
             else if (!string.IsNullOrWhiteSpace(req.SuggestedArchetype) && Enum.TryParse<ShotArchetype>(req.SuggestedArchetype, true, out var arch)) a.SuggestedArchetype = arch;
             if (req.IsReusableMotionRef.HasValue) a.IsReusableMotionRef = req.IsReusableMotionRef.Value;
+            if (req.ClearSceneBoard) a.SceneBoardId = null;
+            else if (req.SceneBoardId.HasValue) a.SceneBoardId = req.SceneBoardId.Value;
+            if (req.ClearLookbookSubject) a.LookbookSubjectId = null;
+            else if (req.LookbookSubjectId.HasValue) a.LookbookSubjectId = req.LookbookSubjectId.Value;
+            if (req.ShotCode is not null) a.ShotCode = string.IsNullOrWhiteSpace(req.ShotCode) ? null : req.ShotCode.Trim();
 
             if (req.Tags is not null)
             {
@@ -282,6 +313,9 @@ public static class AssetEndpoints
         a.MaterialKitId,
         suggestedArchetype = a.SuggestedArchetype?.ToString(),
         a.IsReusableMotionRef,
+        a.SceneBoardId,
+        a.LookbookSubjectId,
+        a.ShotCode,
         a.CreatedAt,
         contentUrl = $"/api/assets/{a.Id}/content",
         thumbUrl = string.IsNullOrEmpty(a.ThumbPath) ? null : $"/api/assets/{a.Id}/thumb",

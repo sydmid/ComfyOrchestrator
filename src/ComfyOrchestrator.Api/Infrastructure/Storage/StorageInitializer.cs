@@ -1,3 +1,4 @@
+using ComfyOrchestrator.Api.Features.Presets;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -68,5 +69,7 @@ public sealed class StorageInitializer(
             });
             await db.SaveChangesAsync(ct);
         }
+
+        await BuiltInFilmPresets.EnsureSeededAsync(db, timeProvider, ct);
     }
 }

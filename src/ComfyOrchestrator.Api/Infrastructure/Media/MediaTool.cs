@@ -17,6 +17,12 @@ public sealed record MediaProbeResult(
     int? AudioChannels,
     string RawJson);
 
+public sealed record SequenceInputSpec(
+    string FilePath,
+    bool IsStillImage = false,
+    double? StillDurationSec = null,
+    double Fps = 24.0);
+
 public interface IMediaTool
 {
     Task<MediaProbeResult> ProbeAsync(string filePath, CancellationToken ct = default);
@@ -25,6 +31,12 @@ public interface IMediaTool
     Task ExtractFrameAsync(string videoPath, int atMs, string outPngPath, CancellationToken ct = default);
     Task AssembleFilterComplexAsync(
         IReadOnlyList<string> inputPaths,
+        string filterComplex,
+        string outputPath,
+        TimeSpan timeout,
+        CancellationToken ct = default);
+    Task AssembleSequenceFilterComplexAsync(
+        IReadOnlyList<SequenceInputSpec> inputs,
         string filterComplex,
         string outputPath,
         TimeSpan timeout,
@@ -115,8 +127,21 @@ public sealed class FfmpegMediaTool(
             throw new InvalidOperationException($"ffmpeg frame extract failed ({code}): {stderr}");
     }
 
-    public async Task AssembleFilterComplexAsync(
+    public Task AssembleFilterComplexAsync(
         IReadOnlyList<string> inputPaths,
+        string filterComplex,
+        string outputPath,
+        TimeSpan timeout,
+        CancellationToken ct = default)
+        => AssembleSequenceFilterComplexAsync(
+            inputPaths.Select(p => new SequenceInputSpec(p)).ToList(),
+            filterComplex,
+            outputPath,
+            timeout,
+            ct);
+
+    public async Task AssembleSequenceFilterComplexAsync(
+        IReadOnlyList<SequenceInputSpec> inputs,
         string filterComplex,
         string outputPath,
         TimeSpan timeout,
@@ -125,15 +150,24 @@ public sealed class FfmpegMediaTool(
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
 
-        var inputs = string.Join(" ", inputPaths.Select(p => $"-i \"{p}\""));
-        var args = $"-y {inputs} -filter_complex \"{filterComplex}\" -map \"[outv]\" -an -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart \"{outputPath}\"";
+        var inputArgs = string.Join(" ", inputs.Select(spec =>
+        {
+            if (spec.IsStillImage)
+            {
+                var dur = Math.Max(0.1, spec.StillDurationSec ?? 2.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                var fps = Math.Max(1.0, spec.Fps).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+                return $"-loop 1 -framerate {fps} -t {dur} -i \"{spec.FilePath}\"";
+            }
+            return $"-i \"{spec.FilePath}\"";
+        }));
+        var args = $"-y {inputArgs} -filter_complex \"{filterComplex}\" -map \"[outv]\" -an -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart \"{outputPath}\"";
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
 
         var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, timeoutCts.Token);
         if (code != 0 || !File.Exists(outputPath))
-            throw new InvalidOperationException($"ffmpeg reel assembly failed ({code}): {stderr}");
+            throw new InvalidOperationException($"ffmpeg sequence assembly failed ({code}): {stderr}");
     }
 
     private string ResolveTool(string configured)

@@ -1,12 +1,16 @@
 using ComfyOrchestrator.Api.Features.Assets;
 using ComfyOrchestrator.Api.Features.Batches;
 using ComfyOrchestrator.Api.Features.Clips;
+using ComfyOrchestrator.Api.Features.FilmSequences;
 using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.Jobs;
 using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Api.Features.Organization;
+using ComfyOrchestrator.Api.Features.Presets;
 using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Reels;
+using ComfyOrchestrator.Api.Features.SceneBoards;
+using ComfyOrchestrator.Api.Features.SequenceAssembly;
 using ComfyOrchestrator.Api.Features.Server;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Media;
@@ -76,6 +80,7 @@ builder.Services.AddSingleton<IAssetTransferStrategy, HttpUploadStrategy>();
 builder.Services.AddSingleton<IAssetTransferStrategy, SharedPathStrategy>();
 builder.Services.AddScoped<AssetService>();
 builder.Services.AddScoped<IngestPipeline>();
+builder.Services.AddScoped<SequenceAssemblerService>();
 builder.Services.AddScoped<ReelAssemblerService>();
 builder.Services.AddScoped<ReelCueSheetGenerator>();
 builder.Services.AddHostedService<HeartbeatService>();
@@ -115,6 +120,9 @@ app.MapClipEndpoints();
 app.MapOrganizationEndpoints();
 app.MapMaterialKitEndpoints();
 app.MapReelEndpoints();
+app.MapPresetEndpoints();
+app.MapSceneBoardEndpoints();
+app.MapFilmSequenceEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {
@@ -124,6 +132,9 @@ if (app.Environment.IsEnvironment("Testing"))
             PRAGMA foreign_keys = OFF;
             DELETE FROM ReelSlots;
             DELETE FROM ReelDrafts;
+            DELETE FROM FilmSequenceShots;
+            DELETE FROM FilmSequences;
+            DELETE FROM PromptPresets;
             DELETE FROM CollectionClips;
             DELETE FROM ClipTags;
             DELETE FROM AssetTags;
@@ -134,6 +145,8 @@ if (app.Environment.IsEnvironment("Testing"))
             DELETE FROM Batches;
             DELETE FROM AssetRemoteCopies;
             DELETE FROM Assets;
+            DELETE FROM LookbookSubjects;
+            DELETE FROM SceneBoards;
             DELETE FROM MaterialKits;
             DELETE FROM WorkflowTemplates;
             DELETE FROM Collections;

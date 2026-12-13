@@ -20,7 +20,12 @@ public sealed record PatchClipRequest(
     bool ClearMaterialKit = false,
     string? ShotArchetype = null,
     bool ClearShotArchetype = false,
-    string? VisualCueSummary = null);
+    string? VisualCueSummary = null,
+    Guid? SceneBoardId = null,
+    bool ClearSceneBoard = false,
+    Guid? LookbookSubjectId = null,
+    bool ClearLookbookSubject = false,
+    string? ShotCode = null);
 
 public sealed record BulkClipsRequest(
     List<Guid> Ids,
@@ -43,11 +48,13 @@ public static class ClipEndpoints
         group.MapGet("/", async (
             StudioDbContext db,
             string? status,
+            string? mediaType,
             string? tag,
             Guid? collection,
             Guid? project,
             string? templateKey,
             Guid? materialKitId,
+            Guid? sceneBoardId,
             string? shotArchetype,
             string? q,
             string? sort,
@@ -61,6 +68,9 @@ public static class ClipEndpoints
             if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<ClipStatus>(status, true, out var st))
                 query = query.Where(c => c.Status == st);
 
+            if (!string.IsNullOrWhiteSpace(mediaType) && Enum.TryParse<MediaType>(mediaType, true, out var mt))
+                query = query.Where(c => c.MediaType == mt);
+
             if (project.HasValue)
                 query = query.Where(c => c.ProjectId == project.Value);
 
@@ -69,6 +79,9 @@ public static class ClipEndpoints
 
             if (materialKitId.HasValue)
                 query = query.Where(c => c.MaterialKitId == materialKitId.Value);
+
+            if (sceneBoardId.HasValue)
+                query = query.Where(c => c.SceneBoardId == sceneBoardId.Value);
 
             if (!string.IsNullOrWhiteSpace(shotArchetype) && Enum.TryParse<ShotArchetype>(shotArchetype, true, out var sa))
                 query = query.Where(c => c.ShotArchetype == sa);
@@ -169,6 +182,11 @@ public static class ClipEndpoints
             if (req.ClearShotArchetype) c.ShotArchetype = null;
             else if (!string.IsNullOrWhiteSpace(req.ShotArchetype) && Enum.TryParse<ShotArchetype>(req.ShotArchetype, true, out var arch)) c.ShotArchetype = arch;
             if (req.VisualCueSummary is not null) c.VisualCueSummary = req.VisualCueSummary;
+            if (req.ClearSceneBoard) c.SceneBoardId = null;
+            else if (req.SceneBoardId.HasValue) c.SceneBoardId = req.SceneBoardId.Value;
+            if (req.ClearLookbookSubject) c.LookbookSubjectId = null;
+            else if (req.LookbookSubjectId.HasValue) c.LookbookSubjectId = req.LookbookSubjectId.Value;
+            if (req.ShotCode is not null) c.ShotCode = string.IsNullOrWhiteSpace(req.ShotCode) ? null : req.ShotCode.Trim();
 
             if (req.Tags is not null)
             {
@@ -260,7 +278,16 @@ public static class ClipEndpoints
             if (c is null) return Results.NotFound();
             var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), c.StoragePath);
             if (!File.Exists(abs)) return Results.NotFound();
-            return Results.File(abs, "video/mp4", enableRangeProcessing: true);
+            return Results.File(abs, ResolveMimeType(c), enableRangeProcessing: true);
+        });
+
+        group.MapGet("/{id:guid}/media", async (Guid id, StudioDbContext db, IOptions<StorageOptions> storage, CancellationToken ct) =>
+        {
+            var c = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
+            if (c is null) return Results.NotFound();
+            var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), c.StoragePath);
+            if (!File.Exists(abs)) return Results.NotFound();
+            return Results.File(abs, ResolveMimeType(c), enableRangeProcessing: true);
         });
 
         group.MapGet("/{id:guid}/poster", async (Guid id, StudioDbContext db, IOptions<StorageOptions> storage, CancellationToken ct) =>
@@ -395,6 +422,8 @@ public static class ClipEndpoints
         {
             var clip = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.DeletedAt == null, ct);
             if (clip is null) return Results.NotFound();
+            if (clip.MediaType != MediaType.Video)
+                return Results.BadRequest(new { error = "Frame extraction is only supported for video clips. Use /promote-asset for still images." });
 
             var root = Path.GetFullPath(storage.Value.MediaRoot);
             var videoAbs = Path.Combine(root, clip.StoragePath);
@@ -423,7 +452,53 @@ public static class ClipEndpoints
             }
         });
 
+        group.MapPost("/{id:guid}/promote-asset", async (
+            Guid id,
+            StudioDbContext db,
+            AssetService assetService,
+            IOptions<StorageOptions> storage,
+            CancellationToken ct) =>
+        {
+            var clip = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.DeletedAt == null, ct);
+            if (clip is null) return Results.NotFound();
+
+            var root = Path.GetFullPath(storage.Value.MediaRoot);
+            var abs = Path.Combine(root, clip.StoragePath);
+            if (!File.Exists(abs)) return Results.NotFound(new { error = "Clip media file missing." });
+
+            var mime = ResolveMimeType(clip);
+            var ext = Path.GetExtension(clip.StoragePath);
+            if (string.IsNullOrEmpty(ext)) ext = clip.MediaType == MediaType.Image ? ".png" : ".mp4";
+
+            await using var fs = File.OpenRead(abs);
+            var asset = await assetService.SaveStreamAsync(
+                fs,
+                $"clip_{clip.Id:N}{ext}",
+                mime,
+                clip.ProjectId,
+                AssetOrigin.ExtractedFromClip,
+                clip.Id,
+                0,
+                ct);
+
+            if (clip.MaterialKitId.HasValue && asset.MaterialKitId is null)
+            {
+                await db.Assets.Where(a => a.Id == asset.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(a => a.MaterialKitId, clip.MaterialKitId), ct);
+                asset.MaterialKitId = clip.MaterialKitId;
+            }
+
+            return Results.Created($"/api/assets/{asset.Id}", AssetEndpoints.ToDto(asset, []));
+        });
+
         return app;
+    }
+
+    internal static string ResolveMimeType(OutputClip c)
+    {
+        if (!string.IsNullOrWhiteSpace(c.MimeType))
+            return c.MimeType;
+        return IngestPipeline.DetectMediaInfo(c.StoragePath).MimeType;
     }
 
     internal static object ToDto(OutputClip c, List<string> tags) => new
@@ -433,6 +508,8 @@ public static class ClipEndpoints
         c.JobRunId,
         c.ProjectId,
         status = c.Status.ToString(),
+        mediaType = c.MediaType.ToString(),
+        mimeType = ResolveMimeType(c),
         c.StatusChangedAt,
         c.Note,
         c.PublishedAt,
@@ -454,11 +531,19 @@ public static class ClipEndpoints
         c.MaterialKitId,
         shotArchetype = c.ShotArchetype?.ToString(),
         c.VisualCueSummary,
+        c.SceneBoardId,
+        c.LookbookSubjectId,
+        c.ShotCode,
+        presetKeys = string.IsNullOrWhiteSpace(c.PresetKeysJson)
+            ? Array.Empty<string>()
+            : (JsonSerializer.Deserialize<string[]>(c.PresetKeysJson) ?? Array.Empty<string>()),
+        c.CameraMetaJson,
         upscaleStatus = c.UpscaleStatus.ToString(),
         c.UpscaledWidth,
         c.UpscaledHeight,
         c.IngestedAt,
         videoUrl = $"/api/clips/{c.Id}/video",
+        mediaUrl = $"/api/clips/{c.Id}/media",
         posterUrl = $"/api/clips/{c.Id}/poster",
         tags
     };
