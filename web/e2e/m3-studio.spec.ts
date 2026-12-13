@@ -70,7 +70,9 @@ test.describe('M3 Studio UI (Compose, Library, Templates, Live Queue)', () => {
     await page.goto('/compose');
     await page.locator('#prompt-input').fill('prompt alpha\nprompt beta');
     await page.getByRole('button', { name: '+ start_image' }).first().click();
+    await expect(page.getByTestId('slot-start_image')).toContainText('1 selected');
     await page.getByRole('button', { name: '+ start_image' }).first().click();
+    await expect(page.getByTestId('slot-start_image')).toContainText('2 selected');
 
     await page.getByRole('button', { name: 'Preview Matrix' }).click();
     await expect(page.getByTestId('batch-preview-count')).toContainText('12 jobs');
