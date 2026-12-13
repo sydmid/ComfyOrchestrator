@@ -59,6 +59,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("Label")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("LookbookSubjectId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("MaterialKitId")
                         .HasColumnType("TEXT");
 
@@ -84,8 +87,14 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ProjectId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SceneBoardId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Sha256")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ShotCode")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("SizeBytes")
@@ -108,9 +117,13 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("DerivedFromClipId");
 
+                    b.HasIndex("LookbookSubjectId");
+
                     b.HasIndex("MaterialKitId");
 
                     b.HasIndex("ProjectId");
+
+                    b.HasIndex("SceneBoardId");
 
                     b.HasIndex("Sha256")
                         .IsUnique();
@@ -303,6 +316,112 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("ConnectionEvents");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.FilmSequence", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double?>("ActualDurationSec")
+                        .HasColumnType("REAL");
+
+                    b.Property<bool>("BurnInSlate")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OutputMp4Path")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OutputProfile")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("PreferUpscaled")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ScaleMode")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SceneBoardId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("TargetFps")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SceneBoardId");
+
+                    b.HasIndex("ProjectId", "CreatedAt");
+
+                    b.ToTable("FilmSequences");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.FilmSequenceShot", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DirectorNote")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("FilmSequenceId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("HoldDurationSec")
+                        .HasColumnType("REAL");
+
+                    b.Property<int>("OrderIndex")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("OutputClipId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ShotCode")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("TrimEndSec")
+                        .HasColumnType("REAL");
+
+                    b.Property<double>("TrimStartSec")
+                        .HasColumnType("REAL");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("OutputClipId");
+
+                    b.HasIndex("FilmSequenceId", "OrderIndex");
+
+                    b.ToTable("FilmSequenceShots");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.Job", b =>
                 {
                     b.Property<Guid>("Id")
@@ -313,6 +432,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.Property<Guid?>("BatchId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CameraMetaJson")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("CancelRequested")
@@ -334,6 +456,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("LastError")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("LookbookSubjectId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("MaterialKitId")
                         .HasColumnType("TEXT");
 
@@ -347,13 +472,22 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ParentClipId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("PresetKeysJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("ProjectId")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("QueueOrder")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("SceneBoardId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("ShotArchetype")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ShotCode")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("SourceClipIdForUpscale")
@@ -395,11 +529,15 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("BatchId");
 
+                    b.HasIndex("LookbookSubjectId");
+
                     b.HasIndex("MaterialKitId");
 
                     b.HasIndex("ParentClipId");
 
                     b.HasIndex("ProjectId");
+
+                    b.HasIndex("SceneBoardId");
 
                     b.HasIndex("TemplateId");
 
@@ -511,6 +649,59 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("JobRuns");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.LookbookSubject", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Kind")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Notes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("PrimaryReferenceAssetId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PromptAnchorText")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("SceneBoardId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("PrimaryReferenceAssetId");
+
+                    b.HasIndex("SceneBoardId");
+
+                    b.HasIndex("ProjectId", "Slug");
+
+                    b.ToTable("LookbookSubjects");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.MaterialKit", b =>
                 {
                     b.Property<Guid>("Id")
@@ -592,6 +783,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("AudioCodec")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CameraMetaJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DeletedAt")
                         .HasColumnType("TEXT");
 
@@ -617,8 +811,23 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("JobRunId")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("LookbookSubjectId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("MaterialKitId")
                         .HasColumnType("TEXT");
+
+                    b.Property<string>("MediaType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("Video");
+
+                    b.Property<string>("MimeType")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("video/mp4");
 
                     b.Property<string>("Note")
                         .HasColumnType("TEXT");
@@ -628,6 +837,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("PosterPath")
                         .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PresetKeysJson")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ProbeJson")
@@ -647,6 +859,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("PublishedUrl")
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SceneBoardId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long?>("Seed")
                         .HasColumnType("INTEGER");
 
@@ -655,6 +870,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ShotArchetype")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ShotCode")
                         .HasColumnType("TEXT");
 
                     b.Property<long>("SizeBytes")
@@ -721,7 +939,11 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("JobRunId")
                         .IsUnique();
 
+                    b.HasIndex("LookbookSubjectId");
+
                     b.HasIndex("ParentClipId");
+
+                    b.HasIndex("SceneBoardId");
 
                     b.HasIndex("MaterialKitId", "ShotArchetype");
 
@@ -755,6 +977,58 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.ToTable("Projects");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.PromptPreset", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CameraMetaJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Category")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsBuiltIn")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Key")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Label")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PackKey")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid?>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("PromptFragment")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("Category", "Key")
+                        .IsUnique();
+
+                    b.ToTable("PromptPresets");
                 });
 
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.ReelDraft", b =>
@@ -848,6 +1122,64 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("ReelDraftId", "OrderIndex");
 
                     b.ToTable("ReelSlots");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("DefaultOutputProfile")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LocationNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("MoodPaletteNotes")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SceneNumber")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Synopsis")
+                        .HasColumnType("TEXT");
+
+                    b.Property<double>("TargetFps")
+                        .HasColumnType("REAL");
+
+                    b.Property<string>("TimeOfDay")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Title")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("UpdatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("SceneBoards");
                 });
 
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.Setting", b =>
@@ -947,6 +1279,11 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("DerivedFromClipId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.LookbookSubject", "LookbookSubject")
+                        .WithMany()
+                        .HasForeignKey("LookbookSubjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.MaterialKit", "MaterialKit")
                         .WithMany()
                         .HasForeignKey("MaterialKitId")
@@ -957,11 +1294,20 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.SetNull);
 
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", "SceneBoard")
+                        .WithMany()
+                        .HasForeignKey("SceneBoardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("DerivedFromClip");
+
+                    b.Navigation("LookbookSubject");
 
                     b.Navigation("MaterialKit");
 
                     b.Navigation("Project");
+
+                    b.Navigation("SceneBoard");
                 });
 
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.AssetRemoteCopy", b =>
@@ -1062,11 +1408,53 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("Collection");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.FilmSequence", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", "SceneBoard")
+                        .WithMany()
+                        .HasForeignKey("SceneBoardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Project");
+
+                    b.Navigation("SceneBoard");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.FilmSequenceShot", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.FilmSequence", "FilmSequence")
+                        .WithMany("Shots")
+                        .HasForeignKey("FilmSequenceId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.OutputClip", "OutputClip")
+                        .WithMany()
+                        .HasForeignKey("OutputClipId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
+                    b.Navigation("FilmSequence");
+
+                    b.Navigation("OutputClip");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.Job", b =>
                 {
                     b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Batch", "Batch")
                         .WithMany()
                         .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.LookbookSubject", null)
+                        .WithMany()
+                        .HasForeignKey("LookbookSubjectId")
                         .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.MaterialKit", "MaterialKit")
@@ -1084,6 +1472,11 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ProjectId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", null)
+                        .WithMany()
+                        .HasForeignKey("SceneBoardId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.WorkflowTemplate", "Template")
                         .WithMany()
@@ -1132,6 +1525,31 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("Job");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.LookbookSubject", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Asset", "PrimaryReferenceAsset")
+                        .WithMany()
+                        .HasForeignKey("PrimaryReferenceAssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", "SceneBoard")
+                        .WithMany("Lookbooks")
+                        .HasForeignKey("SceneBoardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("PrimaryReferenceAsset");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("SceneBoard");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.OutputClip", b =>
                 {
                     b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Job", "Job")
@@ -1145,6 +1563,11 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("ComfyOrchestrator.Api.Infrastructure.Persistence.OutputClip", "JobRunId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.LookbookSubject", null)
+                        .WithMany()
+                        .HasForeignKey("LookbookSubjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.MaterialKit", "MaterialKit")
                         .WithMany()
@@ -1162,6 +1585,11 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", null)
+                        .WithMany()
+                        .HasForeignKey("SceneBoardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.Navigation("Job");
 
                     b.Navigation("JobRun");
@@ -1169,6 +1597,16 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("MaterialKit");
 
                     b.Navigation("ParentClip");
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.PromptPreset", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.SetNull);
 
                     b.Navigation("Project");
                 });
@@ -1203,6 +1641,22 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("ReelDraft");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Api.Infrastructure.Persistence.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Project");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.FilmSequence", b =>
+                {
+                    b.Navigation("Shots");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.Job", b =>
                 {
                     b.Navigation("Assets");
@@ -1213,6 +1667,11 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.ReelDraft", b =>
                 {
                     b.Navigation("Slots");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Api.Infrastructure.Persistence.SceneBoard", b =>
+                {
+                    b.Navigation("Lookbooks");
                 });
 #pragma warning restore 612, 618
         }
