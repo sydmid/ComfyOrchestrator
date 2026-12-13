@@ -11,4 +11,5 @@ public sealed class MockComfyOptions
     public long VramFreeIdleBytes { get; set; } = 22L * 1024 * 1024 * 1024;
     public long VramFreeBusyBytes { get; set; } = 6L * 1024 * 1024 * 1024;
     public string SampleVideoPath { get; set; } = "Fixtures/sample.mp4";
+    public string SampleImagePath { get; set; } = "Fixtures/sample.png";
 }
