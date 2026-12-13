@@ -1,12 +1,17 @@
+using System.Net;
 using ComfyOrchestrator.Api.Features.Assets;
 using ComfyOrchestrator.Api.Features.Batches;
 using ComfyOrchestrator.Api.Features.Clips;
+using ComfyOrchestrator.Api.Features.FilmSequences;
 using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.Jobs;
 using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Api.Features.Organization;
+using ComfyOrchestrator.Api.Features.Presets;
 using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Reels;
+using ComfyOrchestrator.Api.Features.SceneBoards;
+using ComfyOrchestrator.Api.Features.SequenceAssembly;
 using ComfyOrchestrator.Api.Features.Server;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Media;
@@ -15,6 +20,7 @@ using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Api.Infrastructure.Security;
 using ComfyOrchestrator.Api.Infrastructure.Storage;
 using ComfyOrchestrator.Comfy;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Serilog;
@@ -45,6 +51,12 @@ builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(Stor
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
 builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection(QueueOptions.SectionName));
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // KnownProxies defaults to loopback (127.0.0.1, ::1); also trust standard Docker bridge subnets (172.16.0.0/12).
+    options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+});
 
 builder.Services.AddSingleton<SqlitePragmaInterceptor>();
 builder.Services.AddSingleton<StorageInitializer>();
@@ -76,6 +88,7 @@ builder.Services.AddSingleton<IAssetTransferStrategy, HttpUploadStrategy>();
 builder.Services.AddSingleton<IAssetTransferStrategy, SharedPathStrategy>();
 builder.Services.AddScoped<AssetService>();
 builder.Services.AddScoped<IngestPipeline>();
+builder.Services.AddScoped<SequenceAssemblerService>();
 builder.Services.AddScoped<ReelAssemblerService>();
 builder.Services.AddScoped<ReelCueSheetGenerator>();
 builder.Services.AddHostedService<HeartbeatService>();
@@ -97,6 +110,7 @@ using (var scope = app.Services.CreateScope())
     await storageInit.InitializeDatabaseAsync(db);
 }
 
+app.UseForwardedHeaders();
 app.UseCors();
 app.UseMiddleware<ApiKeyMiddleware>();
 
@@ -115,6 +129,9 @@ app.MapClipEndpoints();
 app.MapOrganizationEndpoints();
 app.MapMaterialKitEndpoints();
 app.MapReelEndpoints();
+app.MapPresetEndpoints();
+app.MapSceneBoardEndpoints();
+app.MapFilmSequenceEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {
@@ -124,6 +141,9 @@ if (app.Environment.IsEnvironment("Testing"))
             PRAGMA foreign_keys = OFF;
             DELETE FROM ReelSlots;
             DELETE FROM ReelDrafts;
+            DELETE FROM FilmSequenceShots;
+            DELETE FROM FilmSequences;
+            DELETE FROM PromptPresets;
             DELETE FROM CollectionClips;
             DELETE FROM ClipTags;
             DELETE FROM AssetTags;
@@ -134,6 +154,8 @@ if (app.Environment.IsEnvironment("Testing"))
             DELETE FROM Batches;
             DELETE FROM AssetRemoteCopies;
             DELETE FROM Assets;
+            DELETE FROM LookbookSubjects;
+            DELETE FROM SceneBoards;
             DELETE FROM MaterialKits;
             DELETE FROM WorkflowTemplates;
             DELETE FROM Collections;

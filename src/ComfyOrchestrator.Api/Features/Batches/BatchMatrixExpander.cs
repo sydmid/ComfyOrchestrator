@@ -13,6 +13,8 @@ public sealed class BatchMatrixRequest
     public BatchAxes? Axes { get; set; }
     public int Repeat { get; set; } = 1;
     public string Order { get; set; } = "interleave-seeds"; // interleave-seeds | sequential
+    public List<string>? PresetKeys { get; set; }
+    public string? CameraMetaJson { get; set; }
 }
 
 public sealed class BatchAxes

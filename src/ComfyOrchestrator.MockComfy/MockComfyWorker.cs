@@ -54,7 +54,9 @@ public sealed class MockComfyWorker(
             var wsDropStep = state.Faults.WsDropAtStep ?? ParseWsDropStep(promptText);
 
             var samplerNodeId = FindNodeByClass(job.Workflow, "MockSampler") ?? "3";
-            var saveNodeId = FindNodeByClass(job.Workflow, "MockSaveVideo") ?? "5";
+            var imageSaveNodeId = FindNodeByClass(job.Workflow, "MockSaveImage");
+            var isImageOutput = imageSaveNodeId is not null || promptText.Contains("[[mock:image]]", StringComparison.OrdinalIgnoreCase);
+            var saveNodeId = imageSaveNodeId ?? FindNodeByClass(job.Workflow, "MockSaveVideo") ?? "5";
 
             await state.BroadcastToClientAsync(job.ClientId, new
             {
@@ -131,19 +133,34 @@ public sealed class MockComfyWorker(
                 });
             }
 
-            var outputFileName = $"mock_{job.PromptId[..Math.Min(8, job.PromptId.Length)]}.mp4";
-            var outputNodeJson = new JsonObject
-            {
-                ["videos"] = new JsonArray
+            var outputFileName = isImageOutput
+                ? $"mock_{job.PromptId[..Math.Min(8, job.PromptId.Length)]}.png"
+                : $"mock_{job.PromptId[..Math.Min(8, job.PromptId.Length)]}.mp4";
+            var outputNodeJson = isImageOutput
+                ? new JsonObject
                 {
-                    new JsonObject
+                    ["images"] = new JsonArray
                     {
-                        ["filename"] = outputFileName,
-                        ["subfolder"] = "",
-                        ["type"] = "output"
+                        new JsonObject
+                        {
+                            ["filename"] = outputFileName,
+                            ["subfolder"] = "",
+                            ["type"] = "output"
+                        }
                     }
                 }
-            };
+                : new JsonObject
+                {
+                    ["videos"] = new JsonArray
+                    {
+                        new JsonObject
+                        {
+                            ["filename"] = outputFileName,
+                            ["subfolder"] = "",
+                            ["type"] = "output"
+                        }
+                    }
+                };
 
             state.History[job.PromptId] = new JsonObject
             {

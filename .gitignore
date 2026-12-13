@@ -38,3 +38,9 @@ logs/
 *.log
 *.tmp
 *.orig
+
+# CI/CD release staging & local server env
+dist-ubuntu-release/
+dist-ci/
+cicd/ubuntu/deploy.env
+cicd/ubuntu/app.env

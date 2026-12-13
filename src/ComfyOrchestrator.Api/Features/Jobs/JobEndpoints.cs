@@ -20,7 +20,12 @@ public sealed record CreateJobRequest(
     Guid? ParentClipId = null,
     Guid? MaterialKitId = null,
     string? ShotArchetype = null,
-    string? VisualCueSummary = null);
+    string? VisualCueSummary = null,
+    List<string>? PresetKeys = null,
+    string? CameraMetaJson = null,
+    Guid? SceneBoardId = null,
+    Guid? LookbookSubjectId = null,
+    string? ShotCode = null);
 
 public static class JobEndpoints
 {
@@ -114,6 +119,11 @@ public static class JobEndpoints
                 MaterialKitId = req.MaterialKitId,
                 ShotArchetype = parsedArchetype,
                 VisualCueSummary = req.VisualCueSummary,
+                PresetKeysJson = req.PresetKeys is { Count: > 0 } ? JsonSerializer.Serialize(req.PresetKeys) : null,
+                CameraMetaJson = string.IsNullOrWhiteSpace(req.CameraMetaJson) ? null : req.CameraMetaJson,
+                SceneBoardId = req.SceneBoardId,
+                LookbookSubjectId = req.LookbookSubjectId,
+                ShotCode = string.IsNullOrWhiteSpace(req.ShotCode) ? null : req.ShotCode.Trim(),
                 CreatedAt = now,
                 UpdatedAt = now
             };

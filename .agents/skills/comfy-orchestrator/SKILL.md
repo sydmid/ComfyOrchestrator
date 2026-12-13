@@ -33,6 +33,8 @@ description: Principal architecture and operations guide for ComfyOrchestrator (
 | Angular lint & prod build | `npm --prefix web run lint && npm --prefix web run build` |
 | Playwright E2E (MockComfy + cleanup) | `npm --prefix web run e2e && npm --prefix web run e2e:clean` |
 | Repo cleanliness check | `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` |
+| Configure dual-push (GitHub + Gitea) | `powershell -ExecutionPolicy Bypass -File cicd/setup-dual-remote.ps1` |
+| Build & export Ubuntu release bundle | `.\build-and-export-ubuntu.ps1` (or `./build-and-export-ubuntu.sh`) |
 
 ## Reference Routing Table
 | Read This File | When Working On |
@@ -41,3 +43,4 @@ description: Principal architecture and operations guide for ComfyOrchestrator (
 | [references/comfyui-worker-and-live-server.md](references/comfyui-worker-and-live-server.md) | `GpuWorker`, `IngestPipeline`, `IComfyUiClient`, `MockComfy`, template binder, `192.168.1.156:8188` constraints |
 | [references/reel-factory-and-farsi-pipeline.md](references/reel-factory-and-farsi-pipeline.md) | `MaterialKitEndpoints`, 12 archetypes, 5 `ReelRecipeCatalog` recipes, FFmpeg assembler, Farsi cue sheets, CSV import |
 | [references/frontend-and-testing-runbook.md](references/frontend-and-testing-runbook.md) | Angular routes/services/pages, xUnit + Playwright specs, FFmpeg stderr deadlock rule, `C:` disk hygiene |
+| [../../../docs/CICD_UBUNTU_DEPLOY.md](../../../docs/CICD_UBUNTU_DEPLOY.md) | Dual-origin push, Gitea Actions workflow, `/data/comfy-orchestrator` systemd bootstrap, atomic deploy & rollback |

@@ -356,7 +356,22 @@ export class ReelsPage implements OnInit, OnDestroy {
       this.rt.clipUpscaled$.subscribe(ev => {
         const active = this.activeReel();
         if (active && this.editableSlots().some(s => s.outputClipId === ev.clipId)) {
-          this.loadReelDetail(active.id);
+          const status = ev.upscaleStatus as NonNullable<ReelSlotDto['clip']>['upscaleStatus'];
+          this.editableSlots.update(slots =>
+            slots.map(s =>
+              s.outputClipId === ev.clipId && s.clip
+                ? {
+                    ...s,
+                    clip: {
+                      ...s.clip,
+                      upscaleStatus: status,
+                      upscaledWidth: ev.upscaledWidth ?? s.clip.upscaledWidth,
+                      upscaledHeight: ev.upscaledHeight ?? s.clip.upscaledHeight,
+                    },
+                  }
+                : s
+            )
+          );
         }
       }),
       this.rt.reelAssembled$.subscribe(ev => {

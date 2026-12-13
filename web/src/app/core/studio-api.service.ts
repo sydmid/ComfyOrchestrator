@@ -4,14 +4,19 @@ import { Observable } from 'rxjs';
 import {
   Asset,
   ClipsResponse,
+  FilmSequenceDetail,
+  FilmSequenceSummary,
+  LookbookSubject,
   MaterialKit,
   OutputClip,
+  PromptPreset,
   QueueJob,
   QueueResponse,
   ReelCueSheetResponse,
   ReelDraftDetail,
   ReelDraftSummary,
   ReelRecipe,
+  SceneBoard,
   ServerStatus,
   ShotArchetype,
   WorkflowTemplate,
@@ -74,13 +79,23 @@ export class StudioApiService {
 
   uploadAsset(
     file: File,
-    opts?: { materialKitId?: string; suggestedArchetype?: ShotArchetype; isReusableMotionRef?: boolean }
+    opts?: {
+      materialKitId?: string;
+      suggestedArchetype?: ShotArchetype;
+      isReusableMotionRef?: boolean;
+      sceneBoardId?: string;
+      lookbookSubjectId?: string;
+      shotCode?: string;
+    }
   ): Observable<Asset> {
     const form = new FormData();
     form.append('file', file);
     if (opts?.materialKitId) form.append('materialKitId', opts.materialKitId);
     if (opts?.suggestedArchetype) form.append('suggestedArchetype', opts.suggestedArchetype);
     if (opts?.isReusableMotionRef) form.append('isReusableMotionRef', 'true');
+    if (opts?.sceneBoardId) form.append('sceneBoardId', opts.sceneBoardId);
+    if (opts?.lookbookSubjectId) form.append('lookbookSubjectId', opts.lookbookSubjectId);
+    if (opts?.shotCode) form.append('shotCode', opts.shotCode);
     return this.http.post<Asset>('/api/assets', form);
   }
 
@@ -89,8 +104,46 @@ export class StudioApiService {
   }
 
   // Jobs & Batches
-  createJob(templateId: string, params: Record<string, unknown>, assets?: Record<string, string[]>): Observable<QueueJob> {
-    return this.http.post<QueueJob>('/api/jobs', { templateId, params, assets });
+  createJob(
+    templateId: string,
+    params: Record<string, unknown>,
+    assets?: Record<string, string[]>,
+    opts?: { presetKeys?: string[]; cameraMetaJson?: string; sceneBoardId?: string; shotCode?: string }
+  ): Observable<QueueJob> {
+    return this.http.post<QueueJob>('/api/jobs', {
+      templateId,
+      params,
+      assets,
+      presetKeys: opts?.presetKeys,
+      cameraMetaJson: opts?.cameraMetaJson,
+      sceneBoardId: opts?.sceneBoardId,
+      shotCode: opts?.shotCode,
+    });
+  }
+
+  // Presets
+  getPresets(category?: string): Observable<PromptPreset[]> {
+    const params = category ? new HttpParams().set('category', category) : undefined;
+    return this.http.get<PromptPreset[]>('/api/presets', { params });
+  }
+
+  createPreset(body: {
+    category?: string;
+    label: string;
+    promptFragment: string;
+    packKey?: string;
+    key?: string;
+    cameraMetaJson?: string;
+  }): Observable<PromptPreset> {
+    return this.http.post<PromptPreset>('/api/presets', body);
+  }
+
+  deletePreset(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/presets/${id}`);
+  }
+
+  importPresets(presets: { category?: string; label: string; promptFragment: string; packKey?: string; key?: string }[]): Observable<{ createdCount: number; updatedCount: number }> {
+    return this.http.post<{ createdCount: number; updatedCount: number }>('/api/presets/import', { presets });
   }
 
   previewBatch(matrix: Record<string, unknown>): Observable<{ count: number; cappedAt: number; jobs: unknown[]; warnings: string[] }> {
@@ -137,9 +190,11 @@ export class StudioApiService {
   // Clips
   getClips(opts: {
     status?: string;
+    mediaType?: string;
     tag?: string;
     collection?: string;
     materialKitId?: string;
+    sceneBoardId?: string;
     shotArchetype?: string;
     q?: string;
     sort?: string;
@@ -148,9 +203,11 @@ export class StudioApiService {
   } = {}): Observable<ClipsResponse> {
     let params = new HttpParams();
     if (opts.status) params = params.set('status', opts.status);
+    if (opts.mediaType) params = params.set('mediaType', opts.mediaType);
     if (opts.tag) params = params.set('tag', opts.tag);
     if (opts.collection) params = params.set('collection', opts.collection);
     if (opts.materialKitId) params = params.set('materialKitId', opts.materialKitId);
+    if (opts.sceneBoardId) params = params.set('sceneBoardId', opts.sceneBoardId);
     if (opts.shotArchetype) params = params.set('shotArchetype', opts.shotArchetype);
     if (opts.q) params = params.set('q', opts.q);
     if (opts.sort) params = params.set('sort', opts.sort);
@@ -175,6 +232,11 @@ export class StudioApiService {
       shotArchetype?: string;
       clearShotArchetype?: boolean;
       visualCueSummary?: string;
+      sceneBoardId?: string;
+      clearSceneBoard?: boolean;
+      lookbookSubjectId?: string;
+      clearLookbookSubject?: boolean;
+      shotCode?: string;
     }
   ): Observable<OutputClip> {
     return this.http.patch<OutputClip>(`/api/clips/${id}`, body);
@@ -194,6 +256,10 @@ export class StudioApiService {
 
   extractFrame(id: string, atMs: number): Observable<Asset> {
     return this.http.post<Asset>(`/api/clips/${id}/extract-frame`, { atMs });
+  }
+
+  promoteClipToAsset(id: string): Observable<Asset> {
+    return this.http.post<Asset>(`/api/clips/${id}/promote-asset`, {});
   }
 
   // Collections & Tags
@@ -363,5 +429,128 @@ export class StudioApiService {
 
   getReelCueSheet(id: string): Observable<ReelCueSheetResponse> {
     return this.http.get<ReelCueSheetResponse>(`/api/reels/${id}/cue-sheet`);
+  }
+
+  // Scene Boards & Lookbook Subjects (Film Studio Layer B2)
+  getSceneBoards(): Observable<SceneBoard[]> {
+    return this.http.get<SceneBoard[]>('/api/scene-boards');
+  }
+
+  getSceneBoard(id: string): Observable<{ board: SceneBoard; lookbooks: LookbookSubject[]; assets: Asset[]; clips: OutputClip[] }> {
+    return this.http.get<{ board: SceneBoard; lookbooks: LookbookSubject[]; assets: Asset[]; clips: OutputClip[] }>(`/api/scene-boards/${id}`);
+  }
+
+  createSceneBoard(body: {
+    title: string;
+    sceneNumber?: string;
+    synopsis?: string;
+    locationNotes?: string;
+    timeOfDay?: string;
+    moodPaletteNotes?: string;
+    defaultOutputProfile?: string;
+    targetFps?: number;
+  }): Observable<SceneBoard> {
+    return this.http.post<SceneBoard>('/api/scene-boards', body);
+  }
+
+  deleteSceneBoard(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/scene-boards/${id}`);
+  }
+
+  createLookbookSubject(
+    sceneBoardId: string,
+    body: {
+      kind?: string;
+      name: string;
+      promptAnchorText: string;
+      notes?: string;
+      primaryReferenceAssetId?: string;
+    }
+  ): Observable<LookbookSubject> {
+    return this.http.post<LookbookSubject>(`/api/scene-boards/${sceneBoardId}/lookbooks`, body);
+  }
+
+  deleteLookbookSubject(subjectId: string): Observable<void> {
+    return this.http.delete<void>(`/api/scene-boards/lookbooks/${subjectId}`);
+  }
+
+  enqueueSceneExploration(
+    sceneBoardId: string,
+    body: {
+      workflowTemplateId: string;
+      i2vTemplateId?: string;
+      lookbookSubjectId?: string;
+      shotCode?: string;
+      prompts?: string[];
+      presetKeys?: string[];
+      seedsPerPrompt?: number;
+      aspectRatio?: string;
+      useLookbookReference?: boolean;
+    }
+  ): Observable<{ enqueuedCount: number; i2vCount: number; t2vCount: number; jobIds: string[] }> {
+    return this.http.post<{ enqueuedCount: number; i2vCount: number; t2vCount: number; jobIds: string[] }>(
+      `/api/scene-boards/${sceneBoardId}/enqueue-exploration`,
+      body
+    );
+  }
+
+  // Film Sequences (Animatics & NLE Export - Layer B2)
+  getFilmSequences(sceneBoardId?: string): Observable<FilmSequenceSummary[]> {
+    const params = sceneBoardId ? new HttpParams().set('sceneBoardId', sceneBoardId) : undefined;
+    return this.http.get<FilmSequenceSummary[]>('/api/film-sequences', { params });
+  }
+
+  getFilmSequence(id: string): Observable<FilmSequenceDetail> {
+    return this.http.get<FilmSequenceDetail>(`/api/film-sequences/${id}`);
+  }
+
+  createFilmSequence(body: {
+    title: string;
+    sceneBoardId?: string;
+    outputProfile?: string;
+    scaleMode?: string;
+    targetFps?: number;
+    burnInSlate?: boolean;
+    preferUpscaled?: boolean;
+    clipIds?: string[];
+  }): Observable<FilmSequenceDetail> {
+    return this.http.post<FilmSequenceDetail>('/api/film-sequences', body);
+  }
+
+  updateFilmSequence(
+    id: string,
+    body: {
+      title?: string;
+      outputProfile?: string;
+      scaleMode?: string;
+      targetFps?: number;
+      burnInSlate?: boolean;
+      preferUpscaled?: boolean;
+      shots?: {
+        outputClipId: string;
+        shotCode?: string | null;
+        directorNote?: string | null;
+        trimStartSec: number;
+        trimEndSec: number;
+        holdDurationSec: number;
+      }[];
+    }
+  ): Observable<FilmSequenceDetail> {
+    return this.http.put<FilmSequenceDetail>(`/api/film-sequences/${id}`, body);
+  }
+
+  deleteFilmSequence(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/film-sequences/${id}`);
+  }
+
+  upscaleFilmSequenceShots(id: string, upscaleTemplateId: string): Observable<{ queuedCount: number; skippedCount: number; jobIds: string[] }> {
+    return this.http.post<{ queuedCount: number; skippedCount: number; jobIds: string[] }>(
+      `/api/film-sequences/${id}/upscale-shots`,
+      { upscaleTemplateId }
+    );
+  }
+
+  assembleFilmSequence(id: string, body?: { preferUpscaled?: boolean; burnInSlate?: boolean }): Observable<FilmSequenceDetail> {
+    return this.http.post<FilmSequenceDetail>(`/api/film-sequences/${id}/assemble`, body ?? {});
   }
 }

@@ -23,8 +23,12 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
           <a routerLink="/gallery" routerLinkActive="active">Gallery</a>
           <a routerLink="/library" routerLinkActive="active">Library</a>
           <a routerLink="/templates" routerLinkActive="active">Templates</a>
+          <span class="nav-sep" aria-hidden="true"></span>
           <a routerLink="/material-kits" routerLinkActive="active">Material Kits</a>
           <a routerLink="/reels" routerLinkActive="active">Reels</a>
+          <span class="nav-sep" aria-hidden="true"></span>
+          <a routerLink="/scene-boards" routerLinkActive="active">Scene Boards</a>
+          <a routerLink="/sequences" routerLinkActive="active">Sequences</a>
         </nav>
 
         <div class="server-pill" data-testid="server-badge">
@@ -73,7 +77,8 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
     }
     .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
     .logo { color: var(--accent); }
-    .nav { display: flex; gap: 6px; }
+    .nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+    .nav-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
     .nav a {
       text-decoration: none; color: var(--muted); padding: 6px 12px; border-radius: 8px; font-weight: 500;
       &:hover { color: var(--text); background: var(--surface-2); }

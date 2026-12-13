@@ -106,6 +106,8 @@ public static class BatchEndpoints
 
             var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
             var createdJobs = new List<Job>(specs.Count);
+            var presetKeysJson = req.PresetKeys is { Count: > 0 } ? JsonSerializer.Serialize(req.PresetKeys) : null;
+            var cameraMetaJson = string.IsNullOrWhiteSpace(req.CameraMetaJson) ? null : req.CameraMetaJson;
 
             foreach (var spec in specs)
             {
@@ -121,6 +123,8 @@ public static class BatchEndpoints
                     State = JobState.Pending,
                     QueueOrder = maxOrder,
                     MaxAttempts = queueOpts.Value.MaxAttempts,
+                    PresetKeysJson = presetKeysJson,
+                    CameraMetaJson = cameraMetaJson,
                     CreatedAt = now,
                     UpdatedAt = now
                 };

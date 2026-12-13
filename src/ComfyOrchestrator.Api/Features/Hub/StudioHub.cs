@@ -46,6 +46,8 @@ public sealed record StudioAlertEvent(long Seq, string Level, string Code, strin
 public sealed record ReelAssembledEvent(long Seq, Guid ReelId, Guid MaterialKitId, string Status, double? ActualDurationSec, string? VideoUrl);
 public sealed record ReelAssemblyFailedEvent(long Seq, Guid ReelId, Guid MaterialKitId, string Error);
 public sealed record ClipUpscaledEvent(long Seq, Guid ClipId, string UpscaleStatus, int? UpscaledWidth, int? UpscaledHeight, string? Error);
+public sealed record FilmSequenceAssembledEvent(long Seq, Guid SequenceId, string Status, double? ActualDurationSec, string? VideoUrl);
+public sealed record FilmSequenceAssemblyFailedEvent(long Seq, Guid SequenceId, string Error);
 
 public interface IStudioEventBus
 {
@@ -60,6 +62,8 @@ public interface IStudioEventBus
     Task PublishReelAssembledAsync(ReelAssembledEvent ev, CancellationToken ct = default);
     Task PublishReelAssemblyFailedAsync(ReelAssemblyFailedEvent ev, CancellationToken ct = default);
     Task PublishClipUpscaledAsync(ClipUpscaledEvent ev, CancellationToken ct = default);
+    Task PublishFilmSequenceAssembledAsync(FilmSequenceAssembledEvent ev, CancellationToken ct = default);
+    Task PublishFilmSequenceAssemblyFailedAsync(FilmSequenceAssemblyFailedEvent ev, CancellationToken ct = default);
 }
 
 public sealed class StudioHubNotifier(IHubContext<StudioHub> hub) : IStudioEventBus
@@ -97,6 +101,12 @@ public sealed class StudioHubNotifier(IHubContext<StudioHub> hub) : IStudioEvent
 
     public Task PublishClipUpscaledAsync(ClipUpscaledEvent ev, CancellationToken ct = default)
         => hub.Clients.All.SendAsync("ClipUpscaled", ev, ct);
+
+    public Task PublishFilmSequenceAssembledAsync(FilmSequenceAssembledEvent ev, CancellationToken ct = default)
+        => hub.Clients.All.SendAsync("FilmSequenceAssembled", ev, ct);
+
+    public Task PublishFilmSequenceAssemblyFailedAsync(FilmSequenceAssemblyFailedEvent ev, CancellationToken ct = default)
+        => hub.Clients.All.SendAsync("FilmSequenceAssemblyFailed", ev, ct);
 }
 
 public sealed class StudioHub(Server.ServerStatusMonitor statusMonitor) : Microsoft.AspNetCore.SignalR.Hub

@@ -74,7 +74,8 @@ app.MapGet("/object_info", (MockComfyState state) =>
         MockSampler = new { input = new { required = new { seed = new object[] { "INT" }, steps = new object[] { "INT" } } } },
         MockLoadImage = new { input = new { required = new { image = new object[] { uploadedList } } } },
         MockEmptyLatentVideo = new { input = new { required = new { width = new object[] { "INT" }, height = new object[] { "INT" }, length = new object[] { "INT" } } } },
-        MockSaveVideo = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } }
+        MockSaveVideo = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } },
+        MockSaveImage = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } }
     });
 });
 
@@ -264,6 +265,19 @@ app.MapGet("/view", (string filename, string? subfolder, string? type, MockComfy
         if (state.UploadedInputs.TryGetValue(key, out var bytes))
             return Results.Bytes(bytes, "application/octet-stream", enableRangeProcessing: true);
         return Results.NotFound();
+    }
+
+    var ext = Path.GetExtension(filename).ToLowerInvariant();
+    if (ext is ".png" or ".jpg" or ".jpeg" or ".webp")
+    {
+        var imgPath = Path.IsPathRooted(opts.CurrentValue.SampleImagePath)
+            ? opts.CurrentValue.SampleImagePath
+            : Path.Combine(env.ContentRootPath, opts.CurrentValue.SampleImagePath);
+        if (!File.Exists(imgPath))
+            imgPath = Path.Combine(AppContext.BaseDirectory, opts.CurrentValue.SampleImagePath);
+        if (!File.Exists(imgPath))
+            return Results.NotFound(new { error = $"Sample image not found at {imgPath}" });
+        return Results.File(imgPath, "image/png", enableRangeProcessing: true);
     }
 
     var samplePath = Path.IsPathRooted(opts.CurrentValue.SampleVideoPath)

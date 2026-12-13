@@ -1,7 +1,7 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
-import { Asset, WorkflowTemplate } from '../../core/models';
+import { Asset, PresetCategory, PromptPreset, WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 
 @Component({
@@ -45,6 +45,65 @@ import { StudioApiService } from '../../core/studio-api.service';
                 (ngModelChange)="promptText.set($event)"
                 placeholder="cinematic vertical shot of neon city..."></textarea>
             </div>
+
+            <details class="preset-bar" data-testid="preset-bar">
+              <summary>
+                <span>Cinematography Preset Packs</span>
+                @if (selectedPresetKeys().length > 0) {
+                  <span class="badge accent">{{ selectedPresetKeys().length }} selected</span>
+                }
+              </summary>
+              <div class="preset-body">
+                @for (grp of presetGroups(); track grp.category) {
+                  @if (grp.items.length > 0) {
+                    <div class="preset-group">
+                      <div class="preset-cat">{{ grp.label }}</div>
+                      <div class="preset-chips">
+                        @for (p of grp.items; track p.id) {
+                          <button
+                            type="button"
+                            class="btn sm"
+                            [class.primary]="isPresetSelected(p.key)"
+                            [attr.data-testid]="'preset-chip-' + p.key"
+                            [title]="p.promptFragment"
+                            (click)="togglePreset(p.key)">
+                            {{ p.label }}
+                          </button>
+                        }
+                      </div>
+                    </div>
+                  }
+                }
+                <div class="preset-actions">
+                  <button
+                    type="button"
+                    class="btn sm primary"
+                    data-testid="apply-preset-sweep-btn"
+                    [disabled]="selectedPresetKeys().length === 0"
+                    (click)="applyPresetsToPrompt()">
+                    {{ mode() === 'batch' ? 'Expand Prompt × Presets' : 'Append Presets to Prompt' }}
+                  </button>
+                  <button type="button" class="btn sm" (click)="selectedPresetKeys.set([])" [disabled]="selectedPresetKeys().length === 0">Clear Selection</button>
+                  <button type="button" class="btn sm" data-testid="preset-custom-toggle" (click)="showCustomPreset.set(!showCustomPreset())">
+                    {{ showCustomPreset() ? 'Close Custom' : '+ Custom Preset' }}
+                  </button>
+                </div>
+
+                @if (showCustomPreset()) {
+                  <div class="custom-preset-form" data-testid="custom-preset-form">
+                    <select class="input" aria-label="Custom preset category" [ngModel]="customCategory()" (ngModelChange)="customCategory.set($event)">
+                      <option value="Framing">Framing</option>
+                      <option value="CameraMove">Camera Move</option>
+                      <option value="LightingStock">Lighting / Stock</option>
+                      <option value="Custom">Custom</option>
+                    </select>
+                    <input class="input" data-testid="preset-custom-label" [ngModel]="customLabel()" (ngModelChange)="customLabel.set($event)" placeholder="Label (e.g. Moody Rain Neon)" />
+                    <input class="input" data-testid="preset-custom-fragment" [ngModel]="customFragment()" (ngModelChange)="customFragment.set($event)" placeholder="Prompt fragment..." />
+                    <button type="button" class="btn sm primary" data-testid="preset-custom-save" (click)="saveCustomPreset()">Save Preset</button>
+                  </div>
+                }
+              </div>
+            </details>
 
             <div class="params-grid">
               @for (b of nonPromptNonMediaBindings(); track b.name) {
@@ -216,6 +275,17 @@ import { StudioApiService } from '../../core/studio-api.service';
     }
     .slot-hint { font-size: 11px; color: var(--muted); }
     .actions-bar { display: flex; align-items: center; gap: 10px; margin-top: 14px; flex-wrap: wrap; }
+    .preset-bar {
+      border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); margin-bottom: 12px;
+      summary { cursor: pointer; font-size: 12px; font-weight: 600; display: flex; align-items: center; gap: 8px; }
+    }
+    .preset-body { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+    .preset-group { display: flex; flex-direction: column; gap: 4px; }
+    .preset-cat { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .preset-chips { display: flex; flex-wrap: wrap; gap: 5px; }
+    .preset-actions { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 4px; }
+    .custom-preset-form { display: grid; grid-template-columns: 140px 1fr 1.5fr auto; gap: 6px; padding-top: 6px; }
+    @media (max-width: 780px) { .custom-preset-form { grid-template-columns: 1fr; } }
     .asset-list { display: flex; flex-direction: column; gap: 8px; max-height: 70vh; overflow-y: auto; }
     .asset-card {
       display: flex; gap: 10px; padding: 8px; border-radius: 8px; background: var(--bg);
@@ -247,6 +317,23 @@ export class ComposePage implements OnInit {
   readonly submitting = signal(false);
   readonly feedback = signal('');
   readonly errorMsg = signal('');
+  readonly presets = signal<PromptPreset[]>([]);
+  readonly selectedPresetKeys = signal<string[]>([]);
+  readonly showCustomPreset = signal(false);
+  readonly customCategory = signal<PresetCategory>('LightingStock');
+  readonly customLabel = signal('');
+  readonly customFragment = signal('');
+
+  readonly presetGroups = computed(() => {
+    const all = this.presets();
+    const defs: { category: PresetCategory; label: string }[] = [
+      { category: 'Framing', label: 'Framing & Lens' },
+      { category: 'CameraMove', label: 'Camera Movement' },
+      { category: 'LightingStock', label: 'Lighting & Film Stock' },
+      { category: 'Custom', label: 'Custom Presets' },
+    ];
+    return defs.map(d => ({ ...d, items: all.filter(p => p.category === d.category) }));
+  });
 
   readonly selectedTemplate = computed(() =>
     this.templates().find(t => t.id === this.selectedTemplateId()) ?? null
@@ -271,6 +358,86 @@ export class ComposePage implements OnInit {
       if (startAssetId) this.selectedAssets.set({ start_image: [startAssetId] });
     });
     this.loadAssets();
+    this.loadPresets();
+  }
+
+  loadPresets(): void {
+    this.api.getPresets().subscribe(list => this.presets.set(list));
+  }
+
+  isPresetSelected(key: string): boolean {
+    return this.selectedPresetKeys().includes(key);
+  }
+
+  togglePreset(key: string): void {
+    this.selectedPresetKeys.update(cur =>
+      cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key]
+    );
+  }
+
+  applyPresetsToPrompt(): void {
+    const selected = this.presets().filter(p => this.selectedPresetKeys().includes(p.key));
+    if (selected.length === 0) return;
+
+    const baseLines = this.promptText()
+      .split(/\r?\n/)
+      .map(s => s.trim())
+      .filter(Boolean);
+    const bases = baseLines.length > 0 ? baseLines : [''];
+
+    if (this.mode() === 'single') {
+      const frags = selected.map(p => p.promptFragment).join(', ');
+      const base = bases[0];
+      this.promptText.set(base ? `${base}, ${frags}` : frags);
+      return;
+    }
+
+    const byCat = new Map<PresetCategory, PromptPreset[]>();
+    for (const p of selected) {
+      const arr = byCat.get(p.category) ?? [];
+      arr.push(p);
+      byCat.set(p.category, arr);
+    }
+
+    let combos: string[][] = [[]];
+    for (const list of byCat.values()) {
+      const next: string[][] = [];
+      for (const prefix of combos) {
+        for (const p of list) {
+          next.push([...prefix, p.promptFragment]);
+        }
+      }
+      combos = next;
+    }
+
+    const expanded: string[] = [];
+    for (const base of bases) {
+      for (const combo of combos) {
+        const suffix = combo.join(', ');
+        expanded.push(base ? `${base}, ${suffix}` : suffix);
+      }
+    }
+    this.promptText.set(expanded.join('\n'));
+  }
+
+  saveCustomPreset(): void {
+    const label = this.customLabel().trim();
+    const frag = this.customFragment().trim();
+    if (!label || !frag) return;
+    this.api.createPreset({
+      category: this.customCategory(),
+      label,
+      promptFragment: frag,
+    }).subscribe({
+      next: created => {
+        this.presets.update(list => [...list, created]);
+        this.selectedPresetKeys.update(cur => [...cur, created.key]);
+        this.customLabel.set('');
+        this.customFragment.set('');
+        this.showCustomPreset.set(false);
+      },
+      error: err => this.errorMsg.set(err?.error?.error ?? 'Failed to save preset'),
+    });
   }
 
   loadAssets(): void {
@@ -379,6 +546,7 @@ export class ComposePage implements OnInit {
         assets: assetsAxis,
       },
       order: 'interleave-seeds',
+      presetKeys: this.selectedPresetKeys(),
     };
   }
 
@@ -414,11 +582,12 @@ export class ComposePage implements OnInit {
     if (p['seed'] !== undefined && p['seed'] !== 'random' && !Number.isNaN(Number(p['seed']))) {
       p['seed'] = Number(p['seed']);
     }
-    this.api.createJob(this.selectedTemplateId(), p, this.selectedAssets()).subscribe({
+    this.api.createJob(this.selectedTemplateId(), p, this.selectedAssets(), {
+      presetKeys: this.selectedPresetKeys(),
+    }).subscribe({
       next: () => {
         this.submitting.set(false);
         this.feedback.set('Queued 1 job');
-        this.router.navigateByUrl('/queue');
       },
       error: err => {
         this.submitting.set(false);

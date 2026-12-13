@@ -17,8 +17,12 @@
 | `Jobs` | `JobEndpoints.cs` | `/api/jobs` |
 | `MaterialKits` | `MaterialKitEndpoints.cs`, `ArchetypePromptLibrary.cs`, `MaterialKitCsvHelper.cs` | `/api/material-kits` |
 | `Organization` | `OrganizationEndpoints.cs` | `/api/projects`, `/api/collections`, `/api/tags` |
+| `Presets` | `PresetEndpoints.cs`, `BuiltInFilmPresets.cs` | `/api/presets` |
 | `Queue` | `QueueEndpoints.cs`, `GpuWorker.cs`, `IngestPipeline.cs`, `JobStateMachine.cs`, `QueueWakeupSignal.cs` | `/api/queue` |
 | `Reels` | `ReelEndpoints.cs`, `ReelAssemblerService.cs`, `ReelCueSheetGenerator.cs`, `ReelRecipeCatalog.cs` | `/api/reels` |
+| `SceneBoards` | `SceneBoardEndpoints.cs` | `/api/scene-boards` |
+| `SequenceAssembly` | `SequenceAssemblerService.cs` | *(shared service)* |
+| `FilmSequences` | `FilmSequenceEndpoints.cs`, `NleTimelineExporter.cs` | `/api/film-sequences` |
 | `Server` | `ServerEndpoints.cs`, `HeartbeatService.cs` | `/api/server`, `/api/healthz`, `/api/readyz` |
 | `Templates` | `TemplateEndpoints.cs`, `TemplateBinder.cs`, `TemplateValidator.cs`, `TemplateDescriptorModels.cs` | `/api/templates` |
 
@@ -30,6 +34,10 @@
   - `20261203153538_AddReelFactory`
   - `20261203165946_AddReelFactoryScale`
   - `20261203190156_AddClipUpscaling`
+  - `AddOutputClipMediaType` (`OutputClip.MediaType`, `MimeType`)
+  - `AddPromptPresets` (`PromptPresets`, plus nullable `PresetKeysJson`, `CameraMetaJson`)
+  - `AddSceneBoardsAndLookbooks` (`SceneBoards`, `LookbookSubjects`, plus nullable `SceneBoardId`, `LookbookSubjectId`, `ShotCode`)
+  - `AddFilmSequences` (`FilmSequences`, `FilmSequenceShots`)
 
 ### Core Entities (`Infrastructure/Persistence/Entities.cs`)
 | Entity | Key Columns & Relationships |
@@ -45,6 +53,11 @@
 | `MaterialKit` | `Id`, `NameEn`, `NameFa`, `Slug` (UQ), `Category`, `PreferredRecipeId?`, `SellingPointsJson`, `HookClaimFa?`, `DurabilityClaimFa?`, `UseCaseClaimFa?`, `LuxuryClaimFa?`, `ComparisonClaimFa?`, `CtaTextFa?`, `DefaultAspectRatio` (`"9:16"`) |
 | `ReelDraft` | `Id`, `MaterialKitId` (Cascade), `Title`, `TargetDurationSec` (`15.0`), `FarsiWordsPerSec` (`2.6`), `Status`, `OutputMp4Path?`, `CueSheetJsonPath?`, `ElevenLabsPromptPath?`, `ActualDurationSec?` |
 | `ReelSlot` | `Id`, `ReelDraftId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotArchetype`, `TrimStartSec`, `TrimEndSec`, `VisualCueOverride?`, `SellingPointIndex?` |
+| `PromptPreset` | `Id`, `PackKey`, `Category` (`Framing\|CameraMove\|LightingStock\|Custom`), `Key`, `Label`, `PromptFragment`, `CameraMetaJson?`, `IsBuiltIn` |
+| `SceneBoard` | `Id`, `ProjectId`, `Title`, `SceneNumber`, `Slug` (UQ), `Synopsis?`, `TimeOfDay?`, `DefaultOutputProfile` (`"16:9"`), `TargetFps` (`24.0`) |
+| `LookbookSubject` | `Id`, `ProjectId`, `SceneBoardId?`, `Kind` (`Character\|Location\|Prop\|LightingRig`), `Name`, `PromptAnchorText`, `PrimaryReferenceAssetId?` |
+| `FilmSequence` | `Id`, `ProjectId`, `SceneBoardId?`, `Title`, `OutputProfile`, `ScaleMode`, `TargetFps`, `BurnInSlate`, `PreferUpscaled`, `Status`, `OutputMp4Path?` |
+| `FilmSequenceShot` | `Id`, `FilmSequenceId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotCode?`, `DirectorNote?`, `TrimStartSec`, `TrimEndSec`, `HoldDurationSec` |
 
 ### Enums (`Entities.cs`)
 - `ShotArchetype`: `HookMacro = 1`, `HeroLuxury = 2`, `PovDemo = 3`, `EdgeStrength = 4`, `SwatchGrid = 5`, `AmbientCloser = 6`, `DramaticReveal = 7`, `TortureTest = 8`, `MaterialCompare = 9`, `BeforeAfterSpace = 10`, `HandPickSwatch = 11`, `DetailInstall = 12`.
@@ -54,7 +67,7 @@
 
 ## SignalR Hub (`/hubs/studio`, `StudioHub.cs`)
 - All events include monotonic `Seq` (`IStudioEventBus.NextSeq()`).
-- Events: `ServerStatus`, `QueueState`, `JobChanged`, `JobProgress`, `QueueReordered`, `ClipReady`, `ClipUpscaled`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`.
+- Events: `ServerStatus`, `QueueState`, `JobChanged`, `JobProgress`, `QueueReordered`, `ClipReady`, `ClipUpscaled`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`, `FilmSequenceAssembled`, `FilmSequenceAssemblyFailed`.
 
 ## Configuration Keys (`StudioOptions.cs` & `appsettings*.json`)
 - `ComfyUi`: `Provider` (`Http`\|`InMemoryFake`), `BaseUrl` (`192.168.1.156:8188` in `appsettings.Development.json`; `127.0.0.1:8189` in `appsettings.json`), `HeartbeatSeconds`, `RequestTimeoutSeconds`, `AssetTransfer` (`Http`\|`SharedPath`), `Capabilities`, `Free:Policy` (`OnOomAndIdle`).

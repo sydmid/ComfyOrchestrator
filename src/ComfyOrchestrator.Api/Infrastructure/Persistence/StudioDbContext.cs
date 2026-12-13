@@ -24,6 +24,11 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
     public DbSet<MaterialKit> MaterialKits => Set<MaterialKit>();
     public DbSet<ReelDraft> ReelDrafts => Set<ReelDraft>();
     public DbSet<ReelSlot> ReelSlots => Set<ReelSlot>();
+    public DbSet<PromptPreset> PromptPresets => Set<PromptPreset>();
+    public DbSet<SceneBoard> SceneBoards => Set<SceneBoard>();
+    public DbSet<LookbookSubject> LookbookSubjects => Set<LookbookSubject>();
+    public DbSet<FilmSequence> FilmSequences => Set<FilmSequence>();
+    public DbSet<FilmSequenceShot> FilmSequenceShots => Set<FilmSequenceShot>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -59,6 +64,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.DerivedFromClip).WithMany().HasForeignKey(x => x.DerivedFromClipId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.SceneBoard).WithMany().HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.LookbookSubject).WithMany().HasForeignKey(x => x.LookbookSubjectId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<Project>(e =>
@@ -113,6 +120,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasOne(x => x.Template).WithMany().HasForeignKey(x => x.TemplateId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.ParentClip).WithMany().HasForeignKey(x => x.ParentClipId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<SceneBoard>().WithMany().HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<LookbookSubject>().WithMany().HasForeignKey(x => x.LookbookSubjectId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<JobAsset>(e =>
@@ -135,6 +144,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
         {
             e.HasKey(x => x.Id);
             e.Property(x => x.Status).HasConversion<string>();
+            e.Property(x => x.MediaType).HasConversion<string>().HasDefaultValue(MediaType.Video).HasSentinel((MediaType)(-1));
+            e.Property(x => x.MimeType).HasDefaultValue("video/mp4");
             e.Property(x => x.ShotArchetype).HasConversion<string?>();
             e.Property(x => x.UpscaleStatus).HasConversion<string>().HasDefaultValue(ClipUpscaleStatus.None);
             e.HasIndex(x => x.JobRunId).IsUnique();
@@ -146,6 +157,8 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.ParentClip).WithMany().HasForeignKey(x => x.ParentClipId).OnDelete(DeleteBehavior.SetNull);
             e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<SceneBoard>().WithMany().HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne<LookbookSubject>().WithMany().HasForeignKey(x => x.LookbookSubjectId).OnDelete(DeleteBehavior.SetNull);
         });
 
         b.Entity<Tag>(e =>
@@ -202,6 +215,49 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.Property(x => x.ShotArchetype).HasConversion<string>();
             e.HasIndex(x => new { x.ReelDraftId, x.OrderIndex });
             e.HasOne(x => x.ReelDraft).WithMany(d => d.Slots).HasForeignKey(x => x.ReelDraftId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.OutputClip).WithMany().HasForeignKey(x => x.OutputClipId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        b.Entity<PromptPreset>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Category).HasConversion<string>();
+            e.HasIndex(x => new { x.Category, x.Key }).IsUnique();
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<SceneBoard>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => x.Slug).IsUnique();
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+        });
+
+        b.Entity<LookbookSubject>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.Kind).HasConversion<string>();
+            e.HasIndex(x => new { x.ProjectId, x.Slug });
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.SceneBoard).WithMany(s => s.Lookbooks).HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);
+            e.HasOne(x => x.PrimaryReferenceAsset).WithMany().HasForeignKey(x => x.PrimaryReferenceAssetId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<FilmSequence>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.Property(x => x.ScaleMode).HasConversion<string>();
+            e.Property(x => x.Status).HasConversion<string>();
+            e.HasIndex(x => new { x.ProjectId, x.CreatedAt });
+            e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
+            e.HasOne(x => x.SceneBoard).WithMany().HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);
+        });
+
+        b.Entity<FilmSequenceShot>(e =>
+        {
+            e.HasKey(x => x.Id);
+            e.HasIndex(x => new { x.FilmSequenceId, x.OrderIndex });
+            e.HasOne(x => x.FilmSequence).WithMany(s => s.Shots).HasForeignKey(x => x.FilmSequenceId).OnDelete(DeleteBehavior.Cascade);
             e.HasOne(x => x.OutputClip).WithMany().HasForeignKey(x => x.OutputClipId).OnDelete(DeleteBehavior.Restrict);
         });
     }

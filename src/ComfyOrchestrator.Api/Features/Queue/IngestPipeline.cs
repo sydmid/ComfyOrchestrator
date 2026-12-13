@@ -91,18 +91,26 @@ public sealed class IngestPipeline(
             if (sizeBytes == 0)
                 throw new InvalidOperationException("Downloaded clip file is empty.");
 
-            // 2. Probe with ffprobe
+            // 2. Probe with ffprobe & classify media type
+            var (mediaType, mimeType, defaultExt) = DetectMediaInfo(outputFile.Filename);
             var probe = await mediaTool.ProbeAsync(tmpPart, ct);
-            if (probe.Width <= 0 || probe.Height <= 0)
-                throw new InvalidOperationException("Downloaded file has no valid video stream.");
+            if (mediaType != MediaType.Audio && (probe.Width <= 0 || probe.Height <= 0))
+                throw new InvalidOperationException("Downloaded file has no valid visual stream.");
 
             Directory.CreateDirectory(absClipDir);
 
             // 3. Extract poster
             var relPosterPath = $"{relClipDir}/poster.jpg";
             var absPosterPath = Path.Combine(absClipDir, "poster.jpg");
-            var midSec = probe.DurationMs > 0 ? probe.DurationMs / 2000.0 : 0.0;
-            await mediaTool.ExtractPosterAsync(tmpPart, midSec, absPosterPath, ct);
+            if (mediaType == MediaType.Image)
+            {
+                await mediaTool.ExtractImageThumbAsync(tmpPart, absPosterPath, ct);
+            }
+            else
+            {
+                var midSec = probe.DurationMs > 0 ? probe.DurationMs / 2000.0 : 0.0;
+                await mediaTool.ExtractPosterAsync(tmpPart, midSec, absPosterPath, ct);
+            }
 
             // 4. Write sidecars
             await File.WriteAllTextAsync(Path.Combine(absClipDir, "probe.json"), probe.RawJson, ct);
@@ -140,7 +148,7 @@ public sealed class IngestPipeline(
 
             // 5. Move clip into place atomically
             var ext = Path.GetExtension(outputFile.Filename);
-            if (string.IsNullOrEmpty(ext)) ext = ".mp4";
+            if (string.IsNullOrEmpty(ext)) ext = defaultExt;
             var relVideoPath = $"{relClipDir}/clip{ext}";
             var absVideoPath = Path.Combine(absClipDir, $"clip{ext}");
             File.Move(tmpPart, absVideoPath, overwrite: true);
@@ -156,9 +164,11 @@ public sealed class IngestPipeline(
                 StatusChangedAt = now,
                 StoragePath = relVideoPath,
                 PosterPath = relPosterPath,
+                MediaType = mediaType,
+                MimeType = mimeType,
                 Sha256 = sha256,
                 SizeBytes = sizeBytes,
-                DurationMs = probe.DurationMs,
+                DurationMs = mediaType == MediaType.Image ? 0 : probe.DurationMs,
                 Width = probe.Width,
                 Height = probe.Height,
                 Fps = probe.Fps,
@@ -176,6 +186,11 @@ public sealed class IngestPipeline(
                 MaterialKitId = job.MaterialKitId,
                 ShotArchetype = job.ShotArchetype,
                 VisualCueSummary = job.VisualCueSummary,
+                PresetKeysJson = job.PresetKeysJson,
+                CameraMetaJson = job.CameraMetaJson,
+                SceneBoardId = job.SceneBoardId,
+                LookbookSubjectId = job.LookbookSubjectId,
+                ShotCode = job.ShotCode,
                 IngestedAt = now
             };
 
@@ -367,5 +382,23 @@ public sealed class IngestPipeline(
         return primaryOut.Pick.Equals("first", StringComparison.OrdinalIgnoreCase)
             ? candidates[0]
             : candidates[^1];
+    }
+
+    internal static (MediaType MediaType, string MimeType, string DefaultExt) DetectMediaInfo(string filename)
+    {
+        var ext = Path.GetExtension(filename).ToLowerInvariant();
+        return ext switch
+        {
+            ".png" => (MediaType.Image, "image/png", ".png"),
+            ".jpg" or ".jpeg" => (MediaType.Image, "image/jpeg", ".jpg"),
+            ".webp" => (MediaType.Image, "image/webp", ".webp"),
+            ".gif" => (MediaType.Image, "image/gif", ".gif"),
+            ".webm" => (MediaType.Video, "video/webm", ".webm"),
+            ".mov" => (MediaType.Video, "video/quicktime", ".mov"),
+            ".mkv" => (MediaType.Video, "video/x-matroska", ".mkv"),
+            ".mp3" => (MediaType.Audio, "audio/mpeg", ".mp3"),
+            ".wav" => (MediaType.Audio, "audio/wav", ".wav"),
+            _ => (MediaType.Video, "video/mp4", ".mp4")
+        };
     }
 }
