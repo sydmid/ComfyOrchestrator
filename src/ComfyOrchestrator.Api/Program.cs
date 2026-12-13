@@ -1,3 +1,4 @@
+using System.Net;
 using ComfyOrchestrator.Api.Features.Assets;
 using ComfyOrchestrator.Api.Features.Batches;
 using ComfyOrchestrator.Api.Features.Clips;
@@ -19,6 +20,7 @@ using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Api.Infrastructure.Security;
 using ComfyOrchestrator.Api.Infrastructure.Storage;
 using ComfyOrchestrator.Comfy;
+using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 using Serilog;
@@ -49,6 +51,12 @@ builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(Stor
 builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
 builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection(QueueOptions.SectionName));
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
+builder.Services.Configure<ForwardedHeadersOptions>(options =>
+{
+    options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
+    // KnownProxies defaults to loopback (127.0.0.1, ::1); also trust standard Docker bridge subnets (172.16.0.0/12).
+    options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
+});
 
 builder.Services.AddSingleton<SqlitePragmaInterceptor>();
 builder.Services.AddSingleton<StorageInitializer>();
@@ -102,6 +110,7 @@ using (var scope = app.Services.CreateScope())
     await storageInit.InitializeDatabaseAsync(db);
 }
 
+app.UseForwardedHeaders();
 app.UseCors();
 app.UseMiddleware<ApiKeyMiddleware>();
 
