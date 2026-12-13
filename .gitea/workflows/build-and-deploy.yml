@@ -1,0 +1,143 @@
+name: ComfyOrchestrator Build, Test, Package & Deploy (Ubuntu systemd)
+
+on:
+  push:
+    branches:
+      - main
+      - release/*
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      self_contained:
+        description: 'Bundle .NET 10 runtime inside release (larger archive, no runtime needed on Ubuntu)'
+        type: boolean
+        default: false
+      skip_tests:
+        description: 'Skip dotnet test / Angular lint before packaging (emergency hotfix only)'
+        type: boolean
+        default: false
+      deploy_to_server:
+        description: 'Automatically pull, verify SHA256, swap symlink, restart systemd, and health-check on Ubuntu'
+        type: boolean
+        default: true
+
+env:
+  PACKAGE_NAME: comfy-orchestrator-ubuntu
+  DOTNET_CLI_TELEMETRY_OPTOUT: '1'
+  DOTNET_NOLOGO: 'true'
+
+jobs:
+  build-and-publish:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      archive_name: ${{ steps.meta.outputs.archive_name }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          submodules: false
+          fetch-depth: 0
+          token: ${{ secrets.REPO_READ_TOKEN || secrets.PACKAGE_TOKEN || gitea.token }}
+
+      - name: Compute deterministic release version
+        id: meta
+        run: |
+          SHORT_SHA="$(git rev-parse --short HEAD)"
+          if [[ "${{ gitea.ref_type }}" == "tag" ]]; then
+            VERSION="${{ gitea.ref_name }}"
+          else
+            EXACT_TAG="$(git describe --tags --exact-match --match 'v*' HEAD 2>/dev/null || true)"
+            if [[ -n "$EXACT_TAG" ]]; then
+              VERSION="$EXACT_TAG"
+            else
+              VERSION="$(date -u +%Y%m%d-%H%M%S)-${SHORT_SHA}"
+            fi
+          fi
+          echo "version=${VERSION}" >> "$GITEA_OUTPUT"
+          echo "archive_name=comfy-orchestrator-ubuntu-${VERSION}.tar.gz" >> "$GITEA_OUTPUT"
+          echo "Resolved release version: ${VERSION}"
+
+      - name: Setup .NET 10 SDK
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Ensure libicu, ca-certificates, and ffmpeg on runner
+        run: |
+          NEED_PKGS=()
+          if ! ldconfig -p | grep -q libicuuc; then NEED_PKGS+=(libicu-dev); fi
+          if [[ ! -f /etc/ssl/certs/ca-certificates.crt ]]; then NEED_PKGS+=(ca-certificates); fi
+          if ! command -v ffmpeg >/dev/null 2>&1 || ! command -v ffprobe >/dev/null 2>&1; then NEED_PKGS+=(ffmpeg); fi
+          if [[ ${#NEED_PKGS[@]} -gt 0 ]]; then
+            SUDO="$(command -v sudo || true)"
+            $SUDO apt-get update -qq && $SUDO apt-get install -y -qq --no-install-recommends "${NEED_PKGS[@]}"
+          fi
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Install frontend dependencies & run Angular typecheck
+        run: |
+          npm --prefix web ci
+          if [[ "${{ inputs.skip_tests }}" != "true" ]]; then
+            npm --prefix web run lint
+          fi
+
+      - name: Run .NET Unit & Integration tests
+        if: ${{ inputs.skip_tests != true }}
+        env:
+          ASPNETCORE_ENVIRONMENT: Testing
+        run: |
+          unset VERSION || true
+          dotnet test ComfyOrchestrator.slnx -c Release --nologo
+
+      - name: Build, export & publish Ubuntu release bundle to Gitea Package Registry
+        env:
+          GITEA_URL: ${{ gitea.server_url }}
+          GITEA_OWNER: ${{ gitea.repository_owner }}
+          GITEA_TOKEN: ${{ secrets.PACKAGE_TOKEN || gitea.token }}
+          RELEASE_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          chmod +x ./build-and-export-ubuntu.sh
+          EXTRA_ARGS=()
+          if [[ "${{ inputs.self_contained }}" == "true" ]]; then
+            EXTRA_ARGS+=(--self-contained)
+          fi
+          ./build-and-export-ubuntu.sh \
+            --version "$RELEASE_VERSION" \
+            --rid linux-x64 \
+            --output ./dist-ci \
+            --upload-to-gitea \
+            "${EXTRA_ARGS[@]}"
+
+  deploy-ubuntu:
+    needs: build-and-publish
+    if: ${{ gitea.event_name != 'workflow_dispatch' || inputs.deploy_to_server == true }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: Atomic deploy & post-start health check on Ubuntu server via SSH
+        env:
+          SSH_PRIVATE_KEY: ${{ secrets.UBUNTU_SSH_KEY }}
+          SSH_HOST: ${{ secrets.UBUNTU_HOST }}
+          SSH_USER: ${{ secrets.UBUNTU_USER }}
+          SSH_PORT: ${{ secrets.UBUNTU_SSH_PORT || '22' }}
+          DEPLOY_SCRIPT: ${{ secrets.UBUNTU_DEPLOY_SCRIPT || '/data/comfy-orchestrator/deploy-comfy.sh' }}
+          RELEASE_VERSION: ${{ needs.build-and-publish.outputs.version }}
+        run: |
+          : "${SSH_PRIVATE_KEY:?Secret UBUNTU_SSH_KEY is required for deploy-ubuntu}"
+          : "${SSH_HOST:?Secret UBUNTU_HOST is required for deploy-ubuntu}"
+          : "${SSH_USER:?Secret UBUNTU_USER is required for deploy-ubuntu}"
+
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          trap 'rm -f ~/.ssh/id_deploy' EXIT
+          printf '%s\n' "$SSH_PRIVATE_KEY" > ~/.ssh/id_deploy
+          chmod 600 ~/.ssh/id_deploy
+          ssh-keyscan -p "$SSH_PORT" -H "$SSH_HOST" >> ~/.ssh/known_hosts 2>/dev/null
+
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -i ~/.ssh/id_deploy -p "$SSH_PORT" "${SSH_USER}@${SSH_HOST}" \
+            "'${DEPLOY_SCRIPT}' '${RELEASE_VERSION}'"
