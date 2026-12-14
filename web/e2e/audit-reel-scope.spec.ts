@@ -297,6 +297,7 @@ test.describe('Audit Suite A: Layer B1 — Reel Factory Scope', () => {
     await trimEnd2.fill('1.35');
     await trimEnd2.dispatchEvent('change');
 
+    await page.getByTestId('reel-settings-toggle').click();
     await page.getByTestId('upscale-tpl-select').selectOption(i2vTpl.id);
     await page.getByTestId('upscale-clips-btn').click();
     await expect(page.getByTestId('reel-msg')).toContainText('Queued');
@@ -348,6 +349,7 @@ test.describe('Audit Suite A: Layer B1 — Reel Factory Scope', () => {
     ).json();
 
     await page.goto(`/reels/${draft.id}`);
+    await page.getByTestId('reel-settings-toggle').click();
     await page.getByTestId('upscale-tpl-select').selectOption(i2vTpl.id);
     await page.getByTestId('upscale-clips-btn').click();
     await expect(page.getByTestId('reel-slot-0').getByTestId('slot-upscale-badge')).toContainText('HD Upscaled', {

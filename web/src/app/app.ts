@@ -1,8 +1,11 @@
-import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, inject } from '@angular/core';
-import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
+import { Subscription, filter } from 'rxjs';
 import { StudioApiService } from './core/studio-api.service';
 import { StudioFeedbackService } from './core/studio-feedback.service';
 import { StudioRealtimeService } from './core/studio-realtime.service';
+
+type WorkspaceKey = 'studio' | 'reels' | 'film';
 
 @Component({
   selector: 'app-root',
@@ -12,25 +15,69 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
   template: `
     <div class="shell">
       <header class="topbar">
-        <div class="brand">
-          <span class="logo">◆</span>
-          <span>ComfyOrchestrator</span>
-          <span class="badge">{{ status().mode }}</span>
+        <div class="brand-group">
+          <div class="brand">
+            <span class="logo">◆</span>
+            <span class="brand-name">ComfyOrchestrator</span>
+            <span class="badge">{{ status().mode }}</span>
+          </div>
+
+          <button
+            type="button"
+            class="btn sm mobile-menu-btn"
+            data-testid="mobile-nav-toggle"
+            aria-label="Toggle navigation menu"
+            [attr.aria-expanded]="mobileMenuOpen()"
+            (click)="mobileMenuOpen.set(!mobileMenuOpen())">
+            ☰
+          </button>
         </div>
 
-        <nav class="nav" aria-label="Primary">
-          <a routerLink="/compose" routerLinkActive="active">Compose</a>
-          <a routerLink="/queue" routerLinkActive="active">Queue</a>
-          <a routerLink="/gallery" routerLinkActive="active">Gallery</a>
-          <a routerLink="/library" routerLinkActive="active">Library</a>
-          <a routerLink="/templates" routerLinkActive="active">Templates</a>
-          <span class="nav-sep" aria-hidden="true"></span>
-          <a routerLink="/material-kits" routerLinkActive="active">Material Kits</a>
-          <a routerLink="/reels" routerLinkActive="active">Reels</a>
-          <span class="nav-sep" aria-hidden="true"></span>
-          <a routerLink="/scene-boards" routerLinkActive="active">Scene Boards</a>
-          <a routerLink="/sequences" routerLinkActive="active">Sequences</a>
-        </nav>
+        <div class="nav-cluster" [class.open]="mobileMenuOpen()">
+          <div class="ws-switcher" role="group" aria-label="Workspace">
+            <button
+              type="button"
+              class="ws-tab"
+              data-testid="ws-studio"
+              [class.active]="activeWorkspace() === 'studio'"
+              (click)="switchWorkspace('studio')">
+              Studio
+            </button>
+            <button
+              type="button"
+              class="ws-tab"
+              data-testid="ws-reels"
+              [class.active]="activeWorkspace() === 'reels'"
+              (click)="switchWorkspace('reels')">
+              Reel Factory
+            </button>
+            <button
+              type="button"
+              class="ws-tab"
+              data-testid="ws-film"
+              [class.active]="activeWorkspace() === 'film'"
+              (click)="switchWorkspace('film')">
+              Film Studio
+            </button>
+          </div>
+
+          <nav class="nav" aria-label="Primary">
+            @if (activeWorkspace() === 'studio') {
+              <a routerLink="/compose" routerLinkActive="active" (click)="closeMobileNav()">Compose</a>
+              <a routerLink="/library" routerLinkActive="active" (click)="closeMobileNav()">Library</a>
+              <a routerLink="/templates" routerLinkActive="active" (click)="closeMobileNav()">Templates</a>
+            } @else if (activeWorkspace() === 'reels') {
+              <a routerLink="/material-kits" routerLinkActive="active" (click)="closeMobileNav()">Material Kits</a>
+              <a routerLink="/reels" routerLinkActive="active" (click)="closeMobileNav()">Reels</a>
+            } @else {
+              <a routerLink="/scene-boards" routerLinkActive="active" (click)="closeMobileNav()">Scene Boards</a>
+              <a routerLink="/sequences" routerLinkActive="active" (click)="closeMobileNav()">Sequences</a>
+            }
+            <span class="nav-sep" aria-hidden="true"></span>
+            <a routerLink="/gallery" routerLinkActive="active" class="pinned-link" (click)="closeMobileNav()">Gallery</a>
+            <a routerLink="/queue" routerLinkActive="active" class="pinned-link" (click)="closeMobileNav()">Queue</a>
+          </nav>
+        </div>
 
         <div class="server-pill" data-testid="server-badge">
           <span
@@ -110,20 +157,49 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
   styles: [`
     .shell { display: flex; flex-direction: column; min-height: 100vh; }
     .topbar {
-      display: flex; align-items: center; justify-content: space-between; gap: 16px;
-      padding: 10px 18px; background: var(--surface); border-bottom: 1px solid var(--border);
-      position: sticky; top: 0; z-index: 40; flex-wrap: wrap;
+      display: flex; align-items: center; justify-content: space-between; gap: 12px;
+      padding: 8px 16px; background: var(--surface); border-bottom: 1px solid var(--border);
+      position: sticky; top: 0; z-index: 40; min-height: 54px;
     }
-    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; }
+    .brand-group { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; white-space: nowrap; }
     .logo { color: var(--accent); }
-    .nav { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
-    .nav-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; }
+    .mobile-menu-btn { display: none; }
+    .nav-cluster { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .ws-switcher {
+      display: inline-flex; background: var(--bg); border: 1px solid var(--border);
+      border-radius: 8px; padding: 2px; gap: 2px; flex-shrink: 0;
+    }
+    .ws-tab {
+      border: 0; background: transparent; color: var(--muted); padding: 4px 9px;
+      border-radius: 6px; font-size: 12px; font-weight: 600; white-space: nowrap;
+      &:hover { color: var(--text); }
+      &.active { background: var(--surface-2); color: var(--text); box-shadow: inset 0 0 0 1px var(--border); }
+    }
+    .nav { display: flex; gap: 4px; align-items: center; flex-wrap: nowrap; }
+    .nav-sep { width: 1px; height: 18px; background: var(--border); margin: 0 4px; flex-shrink: 0; }
     .nav a {
-      text-decoration: none; color: var(--muted); padding: 6px 12px; border-radius: 8px; font-weight: 500;
+      text-decoration: none; color: var(--muted); padding: 5px 9px; border-radius: 7px; font-weight: 500;
+      font-size: 13px; white-space: nowrap;
       &:hover { color: var(--text); background: var(--surface-2); }
       &.active { color: #fff; background: var(--accent); }
     }
-    .server-pill { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .server-pill { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
+    @media (max-width: 1140px) {
+      .topbar { padding: 8px 10px; gap: 8px; }
+      .brand-name { display: none; }
+      .server-pill .meta:first-of-type { display: none; }
+    }
+    @media (max-width: 960px) {
+      .topbar { flex-wrap: wrap; }
+      .mobile-menu-btn { display: inline-flex; }
+      .nav-cluster {
+        display: none; width: 100%; flex-direction: column; align-items: flex-start;
+        padding-top: 8px; border-top: 1px solid var(--border);
+        &.open { display: flex; }
+      }
+      .nav { flex-wrap: wrap; }
+    }
     .meta { color: var(--muted); font-size: 12px; }
     .alerts { display: flex; flex-direction: column; gap: 6px; padding: 8px 18px 0; }
     .alert-item {
@@ -157,11 +233,15 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
     .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
   `],
 })
-export class App implements OnInit {
+export class App implements OnInit, OnDestroy {
   protected readonly rt = inject(StudioRealtimeService);
   protected readonly fb = inject(StudioFeedbackService);
   private readonly api = inject(StudioApiService);
+  private readonly router = inject(Router);
+  private navSub?: Subscription;
 
+  readonly activeWorkspace = signal<WorkspaceKey>('studio');
+  readonly mobileMenuOpen = signal(false);
   readonly status = this.rt.serverStatus;
   readonly activeProgress = computed(() => {
     const entries = Object.values(this.rt.progressByJob());
@@ -176,6 +256,35 @@ export class App implements OnInit {
 
   ngOnInit(): void {
     this.rt.start();
+    this.syncWorkspaceFromUrl(this.router.url);
+    this.navSub = this.router.events
+      .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
+      .subscribe(e => this.syncWorkspaceFromUrl(e.urlAfterRedirects));
+  }
+
+  ngOnDestroy(): void {
+    this.navSub?.unsubscribe();
+  }
+
+  private syncWorkspaceFromUrl(url: string): void {
+    if (url.startsWith('/material-kits') || url.startsWith('/reels')) {
+      this.activeWorkspace.set('reels');
+    } else if (url.startsWith('/scene-boards') || url.startsWith('/sequences')) {
+      this.activeWorkspace.set('film');
+    } else if (url.startsWith('/compose') || url.startsWith('/library') || url.startsWith('/templates')) {
+      this.activeWorkspace.set('studio');
+    }
+  }
+
+  switchWorkspace(ws: WorkspaceKey): void {
+    this.activeWorkspace.set(ws);
+    this.mobileMenuOpen.set(false);
+    const target = ws === 'reels' ? '/material-kits' : ws === 'film' ? '/scene-boards' : '/compose';
+    this.router.navigate([target]);
+  }
+
+  closeMobileNav(): void {
+    this.mobileMenuOpen.set(false);
   }
 
   formatEta(sec: number): string {

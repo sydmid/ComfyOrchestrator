@@ -16,6 +16,7 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { HasDirtyState } from '../../core/dirty-guard';
 import { MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
@@ -47,62 +48,101 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       <div class="toolbar card">
         <div class="filters">
           <input class="input sm-w" type="search" placeholder="Search prompts/notes..." [ngModel]="search()" (ngModelChange)="onSearch($event)" data-testid="gallery-search" />
-          <select class="input sm-w" aria-label="Filter by tag" [ngModel]="tagFilter()" (ngModelChange)="setTag($event)">
-            <option value="">All Tags</option>
-            @for (t of tags(); track t.id) {
-              <option [value]="t.name">{{ t.name }}</option>
+          <div class="seg-toggle" role="group" aria-label="Filter by media type">
+            <button type="button" class="btn sm" [class.primary]="mediaTypeFilter() === ''" data-testid="gallery-media-all" (click)="setMediaType('')">All</button>
+            <button type="button" class="btn sm" [class.primary]="mediaTypeFilter() === 'Video'" data-testid="gallery-media-Video" (click)="setMediaType('Video')">Video</button>
+            <button type="button" class="btn sm" [class.primary]="mediaTypeFilter() === 'Image'" data-testid="gallery-media-Image" (click)="setMediaType('Image')">Still</button>
+          </div>
+
+          <div class="popover-anchor">
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="showFiltersPopover() || activePopoverFilterCount() > 0"
+              data-testid="gallery-filters-btn"
+              (click)="showFiltersPopover.set(!showFiltersPopover())">
+              Filters@if (activePopoverFilterCount() > 0) { ({{ activePopoverFilterCount() }}) }
+            </button>
+
+            @if (showFiltersPopover()) {
+              <div class="card filters-popover" data-testid="gallery-filters-popover">
+                <div class="popover-grid">
+                  <div class="field">
+                    <label for="gal-tag">Tag</label>
+                    <select id="gal-tag" class="input" aria-label="Filter by tag" [ngModel]="tagFilter()" (ngModelChange)="setTag($event)">
+                      <option value="">All Tags</option>
+                      @for (t of tags(); track t.id) {
+                        <option [value]="t.name">{{ t.name }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-col">Collection</label>
+                    <select id="gal-col" class="input" aria-label="Filter by collection" [ngModel]="collectionFilter()" (ngModelChange)="setCollection($event)">
+                      <option value="">All Collections</option>
+                      @for (c of collections(); track c.id) {
+                        <option [value]="c.id">{{ c.name }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-kit">Material Kit</label>
+                    <select id="gal-kit" class="input" aria-label="Filter by material kit" [ngModel]="kitFilter()" (ngModelChange)="setKitFilter($event)">
+                      <option value="">All Material Kits</option>
+                      @for (k of materialKits(); track k.id) {
+                        <option [value]="k.id">{{ k.nameEn }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-scene">Scene Board</label>
+                    <select id="gal-scene" class="input" aria-label="Filter by scene board" data-testid="gallery-scene-filter" [ngModel]="sceneBoardFilter()" (ngModelChange)="setSceneBoardFilter($event)">
+                      <option value="">All Scene Boards</option>
+                      @for (sb of sceneBoards(); track sb.id) {
+                        <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-arch">Shot Archetype</label>
+                    <select id="gal-arch" class="input" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
+                      <option value="">All Archetypes</option>
+                      @for (a of archetypes; track a.value) {
+                        <option [value]="a.value">{{ a.label }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-aspect">Card Aspect</label>
+                    <select id="gal-aspect" class="input" aria-label="Gallery card aspect" data-testid="gallery-aspect-select" [ngModel]="aspectMode()" (ngModelChange)="aspectMode.set($event)">
+                      <option value="9:16">9:16 Vertical</option>
+                      <option value="auto">Auto Aspect</option>
+                      <option value="16:9">16:9 Widescreen</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="popover-foot">
+                  @if (showCollectionForm()) {
+                    <div class="inline-collection-form" data-testid="collection-popover">
+                      <input
+                        class="input sm-w"
+                        aria-label="New collection name"
+                        data-testid="new-collection-input"
+                        [ngModel]="newCollectionName()"
+                        (ngModelChange)="newCollectionName.set($event)"
+                        (keydown.enter)="submitCollection()"
+                        placeholder="Collection name..." />
+                      <button type="button" class="btn sm primary" data-testid="save-collection-btn" (click)="submitCollection()">Create</button>
+                      <button type="button" class="btn sm" (click)="cancelCollection()">Cancel</button>
+                    </div>
+                  } @else {
+                    <button type="button" class="btn sm" data-testid="new-collection-btn" (click)="openCollectionForm()">+ Collection</button>
+                  }
+                  <button type="button" class="btn sm" (click)="showFiltersPopover.set(false)">Done</button>
+                </div>
+              </div>
             }
-          </select>
-          <select class="input sm-w" aria-label="Filter by collection" [ngModel]="collectionFilter()" (ngModelChange)="setCollection($event)">
-            <option value="">All Collections</option>
-            @for (c of collections(); track c.id) {
-              <option [value]="c.id">{{ c.name }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by material kit" [ngModel]="kitFilter()" (ngModelChange)="setKitFilter($event)">
-            <option value="">All Material Kits</option>
-            @for (k of materialKits(); track k.id) {
-              <option [value]="k.id">{{ k.nameEn }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by scene board" data-testid="gallery-scene-filter" [ngModel]="sceneBoardFilter()" (ngModelChange)="setSceneBoardFilter($event)">
-            <option value="">All Scene Boards</option>
-            @for (sb of sceneBoards(); track sb.id) {
-              <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
-            <option value="">All Archetypes</option>
-            @for (a of archetypes; track a.value) {
-              <option [value]="a.value">{{ a.label }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by media type" data-testid="gallery-media-filter" [ngModel]="mediaTypeFilter()" (ngModelChange)="setMediaType($event)">
-            <option value="">All Media</option>
-            <option value="Video">Videos</option>
-            <option value="Image">Images (T2I)</option>
-          </select>
-          <select class="input sm-w" aria-label="Gallery card aspect" data-testid="gallery-aspect-select" [ngModel]="aspectMode()" (ngModelChange)="aspectMode.set($event)">
-            <option value="9:16">9:16 Vertical</option>
-            <option value="auto">Auto Aspect</option>
-            <option value="16:9">16:9 Widescreen</option>
-          </select>
-          @if (showCollectionForm()) {
-            <div class="inline-collection-form" data-testid="collection-popover">
-              <input
-                class="input sm-w"
-                aria-label="New collection name"
-                data-testid="new-collection-input"
-                [ngModel]="newCollectionName()"
-                (ngModelChange)="newCollectionName.set($event)"
-                (keydown.enter)="submitCollection()"
-                placeholder="Collection name..." />
-              <button type="button" class="btn sm primary" data-testid="save-collection-btn" (click)="submitCollection()">Create</button>
-              <button type="button" class="btn sm" (click)="cancelCollection()">Cancel</button>
-            </div>
-          } @else {
-            <button type="button" class="btn sm" data-testid="new-collection-btn" (click)="openCollectionForm()">+ Collection</button>
-          }
+          </div>
         </div>
 
         @if (selectedIds().length > 0) {
@@ -112,6 +152,17 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             <button type="button" class="btn sm" (click)="bulkStatus('Approved')">Approve</button>
             <button type="button" class="btn sm" (click)="bulkStatus('Archived')">Archive</button>
             <button type="button" class="btn sm" (click)="clearSelection()">Clear</button>
+          </div>
+        }
+
+        @if (activeFilterChips().length > 0) {
+          <div class="active-chips" data-testid="active-filter-chips">
+            @for (chip of activeFilterChips(); track chip.key) {
+              <button type="button" class="badge accent chip-btn" (click)="clearFilterChip(chip.key)">
+                {{ chip.label }} ×
+              </button>
+            }
+            <button type="button" class="btn sm" data-testid="clear-all-filters-btn" (click)="clearAllFilters()">Clear all</button>
           </div>
         }
       </div>
@@ -249,16 +300,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
               <div class="field">
                 <label for="clip-tags">Tags (comma separated)</label>
-                <div class="inline-row">
-                  <input id="clip-tags" class="input" [ngModel]="tagsDraft()" (ngModelChange)="tagsDraft.set($event)" />
-                  <button type="button" class="btn sm" (click)="saveTags(clip)">Save</button>
-                </div>
+                <input id="clip-tags" class="input" [ngModel]="tagsDraft()" (ngModelChange)="tagsDraft.set($event)" />
               </div>
 
               <div class="field">
                 <label for="clip-note">Note / Published URL</label>
                 <input id="clip-note" class="input" [ngModel]="noteDraft()" (ngModelChange)="noteDraft.set($event)" placeholder="Social caption or notes..." />
-                <button type="button" class="btn sm" (click)="saveNote(clip)">Save Note</button>
               </div>
 
               <div class="field">
@@ -275,8 +322,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                     <option [value]="a.value">{{ a.label }}</option>
                   }
                 </select>
-                <input class="input" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
-                <button type="button" class="btn sm" data-testid="save-reel-meta-btn" (click)="saveReelMeta(clip)">Save Reel Tag</button>
+                <input class="input" dir="auto" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
               </div>
 
               <div class="field">
@@ -288,7 +334,15 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                   }
                 </select>
                 <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
-                <button type="button" class="btn sm" data-testid="save-scene-meta-btn" (click)="saveSceneMeta(clip)">Save Scene Tag</button>
+              </div>
+
+              <div class="sticky-save-bar">
+                @if (theatreDirty()) {
+                  <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
+                }
+                <button type="button" class="btn sm primary" data-testid="theatre-save-btn" (click)="saveAllMetadata(clip)">
+                  Save Metadata (Ctrl+S)
+                </button>
               </div>
 
               @if (provenance(); as prov) {
@@ -316,9 +370,25 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .gallery-page { display: flex; flex-direction: column; gap: 12px; }
     .tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .count { opacity: 0.75; font-size: 11px; }
-    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toolbar { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
     .filters, .bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .seg-toggle { display: inline-flex; gap: 4px; }
+    .popover-anchor { position: relative; }
+    .filters-popover {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+      width: min(560px, 90vw); display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .popover-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    @media (max-width: 600px) { .popover-grid { grid-template-columns: 1fr; } }
+    .popover-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .active-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip-btn { cursor: pointer; }
     .inline-collection-form { display: inline-flex; align-items: center; gap: 6px; }
+    .sticky-save-bar {
+      position: sticky; bottom: 0; background: var(--surface); padding: 8px 0;
+      border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
     .sm-w { width: 180px; }
     .clip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
     .clip-card { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -363,7 +433,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .muted { color: var(--muted); font-size: 12px; }
   `],
 })
-export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
+export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
@@ -425,9 +495,54 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly actionMsg = signal('');
   readonly promotedAssetId = signal<string | null>(null);
   readonly showHelp = signal(false);
+  readonly showFiltersPopover = signal(false);
   readonly showCollectionForm = signal(false);
   readonly newCollectionName = signal('');
   readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
+
+  readonly activePopoverFilterCount = computed(() =>
+    [this.tagFilter(), this.collectionFilter(), this.kitFilter(), this.sceneBoardFilter(), this.archetypeFilter()]
+      .filter(Boolean).length
+  );
+
+  readonly activeFilterChips = computed(() => {
+    const chips: { key: string; label: string }[] = [];
+    if (this.tagFilter()) chips.push({ key: 'tag', label: `Tag: ${this.tagFilter()}` });
+    if (this.collectionFilter()) {
+      const col = this.collections().find(c => c.id === this.collectionFilter());
+      chips.push({ key: 'collection', label: `Collection: ${col?.name ?? this.collectionFilter()}` });
+    }
+    if (this.kitFilter()) {
+      const kit = this.materialKits().find(k => k.id === this.kitFilter());
+      chips.push({ key: 'kit', label: `Kit: ${kit?.nameEn ?? this.kitFilter()}` });
+    }
+    if (this.sceneBoardFilter()) {
+      const sb = this.sceneBoards().find(s => s.id === this.sceneBoardFilter());
+      chips.push({ key: 'scene', label: `Scene: ${sb ? `${sb.sceneNumber} ${sb.title}` : this.sceneBoardFilter()}` });
+    }
+    if (this.archetypeFilter()) {
+      chips.push({ key: 'archetype', label: `Archetype: ${this.archetypeFilter()}` });
+    }
+    return chips;
+  });
+
+  readonly theatreDirty = computed(() => {
+    const clip = this.theatreClip();
+    if (!clip) return false;
+    return (
+      this.tagsDraft().trim() !== clip.tags.join(', ').trim() ||
+      this.noteDraft() !== (clip.note ?? '') ||
+      this.kitDraft() !== (clip.materialKitId ?? '') ||
+      this.archetypeDraft() !== (clip.shotArchetype ?? '') ||
+      this.cueDraft() !== (clip.visualCueSummary ?? '') ||
+      this.sceneBoardDraft() !== (clip.sceneBoardId ?? '') ||
+      this.shotCodeDraft() !== (clip.shotCode ?? '')
+    );
+  });
+
+  isDirty(): boolean {
+    return this.theatreDirty();
+  }
 
   ngOnInit(): void {
     this.loadClips();
@@ -552,6 +667,26 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.loadClips();
   }
 
+  clearFilterChip(key: string): void {
+    switch (key) {
+      case 'tag': this.tagFilter.set(''); break;
+      case 'collection': this.collectionFilter.set(''); break;
+      case 'kit': this.kitFilter.set(''); break;
+      case 'scene': this.sceneBoardFilter.set(''); break;
+      case 'archetype': this.archetypeFilter.set(''); break;
+    }
+    this.loadClips();
+  }
+
+  clearAllFilters(): void {
+    this.tagFilter.set('');
+    this.collectionFilter.set('');
+    this.kitFilter.set('');
+    this.sceneBoardFilter.set('');
+    this.archetypeFilter.set('');
+    this.loadClips();
+  }
+
   cardAspectRatio(clip: OutputClip): string {
     const mode = this.aspectMode();
     if (mode === '16:9') return '16 / 9';
@@ -622,22 +757,39 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.loadTheatreDetails();
   }
 
-  closeTheatre(): void {
+  async closeTheatre(): Promise<void> {
+    if (this.theatreDirty()) {
+      const ok = await this.fb.confirm({
+        title: 'Unsaved Metadata',
+        message: 'Discard unsaved metadata changes on this clip?',
+        confirmLabel: 'Discard',
+        danger: true,
+      });
+      if (!ok) return;
+    }
     this.theatreClipId.set(null);
     this.provenance.set(null);
     this.promotedAssetId.set(null);
   }
 
-  stepTheatre(delta: number): void {
+  async stepTheatre(delta: number): Promise<void> {
     const cur = this.theatreIndex();
     if (cur < 0) return;
     const next = cur + delta;
-    if (next >= 0 && next < this.clips().length) {
-      this.theatreClipId.set(this.clips()[next].id);
-      this.actionMsg.set('');
-      this.promotedAssetId.set(null);
-      this.loadTheatreDetails();
+    if (next < 0 || next >= this.clips().length) return;
+    if (this.theatreDirty()) {
+      const ok = await this.fb.confirm({
+        title: 'Unsaved Metadata',
+        message: 'Discard unsaved metadata changes before switching clips?',
+        confirmLabel: 'Discard',
+        danger: true,
+      });
+      if (!ok) return;
     }
+    this.theatreClipId.set(this.clips()[next].id);
+    this.actionMsg.set('');
+    this.promotedAssetId.set(null);
+    this.loadTheatreDetails();
   }
 
   private loadTheatreDetails(): void {
@@ -682,55 +834,27 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     });
   }
 
-  saveTags(clip: OutputClip): void {
+  saveAllMetadata(clip: OutputClip): void {
     const tags = this.tagsDraft().split(',').map(s => s.trim()).filter(Boolean);
-    this.api.patchClip(clip.id, { tags }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.loadMeta();
-        this.actionMsg.set('Tags saved');
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save tags')),
-    });
-  }
-
-  saveNote(clip: OutputClip): void {
-    this.api.patchClip(clip.id, { note: this.noteDraft() }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.actionMsg.set('Note saved');
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save note')),
-    });
-  }
-
-  saveReelMeta(clip: OutputClip): void {
     this.api.patchClip(clip.id, {
+      tags,
+      note: this.noteDraft(),
       materialKitId: this.kitDraft() || undefined,
       clearMaterialKit: !this.kitDraft(),
       shotArchetype: this.archetypeDraft() || undefined,
       clearShotArchetype: !this.archetypeDraft(),
       visualCueSummary: this.cueDraft(),
-    }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.actionMsg.set('Reel tag saved');
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save reel tag')),
-    });
-  }
-
-  saveSceneMeta(clip: OutputClip): void {
-    this.api.patchClip(clip.id, {
       sceneBoardId: this.sceneBoardDraft() || undefined,
       clearSceneBoard: !this.sceneBoardDraft(),
       shotCode: this.shotCodeDraft(),
     }).subscribe({
       next: updated => {
         this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.actionMsg.set('Scene tag saved');
+        this.loadMeta();
+        this.actionMsg.set('Metadata saved');
+        this.fb.ok('Clip metadata saved');
       },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save scene tag')),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save metadata')),
     });
   }
 
@@ -772,6 +896,11 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   onKeyDown(ev: KeyboardEvent): void {
     const clip = this.theatreClip();
     if (!clip) return;
+    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
+      ev.preventDefault();
+      this.saveAllMetadata(clip);
+      return;
+    }
     const tag = (ev.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 

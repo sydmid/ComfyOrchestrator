@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
@@ -22,43 +22,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sb-layout">
-      <!-- Left: Create + Scene Board List -->
+      <!-- Left: Scene Board List -->
       <aside class="sb-sidebar">
-        <section class="card form-panel">
-          <h2>New Scene Board</h2>
-          <div class="two-col">
-            <div class="field">
-              <label for="sb-number">Scene #</label>
-              <input id="sb-number" class="input" data-testid="sb-number-input" [ngModel]="sceneNumber()" (ngModelChange)="sceneNumber.set($event)" placeholder="SC01" />
-            </div>
-            <div class="field">
-              <label for="sb-aspect">Aspect Profile</label>
-              <select id="sb-aspect" class="input" data-testid="sb-aspect-select" [ngModel]="defaultAspect()" (ngModelChange)="defaultAspect.set($event)">
-                <option value="16:9">16:9 HD (24fps)</option>
-                <option value="2.39:1">2.39:1 Scope (24fps)</option>
-                <option value="1.85:1">1.85:1 Flat (24fps)</option>
-                <option value="9:16">9:16 Vertical (30fps)</option>
-              </select>
-            </div>
-          </div>
-          <div class="field">
-            <label for="sb-title">Scene Title</label>
-            <input id="sb-title" class="input" data-testid="sb-title-input" [ngModel]="title()" (ngModelChange)="title.set($event)" placeholder="Neon Diner Rain Exterior" />
-          </div>
-          <div class="field">
-            <label for="sb-tod">Time of Day / Location</label>
-            <input id="sb-tod" class="input" [ngModel]="timeOfDay()" (ngModelChange)="timeOfDay.set($event)" placeholder="Night · Wet Asphalt Alley" />
-          </div>
-          <div class="field">
-            <label for="sb-synopsis">Synopsis / Visual Notes</label>
-            <textarea id="sb-synopsis" class="input" rows="2" data-testid="sb-synopsis-input" [ngModel]="synopsis()" (ngModelChange)="synopsis.set($event)" placeholder="Detective waits beneath flickering sodium streetlight..."></textarea>
-          </div>
-          <button type="button" class="btn primary" data-testid="sb-create-btn" (click)="createBoard()">Create Scene Board</button>
-        </section>
-
         <section class="card list-panel">
           <div class="head-row">
             <h3>Scenes ({{ boards().length }})</h3>
+            <button type="button" class="btn sm primary" data-testid="new-scene-btn" (click)="openDrawer()">+ New Scene</button>
           </div>
           @if (boards().length === 0) {
             <p class="muted">No scene boards yet.</p>
@@ -258,6 +227,48 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         }
       </main>
     </div>
+
+    @if (drawerOpen()) {
+      <div class="drawer-backdrop" (click)="closeDrawer()">
+        <aside class="card drawer-panel" role="dialog" aria-modal="true" aria-labelledby="sb-drawer-title" data-testid="sb-form-drawer" (click)="$event.stopPropagation()">
+          <div class="head-row">
+            <h2 id="sb-drawer-title">New Scene Board</h2>
+            <button type="button" class="btn sm" aria-label="Close drawer" (click)="closeDrawer()">✕</button>
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="sb-number">Scene #</label>
+              <input id="sb-number" class="input" data-testid="sb-number-input" [ngModel]="sceneNumber()" (ngModelChange)="sceneNumber.set($event)" placeholder="SC01" />
+            </div>
+            <div class="field">
+              <label for="sb-aspect">Aspect Profile</label>
+              <select id="sb-aspect" class="input" data-testid="sb-aspect-select" [ngModel]="defaultAspect()" (ngModelChange)="defaultAspect.set($event)">
+                <option value="16:9">16:9 HD (24fps)</option>
+                <option value="2.39:1">2.39:1 Scope (24fps)</option>
+                <option value="1.85:1">1.85:1 Flat (24fps)</option>
+                <option value="9:16">9:16 Vertical (30fps)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sb-title">Scene Title</label>
+            <input id="sb-title" class="input" data-testid="sb-title-input" [ngModel]="title()" (ngModelChange)="title.set($event)" placeholder="Neon Diner Rain Exterior" />
+          </div>
+          <div class="field">
+            <label for="sb-tod">Time of Day / Location</label>
+            <input id="sb-tod" class="input" [ngModel]="timeOfDay()" (ngModelChange)="timeOfDay.set($event)" placeholder="Night · Wet Asphalt Alley" />
+          </div>
+          <div class="field">
+            <label for="sb-synopsis">Synopsis / Visual Notes</label>
+            <textarea id="sb-synopsis" class="input" rows="3" data-testid="sb-synopsis-input" [ngModel]="synopsis()" (ngModelChange)="synopsis.set($event)" placeholder="Detective waits beneath flickering sodium streetlight..."></textarea>
+          </div>
+          <div class="drawer-actions">
+            <button type="button" class="btn primary" data-testid="sb-create-btn" (click)="createBoard()">Create Scene Board</button>
+            <button type="button" class="btn" (click)="closeDrawer()">Cancel</button>
+          </div>
+        </aside>
+      </div>
+    }
   `,
   styles: [`
     .sb-layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
@@ -304,6 +315,15 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .mood-btns { display: flex; gap: 6px; }
     .muted { color: var(--muted); font-size: 12px; }
     .empty { text-align: center; padding: 36px; color: var(--muted); }
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 85;
+      display: flex; justify-content: flex-end;
+    }
+    .drawer-panel {
+      width: min(420px, 100vw); height: 100%; border-radius: 0; border-right: 0;
+      overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px;
+    }
+    .drawer-actions { display: flex; gap: 8px; }
   `],
 })
 export class SceneBoardsPage implements OnInit, OnDestroy {
@@ -344,8 +364,22 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   readonly expUseRef = signal(true);
   readonly expSeeds = signal(1);
 
+  readonly drawerOpen = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
+
+  openDrawer(): void {
+    this.drawerOpen.set(true);
+  }
+
+  closeDrawer(): void {
+    this.drawerOpen.set(false);
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscape(): void {
+    if (this.drawerOpen()) this.closeDrawer();
+  }
 
   ngOnInit(): void {
     this.loadBoards();
@@ -408,6 +442,7 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
       next: created => {
         this.title.set('');
         this.synopsis.set('');
+        this.drawerOpen.set(false);
         this.msg.set(`Created scene ${created.sceneNumber} — ${created.title}`);
         this.loadBoards();
         this.openBoard(created.id);

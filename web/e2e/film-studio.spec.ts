@@ -76,8 +76,10 @@ test.describe('Film Pre-Viz Studio End-to-End (Presets → T2I Gallery → Scene
 
     // 3. Gallery: filter Image, toggle 16:9 aspect, inspect image in Theatre, promote to I2V asset & approve
     await page.goto('/gallery');
-    await page.getByTestId('gallery-media-filter').selectOption('Image');
+    await page.getByTestId('gallery-media-Image').click();
+    await page.getByTestId('gallery-filters-btn').click();
     await page.getByTestId('gallery-aspect-select').selectOption('16:9');
+    await page.getByTestId('gallery-filters-btn').click();
     const cards = page.locator('[data-testid^="clip-card-"]');
     await expect(cards).toHaveCount(1);
     await expect(cards.first().locator('img.clip-image')).toBeVisible();
@@ -92,6 +94,7 @@ test.describe('Film Pre-Viz Studio End-to-End (Presets → T2I Gallery → Scene
 
     // 4. Scene Boards: create board, add Character lookbook w/ ref image, queue exploration & wait for video take
     await page.goto('/scene-boards');
+    await page.getByTestId('new-scene-btn').click();
     await page.getByTestId('sb-number-input').fill('SC04');
     await page.getByTestId('sb-aspect-select').selectOption('2.39:1');
     await page.getByTestId('sb-title-input').fill('Neon Diner Alley');
@@ -124,6 +127,7 @@ test.describe('Film Pre-Viz Studio End-to-End (Presets → T2I Gallery → Scene
 
     // 5. Film Sequences: create sequence seeded from SC04, append T2I still, assemble 2.39:1 burn-in animatic & verify OTIO/EDL
     await page.goto('/sequences');
+    await page.getByTestId('new-seq-btn').click();
     await page.getByTestId('seq-title-input').fill('SC04 Pre-Viz Cut');
     await page.getByTestId('seq-board-select').selectOption({ index: 1 });
     await page.getByTestId('seq-profile-select').selectOption('2.39:1');
@@ -136,6 +140,7 @@ test.describe('Film Pre-Viz Studio End-to-End (Presets → T2I Gallery → Scene
     await page.getByTestId('seq-add-shot-btn').click();
     await expect(page.locator('[data-testid^="seq-shot-"]')).toHaveCount(2);
 
+    await page.getByTestId('seq-settings-toggle').click();
     await expect(page.getByTestId('seq-slate-checkbox')).toBeChecked();
     await page.getByTestId('seq-assemble-btn').click();
     await expect(page.getByTestId('seq-status-badge')).toContainText('Ready', { timeout: 30_000 });

@@ -398,12 +398,15 @@ export class ComposePage implements OnInit {
 
   ngOnInit(): void {
     const startAssetId = this.route.snapshot.queryParamMap.get('startAssetId');
+    const templateIdParam = this.route.snapshot.queryParamMap.get('templateId');
     this.api.getTemplates(true).subscribe({
       next: list => {
         this.templates.set(list);
         if (list.length === 0) return;
 
-        if (startAssetId) {
+        if (templateIdParam && list.some(t => t.id === templateIdParam)) {
+          this.selectTemplate(templateIdParam);
+        } else if (startAssetId) {
           const i2vTpl =
             list.find(t => t.kind === 'i2v' && t.descriptor.bindings.some(b => b.type === 'media'))
             ?? list.find(t => t.descriptor.bindings.some(b => b.type === 'media'))

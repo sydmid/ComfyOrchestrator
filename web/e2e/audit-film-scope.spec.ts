@@ -128,6 +128,7 @@ test.describe('Audit Suite B: Layer B2 — Film Pre-Viz Studio Scope', () => {
     await page.goto('/scene-boards');
     await expect(page.getByTestId('server-badge')).toContainText('Connected');
 
+    await page.getByTestId('new-scene-btn').click();
     await page.getByTestId('sb-number-input').fill('SC10');
     await page.getByTestId('sb-aspect-select').selectOption('16:9');
     await page.getByTestId('sb-title-input').fill('Audit Harbor Pier');
@@ -228,7 +229,7 @@ test.describe('Audit Suite B: Layer B2 — Film Pre-Viz Studio Scope', () => {
     await expect(page.locator('[data-testid^="clip-card-"]')).toHaveCount(2);
 
     // Filter Image
-    await page.getByTestId('gallery-media-filter').selectOption('Image');
+    await page.getByTestId('gallery-media-Image').click();
     await expect(page.locator('[data-testid^="clip-card-"]')).toHaveCount(1);
     const imgCard = page.locator('[data-testid^="clip-card-"]').first();
     await assertImageLoaded(imgCard.locator('img.clip-image'));
@@ -242,13 +243,15 @@ test.describe('Audit Suite B: Layer B2 — Film Pre-Viz Studio Scope', () => {
     expect(legacyVideoRes.ok()).toBeTruthy();
 
     // Filter Video + toggle aspect 16:9
-    await page.getByTestId('gallery-media-filter').selectOption('Video');
+    await page.getByTestId('gallery-media-Video').click();
+    await page.getByTestId('gallery-filters-btn').click();
     await page.getByTestId('gallery-aspect-select').selectOption('16:9');
+    await page.getByTestId('gallery-filters-btn').click();
     await expect(page.locator('[data-testid^="clip-card-"]')).toHaveCount(1);
     await assertVideoPlayable(page.locator('[data-testid^="clip-card-"]').first().locator('video'));
 
     // Switch back to All Media and open Theatre on first item
-    await page.getByTestId('gallery-media-filter').selectOption('');
+    await page.getByTestId('gallery-media-all').click();
     await expect(page.locator('[data-testid^="clip-card-"]')).toHaveCount(2);
     await page.locator('[data-testid^="clip-card-"]').first().locator('.video-wrap').click();
     await expect(page.getByTestId('theatre-modal')).toBeVisible();
@@ -384,6 +387,7 @@ test.describe('Audit Suite B: Layer B2 — Film Pre-Viz Studio Scope', () => {
     await expect(page.getByTestId('seq-shot-1')).toContainText('Still');
 
     // Selective upscale-shots -> SignalR live update to HD Upscaled
+    await page.getByTestId('seq-settings-toggle').click();
     await page.getByTestId('seq-upscale-tpl-select').selectOption(i2vTpl.id);
     await page.getByTestId('seq-upscale-btn').click();
     await expect(page.getByTestId('seq-msg')).toContainText('Queued 1');

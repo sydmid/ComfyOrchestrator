@@ -49,6 +49,7 @@ test.describe('Audit Suite C: Cross-Domain Isolation & Fault Resilience', () => 
     await page.goto('/gallery');
     await expect(page.locator('[data-testid^="clip-card-"]')).toHaveCount(2);
 
+    await page.getByTestId('gallery-filters-btn').click();
     await page.getByTestId('gallery-scene-filter').selectOption(board.id);
     await expect(page.locator('[data-testid^="clip-card-"]')).toHaveCount(1);
     const sceneClips = await (await request.get(`${API_BASE}/api/clips?sceneBoardId=${board.id}`)).json();
@@ -62,21 +63,22 @@ test.describe('Audit Suite C: Cross-Domain Isolation & Fault Resilience', () => 
     expect(kitClips.items).toHaveLength(1);
     expect(kitClips.items[0].sceneBoardId).toBeNull();
 
-    // Rapid tab switching across Core | Reel Factory | Film Studio
-    const navLabels = [
-      'Compose',
-      'Queue',
-      'Gallery',
-      'Library',
-      'Templates',
-      'Material Kits',
-      'Reels',
-      'Scene Boards',
-      'Sequences',
-      'Gallery',
+    // Rapid tab switching across Studio | Reel Factory | Film Studio + pinned Gallery/Queue
+    const steps: { ws?: string; link: string }[] = [
+      { ws: 'ws-studio', link: 'Compose' },
+      { link: 'Queue' },
+      { link: 'Gallery' },
+      { link: 'Library' },
+      { link: 'Templates' },
+      { ws: 'ws-reels', link: 'Material Kits' },
+      { link: 'Reels' },
+      { ws: 'ws-film', link: 'Scene Boards' },
+      { link: 'Sequences' },
+      { link: 'Gallery' },
     ];
-    for (const label of navLabels) {
-      await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: label }).click();
+    for (const s of steps) {
+      if (s.ws) await page.getByTestId(s.ws).click();
+      await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: s.link }).click();
       await expect(page.getByTestId('server-badge')).toContainText('Connected');
     }
   });

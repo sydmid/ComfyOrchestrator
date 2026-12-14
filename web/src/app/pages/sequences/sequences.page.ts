@@ -1,8 +1,9 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { HasDirtyState } from '../../core/dirty-guard';
 import {
   FilmSequenceDetail,
   FilmSequenceShotDto,
@@ -22,38 +23,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="seq-layout">
-      <!-- Left: Create + Sequence List -->
+      <!-- Left: Sequence List -->
       <aside class="seq-sidebar">
-        <section class="card form-panel">
-          <h2>New Film Sequence</h2>
-          <div class="field">
-            <label for="seq-title">Sequence Title</label>
-            <input id="seq-title" class="input" data-testid="seq-title-input" [ngModel]="newTitle()" (ngModelChange)="newTitle.set($event)" placeholder="Act 1 Opening Animatic" />
-          </div>
-          <div class="field">
-            <label for="seq-board">Seed from Scene Board (optional)</label>
-            <select id="seq-board" class="input" data-testid="seq-board-select" [ngModel]="newSceneBoardId()" (ngModelChange)="newSceneBoardId.set($event)">
-              <option value="">(Empty sequence)</option>
-              @for (sb of sceneBoards(); track sb.id) {
-                <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }} ({{ sb.totalClips }} clips)</option>
-              }
-            </select>
-          </div>
-          <div class="field">
-            <label for="seq-profile">Output Profile</label>
-            <select id="seq-profile" class="input" data-testid="seq-profile-select" [ngModel]="newProfile()" (ngModelChange)="newProfile.set($event)">
-              <option value="16:9">16:9 HD (1920×1080 · 24fps)</option>
-              <option value="2.39:1">2.39:1 CinemaScope (1920×804 · 24fps)</option>
-              <option value="1.85:1">1.85:1 Theatrical Flat (1920×1038 · 24fps)</option>
-              <option value="9:16">9:16 Vertical (1080×1920 · 30fps)</option>
-            </select>
-          </div>
-          <button type="button" class="btn primary" data-testid="seq-create-btn" (click)="createSequence()">Create Sequence</button>
-        </section>
-
         <section class="card list-panel">
           <div class="head-row">
             <h3>Sequences ({{ sequences().length }})</h3>
+            <button type="button" class="btn sm primary" data-testid="new-seq-btn" (click)="openDrawer()">+ New Sequence</button>
           </div>
           @if (sequences().length === 0) {
             <p class="muted">No film sequences yet.</p>
@@ -101,37 +76,48 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             </div>
 
             <div class="header-actions">
-              <select class="input sm-sel" aria-label="Output profile" data-testid="seq-edit-profile" [ngModel]="editProfile()" (ngModelChange)="editProfile.set($event)">
-                <option value="16:9">16:9 (1920×1080)</option>
-                <option value="2.39:1">2.39:1 (1920×804)</option>
-                <option value="1.85:1">1.85:1 (1920×1038)</option>
-                <option value="9:16">9:16 (1080×1920)</option>
-              </select>
-              <select class="input sm-sel" aria-label="Scale mode" data-testid="seq-edit-scale" [ngModel]="editScaleMode()" (ngModelChange)="editScaleMode.set($event)">
-                <option value="FitLetterbox">Fit / Letterbox</option>
-                <option value="FillCrop">Fill / Crop</option>
-              </select>
-              <label class="inline-check">
-                <input type="checkbox" data-testid="seq-slate-checkbox" [ngModel]="editBurnInSlate()" (ngModelChange)="editBurnInSlate.set($event)" />
-                Burn-In Slate
-              </label>
-              <label class="inline-check">
-                <input type="checkbox" data-testid="seq-prefer-upscaled" [ngModel]="editPreferUpscaled()" (ngModelChange)="editPreferUpscaled.set($event)" />
-                Prefer Upscaled
-              </label>
-              <select class="input sm-sel" aria-label="Upscale template" data-testid="seq-upscale-tpl-select" [ngModel]="selectedUpscaleTplId()" (ngModelChange)="selectedUpscaleTplId.set($event)">
-                <option value="">Upscale tpl…</option>
-                @for (t of templates(); track t.id) {
-                  <option [value]="t.id">{{ t.displayName }}</option>
-                }
-              </select>
-              <button type="button" class="btn sm" data-testid="seq-upscale-btn" [disabled]="busy() || !selectedUpscaleTplId() || editableShots().length === 0" (click)="upscaleShots()">Upscale Video Shots</button>
+              @if (isDirty()) {
+                <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
+              }
+              <button type="button" class="btn sm" data-testid="seq-settings-toggle" (click)="showSettings.set(!showSettings())">
+                {{ showSettings() ? 'Hide Settings' : 'Settings' }}
+              </button>
               <button type="button" class="btn" data-testid="seq-save-btn" [disabled]="busy()" (click)="saveTimeline()">Save Timeline</button>
               <button type="button" class="btn primary" data-testid="seq-assemble-btn" [disabled]="busy() || editableShots().length === 0" (click)="assemble()">
                 {{ busy() ? 'Assembling…' : 'Assemble Animatic MP4' }}
               </button>
               <button type="button" class="btn danger sm" data-testid="seq-delete-btn" (click)="deleteActive()">Delete</button>
             </div>
+
+            @if (showSettings()) {
+              <div class="settings-bar" data-testid="seq-settings-panel">
+                <select class="input sm-sel" aria-label="Output profile" data-testid="seq-edit-profile" [ngModel]="editProfile()" (ngModelChange)="editProfile.set($event); markDirty()">
+                  <option value="16:9">16:9 (1920×1080)</option>
+                  <option value="2.39:1">2.39:1 (1920×804)</option>
+                  <option value="1.85:1">1.85:1 (1920×1038)</option>
+                  <option value="9:16">9:16 (1080×1920)</option>
+                </select>
+                <select class="input sm-sel" aria-label="Scale mode" data-testid="seq-edit-scale" [ngModel]="editScaleMode()" (ngModelChange)="editScaleMode.set($event); markDirty()">
+                  <option value="FitLetterbox">Fit / Letterbox</option>
+                  <option value="FillCrop">Fill / Crop</option>
+                </select>
+                <label class="inline-check">
+                  <input type="checkbox" data-testid="seq-slate-checkbox" [ngModel]="editBurnInSlate()" (ngModelChange)="editBurnInSlate.set($event); markDirty()" />
+                  Burn-In Slate
+                </label>
+                <label class="inline-check">
+                  <input type="checkbox" data-testid="seq-prefer-upscaled" [ngModel]="editPreferUpscaled()" (ngModelChange)="editPreferUpscaled.set($event); markDirty()" />
+                  Prefer Upscaled
+                </label>
+                <select class="input sm-sel" aria-label="Upscale template" data-testid="seq-upscale-tpl-select" [ngModel]="selectedUpscaleTplId()" (ngModelChange)="selectedUpscaleTplId.set($event)">
+                  <option value="">Upscale tpl…</option>
+                  @for (t of templates(); track t.id) {
+                    <option [value]="t.id">{{ t.displayName }}</option>
+                  }
+                </select>
+                <button type="button" class="btn sm" data-testid="seq-upscale-btn" [disabled]="busy() || !selectedUpscaleTplId() || editableShots().length === 0" (click)="upscaleShots()">Upscale Video Shots</button>
+              </div>
+            }
           </section>
 
           <!-- Add Shot Bar -->
@@ -236,6 +222,43 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         }
       </main>
     </div>
+
+    @if (drawerOpen()) {
+      <div class="drawer-backdrop" (click)="closeDrawer()">
+        <aside class="card drawer-panel" role="dialog" aria-modal="true" aria-labelledby="seq-drawer-title" data-testid="seq-form-drawer" (click)="$event.stopPropagation()">
+          <div class="head-row">
+            <h2 id="seq-drawer-title">New Film Sequence</h2>
+            <button type="button" class="btn sm" aria-label="Close drawer" (click)="closeDrawer()">✕</button>
+          </div>
+          <div class="field">
+            <label for="seq-title">Sequence Title</label>
+            <input id="seq-title" class="input" data-testid="seq-title-input" [ngModel]="newTitle()" (ngModelChange)="newTitle.set($event)" placeholder="Act 1 Opening Animatic" />
+          </div>
+          <div class="field">
+            <label for="seq-board">Seed from Scene Board (optional)</label>
+            <select id="seq-board" class="input" data-testid="seq-board-select" [ngModel]="newSceneBoardId()" (ngModelChange)="newSceneBoardId.set($event)">
+              <option value="">(Empty sequence)</option>
+              @for (sb of sceneBoards(); track sb.id) {
+                <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }} ({{ sb.totalClips }} clips)</option>
+              }
+            </select>
+          </div>
+          <div class="field">
+            <label for="seq-profile">Output Profile</label>
+            <select id="seq-profile" class="input" data-testid="seq-profile-select" [ngModel]="newProfile()" (ngModelChange)="newProfile.set($event)">
+              <option value="16:9">16:9 HD (1920×1080 · 24fps)</option>
+              <option value="2.39:1">2.39:1 CinemaScope (1920×804 · 24fps)</option>
+              <option value="1.85:1">1.85:1 Theatrical Flat (1920×1038 · 24fps)</option>
+              <option value="9:16">9:16 Vertical (1080×1920 · 30fps)</option>
+            </select>
+          </div>
+          <div class="drawer-actions">
+            <button type="button" class="btn primary" data-testid="seq-create-btn" (click)="createSequence()">Create Sequence</button>
+            <button type="button" class="btn" (click)="closeDrawer()">Cancel</button>
+          </div>
+        </aside>
+      </div>
+    }
   `,
   styles: [`
     .seq-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
@@ -256,6 +279,19 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .seq-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .meta-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .settings-bar {
+      width: 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      padding-top: 10px; border-top: 1px solid var(--border);
+    }
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 85;
+      display: flex; justify-content: flex-end;
+    }
+    .drawer-panel {
+      width: min(400px, 100vw); height: 100%; border-radius: 0; border-right: 0;
+      overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px;
+    }
+    .drawer-actions { display: flex; gap: 8px; }
     .sm-sel { width: auto; min-width: 150px; }
     .inline-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
     .add-shot-bar { display: flex; gap: 8px; align-items: center; select { flex: 1; } }
@@ -270,7 +306,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .empty { text-align: center; padding: 36px; color: var(--muted); }
   `],
 })
-export class SequencesPage implements OnInit, OnDestroy {
+export class SequencesPage implements OnInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
@@ -298,9 +334,29 @@ export class SequencesPage implements OnInit, OnDestroy {
   readonly selectedUpscaleTplId = signal('');
   readonly clipToAddId = signal('');
 
+  readonly drawerOpen = signal(false);
+  readonly showSettings = signal(false);
+  readonly isDirty = signal(false);
   readonly busy = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
+
+  openDrawer(): void {
+    this.drawerOpen.set(true);
+  }
+
+  closeDrawer(): void {
+    this.drawerOpen.set(false);
+  }
+
+  markDirty(): void {
+    this.isDirty.set(true);
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscape(): void {
+    if (this.drawerOpen()) this.closeDrawer();
+  }
 
   readonly totalDuration = computed(() =>
     this.editableShots().reduce((acc, s) => {
@@ -365,7 +421,17 @@ export class SequencesPage implements OnInit, OnDestroy {
     });
   }
 
-  openSequence(id: string): void {
+  async openSequence(id: string): Promise<void> {
+    if (this.isDirty() && id !== this.activeSeq()?.id) {
+      const ok = await this.fb.confirm({
+        title: 'Unsaved Changes',
+        message: 'Discard unsaved timeline changes and switch sequence?',
+        confirmLabel: 'Discard & Switch',
+        danger: true,
+      });
+      if (!ok) return;
+      this.isDirty.set(false);
+    }
     this.router.navigate(['/sequences', id]);
   }
 
@@ -377,6 +443,7 @@ export class SequencesPage implements OnInit, OnDestroy {
       this.editScaleMode.set(detail.scaleMode);
       this.editBurnInSlate.set(detail.burnInSlate);
       this.editPreferUpscaled.set(detail.preferUpscaled);
+      this.isDirty.set(false);
     });
   }
 
@@ -394,6 +461,7 @@ export class SequencesPage implements OnInit, OnDestroy {
     }).subscribe({
       next: created => {
         this.newTitle.set('');
+        this.drawerOpen.set(false);
         this.msg.set(`Created sequence "${created.title}"`);
         this.loadSequences();
         this.openSequence(created.id);
@@ -439,6 +507,7 @@ export class SequencesPage implements OnInit, OnDestroy {
       },
     ]);
     this.clipToAddId.set('');
+    this.isDirty.set(true);
   }
 
   moveShot(idx: number, delta: -1 | 1): void {
@@ -447,6 +516,7 @@ export class SequencesPage implements OnInit, OnDestroy {
     if (next < 0 || next >= arr.length) return;
     [arr[idx], arr[next]] = [arr[next], arr[idx]];
     this.editableShots.set(arr);
+    this.isDirty.set(true);
   }
 
   removeShot(idx: number): void {
@@ -454,6 +524,7 @@ export class SequencesPage implements OnInit, OnDestroy {
     const removed = current[idx];
     if (!removed) return;
     this.editableShots.update(arr => arr.filter((_, i) => i !== idx));
+    this.isDirty.set(true);
     this.fb.showToast(`Removed shot ${removed.shotCode || '#' + (idx + 1)}`, 'info', {
       durationMs: 5000,
       undoLabel: 'Undo',
@@ -471,10 +542,12 @@ export class SequencesPage implements OnInit, OnDestroy {
     this.editableShots.update(arr =>
       arr.map((s, i) => (i !== idx ? s : { ...s, [field]: val }))
     );
+    this.isDirty.set(true);
   }
 
   updateShotNumber(idx: number, field: 'start' | 'end' | 'hold', val: number): void {
     if (!Number.isFinite(val)) return;
+    this.isDirty.set(true);
     this.editableShots.update(arr =>
       arr.map((s, i) => {
         if (i !== idx) return s;
@@ -523,6 +596,7 @@ export class SequencesPage implements OnInit, OnDestroy {
       next: updated => {
         this.activeSeq.set(updated);
         this.editableShots.set(updated.shots.map(s => ({ ...s })));
+        this.isDirty.set(false);
         if (after) after();
         else this.msg.set('Timeline saved.');
       },
@@ -595,6 +669,7 @@ export class SequencesPage implements OnInit, OnDestroy {
     this.api.deleteFilmSequence(seq.id).subscribe({
       next: () => {
         this.fb.ok('Film sequence deleted');
+        this.isDirty.set(false);
         this.activeSeq.set(null);
         this.editableShots.set([]);
         this.loadSequences();

@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { HasDirtyState } from '../../core/dirty-guard';
 import {
   OutputClip,
   ReelCueSheetResponse,
@@ -87,25 +88,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             </div>
 
             <div class="header-actions">
-              <select class="input recipe-pick" aria-label="Re-draft recipe" [ngModel]="selectedRecipeId()" (ngModelChange)="selectedRecipeId.set($event)">
-                @for (r of recipes(); track r.id) {
-                  <option [value]="r.id">{{ r.name }}</option>
-                }
-              </select>
-              <button type="button" class="btn sm" (click)="redraftWithRecipe()">New Draft w/ Recipe</button>
-              <select class="input recipe-pick" aria-label="Upscale template" data-testid="upscale-tpl-select" [ngModel]="selectedUpscaleTemplateId()" (ngModelChange)="selectedUpscaleTemplateId.set($event)">
-                <option value="">Upscale template…</option>
-                @for (t of templates(); track t.id) {
-                  <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
-                }
-              </select>
-              <button type="button" class="btn sm" data-testid="upscale-clips-btn" [disabled]="busy() || !selectedUpscaleTemplateId() || editableSlots().length === 0" (click)="upscaleClips()">
-                Upscale Shortlisted Clips
+              @if (isDirty()) {
+                <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
+              }
+              <button type="button" class="btn sm" data-testid="reel-settings-toggle" (click)="showSettings.set(!showSettings())">
+                {{ showSettings() ? 'Hide Settings' : 'Settings' }}
               </button>
-              <label class="prefer-check">
-                <input type="checkbox" data-testid="prefer-upscaled-checkbox" [ngModel]="preferUpscaled()" (ngModelChange)="preferUpscaled.set($event)" />
-                Prefer Upscaled
-              </label>
               <button type="button" class="btn" data-testid="save-slots-btn" [disabled]="busy()" (click)="saveSlots()">
                 Save Slots
               </button>
@@ -114,6 +102,30 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               </button>
               <button type="button" class="btn danger sm" (click)="deleteActiveReel()">Delete</button>
             </div>
+
+            @if (showSettings()) {
+              <div class="settings-bar" data-testid="reel-settings-panel">
+                <select class="input recipe-pick" aria-label="Re-draft recipe" [ngModel]="selectedRecipeId()" (ngModelChange)="selectedRecipeId.set($event)">
+                  @for (r of recipes(); track r.id) {
+                    <option [value]="r.id">{{ r.name }}</option>
+                  }
+                </select>
+                <button type="button" class="btn sm" (click)="redraftWithRecipe()">New Draft w/ Recipe</button>
+                <select class="input recipe-pick" aria-label="Upscale template" data-testid="upscale-tpl-select" [ngModel]="selectedUpscaleTemplateId()" (ngModelChange)="selectedUpscaleTemplateId.set($event)">
+                  <option value="">Upscale template…</option>
+                  @for (t of templates(); track t.id) {
+                    <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
+                  }
+                </select>
+                <button type="button" class="btn sm" data-testid="upscale-clips-btn" [disabled]="busy() || !selectedUpscaleTemplateId() || editableSlots().length === 0" (click)="upscaleClips()">
+                  Upscale Shortlisted Clips
+                </button>
+                <label class="prefer-check">
+                  <input type="checkbox" data-testid="prefer-upscaled-checkbox" [ngModel]="preferUpscaled()" (ngModelChange)="preferUpscaled.set($event); isDirty.set(true)" />
+                  Prefer Upscaled
+                </label>
+              </div>
+            }
           </div>
 
           @if (msg()) {
@@ -292,6 +304,10 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .reel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .meta-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .settings-bar {
+      width: 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      padding-top: 10px; border-top: 1px solid var(--border);
+    }
     .prefer-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); cursor: pointer; }
     .slot-badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
     .badge.sm { font-size: 10px; padding: 1px 6px; }
@@ -324,7 +340,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .empty { text-align: center; padding: 36px; color: var(--muted); }
   `],
 })
-export class ReelsPage implements OnInit, OnDestroy {
+export class ReelsPage implements OnInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
@@ -344,6 +360,8 @@ export class ReelsPage implements OnInit, OnDestroy {
   readonly kitClips = signal<OutputClip[]>([]);
   readonly cueSheet = signal<ReelCueSheetResponse | null>(null);
 
+  readonly showSettings = signal(false);
+  readonly isDirty = signal(false);
   readonly busy = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
@@ -412,7 +430,17 @@ export class ReelsPage implements OnInit, OnDestroy {
     });
   }
 
-  openReel(id: string): void {
+  async openReel(id: string): Promise<void> {
+    if (this.isDirty() && id !== this.activeReel()?.id) {
+      const ok = await this.fb.confirm({
+        title: 'Unsaved Changes',
+        message: 'Discard unsaved storyboard changes and switch reel?',
+        confirmLabel: 'Discard & Switch',
+        danger: true,
+      });
+      if (!ok) return;
+      this.isDirty.set(false);
+    }
     this.router.navigate(['/reels', id]);
   }
 
@@ -433,6 +461,7 @@ export class ReelsPage implements OnInit, OnDestroy {
     this.api.getReel(id).subscribe(detail => {
       this.activeReel.set(detail);
       this.editableSlots.set(detail.slots.map(s => ({ ...s })));
+      this.isDirty.set(false);
       this.api.getClips({ materialKitId: detail.materialKitId, limit: 200 }).subscribe(res => {
         this.kitClips.set(res.items);
       });
@@ -483,10 +512,12 @@ export class ReelsPage implements OnInit, OnDestroy {
     if (next < 0 || next >= arr.length) return;
     [arr[idx], arr[next]] = [arr[next], arr[idx]];
     this.editableSlots.set(arr);
+    this.isDirty.set(true);
   }
 
   swapClip(idx: number, clipId: string): void {
     const clip = this.kitClips().find(c => c.id === clipId);
+    this.isDirty.set(true);
     this.editableSlots.update(arr =>
       arr.map((s, i) =>
         i !== idx
@@ -515,6 +546,7 @@ export class ReelsPage implements OnInit, OnDestroy {
 
   updateTrim(idx: number, which: 'start' | 'end', val: number): void {
     if (!Number.isFinite(val)) return;
+    this.isDirty.set(true);
     this.editableSlots.update(arr =>
       arr.map((s, i) => {
         if (i !== idx) return s;
@@ -530,6 +562,7 @@ export class ReelsPage implements OnInit, OnDestroy {
   }
 
   updateCue(idx: number, val: string): void {
+    this.isDirty.set(true);
     this.editableSlots.update(arr =>
       arr.map((s, i) => (i !== idx ? s : { ...s, visualCueOverride: val }))
     );
@@ -553,6 +586,7 @@ export class ReelsPage implements OnInit, OnDestroy {
       next: updated => {
         this.activeReel.set(updated);
         this.editableSlots.set(updated.slots.map(s => ({ ...s })));
+        this.isDirty.set(false);
         if (after) after();
         else this.msg.set('Storyboard slots saved.');
       },
@@ -631,6 +665,7 @@ export class ReelsPage implements OnInit, OnDestroy {
     this.api.deleteReel(reel.id).subscribe({
       next: () => {
         this.fb.ok('Reel draft deleted');
+        this.isDirty.set(false);
         this.activeReel.set(null);
         this.editableSlots.set([]);
         this.cueSheet.set(null);

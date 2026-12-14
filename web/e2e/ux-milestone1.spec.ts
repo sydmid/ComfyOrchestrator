@@ -58,6 +58,7 @@ test.describe('UX Milestone 1+ Verification (1440px & 1024px)', () => {
 
       // Gallery inline collection popover (no window.prompt)
       await page.goto('/gallery');
+      await page.getByTestId('gallery-filters-btn').click();
       await page.getByTestId('new-collection-btn').click();
       await expect(page.getByTestId('collection-popover')).toBeVisible();
       await page.getByTestId('new-collection-input').fill(`Col-${vp.width}`);
@@ -74,6 +75,7 @@ test.describe('UX Milestone 1+ Verification (1440px & 1024px)', () => {
         .toBeGreaterThan(0);
 
       await page.goto('/sequences');
+      await page.getByTestId('new-seq-btn').click();
       await page.getByTestId('seq-title-input').fill(`Seq-${vp.width}`);
       await page.getByTestId('seq-create-btn').click();
       await expect(page.getByTestId('seq-add-clip-select')).toBeVisible();
