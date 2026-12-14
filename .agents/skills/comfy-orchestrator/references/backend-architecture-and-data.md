@@ -4,17 +4,17 @@
 - `src/ComfyOrchestrator.Api/` — ASP.NET Core `.NET 10` host (`Program.cs`), Vertical Slices under `Features/`, infra under `Infrastructure/`.
 - `src/ComfyOrchestrator.Comfy/` — `IComfyUiClient`, `HttpComfyUiClient`, `InMemoryFakeComfyUiClient`, `ComfyUiOptions`, `ComfyModels.cs`.
 - `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default).
-- `tests/ComfyOrchestrator.UnitTests/` — 8 unit tests (state machine, schema, template binder).
-- `tests/ComfyOrchestrator.IntegrationTests/` — 16 integration tests (contract, pipeline, gallery, Material Kits, I2V auto-binding, Reel assembly, selective upscaling, scale/CSV).
+- `tests/ComfyOrchestrator.UnitTests/` — 18 unit tests (state machine, schema, template binder, NLE timeline, audit regressions).
+- `tests/ComfyOrchestrator.IntegrationTests/` — 28 integration tests (contract, pipeline, gallery, Material Kits, I2V auto-binding, Reel assembly, selective upscaling, scale/CSV, v1.2 template toggle/cursor pagination/batch retry).
 
 ## Vertical Slices (`src/ComfyOrchestrator.Api/Features/`)
 | Slice | Key Files | Base Route |
 |---|---|---|
 | `Assets` | `AssetEndpoints.cs`, `AssetService.cs` | `/api/assets` |
 | `Batches` | `BatchEndpoints.cs`, `BatchMatrixExpander.cs` | `/api/batches` |
-| `Clips` | `ClipEndpoints.cs` | `/api/clips` |
+| `Clips` | `ClipEndpoints.cs` | `/api/clips` (incl. `/paged` keyset cursor) |
 | `Hub` | `StudioHub.cs` | `/hubs/studio` |
-| `Jobs` | `JobEndpoints.cs` | `/api/jobs` |
+| `Jobs` | `JobEndpoints.cs` | `/api/jobs` (incl. `POST /retry-failed`) |
 | `MaterialKits` | `MaterialKitEndpoints.cs`, `ArchetypePromptLibrary.cs`, `MaterialKitCsvHelper.cs` | `/api/material-kits` |
 | `Organization` | `OrganizationEndpoints.cs` | `/api/projects`, `/api/collections`, `/api/tags` |
 | `Presets` | `PresetEndpoints.cs`, `BuiltInFilmPresets.cs` | `/api/presets` |
@@ -24,7 +24,7 @@
 | `SequenceAssembly` | `SequenceAssemblerService.cs` | *(shared service)* |
 | `FilmSequences` | `FilmSequenceEndpoints.cs`, `NleTimelineExporter.cs` | `/api/film-sequences` |
 | `Server` | `ServerEndpoints.cs`, `HeartbeatService.cs` | `/api/server`, `/api/healthz`, `/api/readyz` |
-| `Templates` | `TemplateEndpoints.cs`, `TemplateBinder.cs`, `TemplateValidator.cs`, `TemplateDescriptorModels.cs` | `/api/templates` |
+| `Templates` | `TemplateEndpoints.cs`, `TemplateBinder.cs`, `TemplateValidator.cs`, `TemplateDescriptorModels.cs` | `/api/templates` (incl. `PATCH /{id}/active`) |
 
 ## Database (`StudioDbContext.cs` + SQLite WAL)
 - **Pragmas (`SqlitePragmaInterceptor.cs`):** `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`.
@@ -38,6 +38,7 @@
   - `AddPromptPresets` (`PromptPresets`, plus nullable `PresetKeysJson`, `CameraMetaJson`)
   - `AddSceneBoardsAndLookbooks` (`SceneBoards`, `LookbookSubjects`, plus nullable `SceneBoardId`, `LookbookSubjectId`, `ShotCode`)
   - `AddFilmSequences` (`FilmSequences`, `FilmSequenceShots`)
+  - `AddOutputClipIngestedAtIdIndex` (`OutputClips (IngestedAt DESC, Id DESC)` composite index for keyset cursor pagination)
 
 ### Core Entities (`Infrastructure/Persistence/Entities.cs`)
 | Entity | Key Columns & Relationships |
