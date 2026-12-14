@@ -206,7 +206,13 @@ public static class JobEndpoints
             });
         });
 
-        group.MapPost("/{id:guid}/cancel", async (Guid id, StudioDbContext db, TimeProvider timeProvider, IStudioEventBus bus, CancellationToken ct) =>
+        group.MapPost("/{id:guid}/cancel", async (
+            Guid id,
+            StudioDbContext db,
+            TimeProvider timeProvider,
+            IStudioEventBus bus,
+            IOptions<StorageOptions> storageOptions,
+            CancellationToken ct) =>
         {
             var job = await db.Jobs.FirstOrDefaultAsync(j => j.Id == id, ct);
             if (job is null) return Results.NotFound();
@@ -219,6 +225,8 @@ public static class JobEndpoints
                 await db.SaveChangesAsync(ct);
                 await bus.PublishJobChangedAsync(new JobChangedEvent(
                     bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
+                if (job.SourceClipIdForUpscale is Guid clipId)
+                    await ResetCancelledUpscaleAsync(db, bus, Path.GetFullPath(storageOptions.Value.MediaRoot), clipId, ct);
             }
             else
             {
@@ -279,5 +287,30 @@ public static class JobEndpoints
         });
 
         return app;
+    }
+
+    internal static async Task ResetCancelledUpscaleAsync(
+        StudioDbContext db,
+        IStudioEventBus bus,
+        string mediaRoot,
+        Guid clipId,
+        CancellationToken ct)
+    {
+        var clip = await db.OutputClips.FirstOrDefaultAsync(c => c.Id == clipId, ct);
+        if (clip is null) return;
+
+        var hasValidUpscaled = !string.IsNullOrWhiteSpace(clip.UpscaledFilePath)
+            && File.Exists(Path.Combine(mediaRoot, clip.UpscaledFilePath));
+        clip.UpscaleStatus = hasValidUpscaled ? ClipUpscaleStatus.Ready : ClipUpscaleStatus.None;
+        clip.UpscaleJobId = null;
+        await db.SaveChangesAsync(ct);
+
+        await bus.PublishClipUpscaledAsync(new ClipUpscaledEvent(
+            bus.NextSeq(),
+            clip.Id,
+            clip.UpscaleStatus.ToString(),
+            hasValidUpscaled ? clip.UpscaledWidth : null,
+            hasValidUpscaled ? clip.UpscaledHeight : null,
+            null), ct);
     }
 }

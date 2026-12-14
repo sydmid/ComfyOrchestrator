@@ -1,8 +1,10 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
+import { HasDirtyState } from '../../core/dirty-guard';
+import { ClipPickerModalComponent } from '../../shared/clip-picker-modal.component';
 import {
   OutputClip,
   ReelCueSheetResponse,
@@ -14,12 +16,13 @@ import {
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
   selector: 'app-reels-page',
   standalone: true,
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, RouterLink, ClipPickerModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="reels-layout">
@@ -31,7 +34,10 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         </div>
 
         @if (reels().length === 0) {
-          <p class="muted">No reels yet. Go to <strong>Material Kits</strong> and click <em>Auto-Draft 15s Reel</em>.</p>
+          <p class="muted">
+            No reels yet.
+            <a class="btn sm primary" routerLink="/material-kits" data-testid="reels-empty-kits-cta">Open Material Kits →</a>
+          </p>
         } @else {
           <div class="draft-list">
             @for (r of reels(); track r.id) {
@@ -83,25 +89,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             </div>
 
             <div class="header-actions">
-              <select class="input recipe-pick" aria-label="Re-draft recipe" [ngModel]="selectedRecipeId()" (ngModelChange)="selectedRecipeId.set($event)">
-                @for (r of recipes(); track r.id) {
-                  <option [value]="r.id">{{ r.name }}</option>
-                }
-              </select>
-              <button type="button" class="btn sm" (click)="redraftWithRecipe()">New Draft w/ Recipe</button>
-              <select class="input recipe-pick" aria-label="Upscale template" data-testid="upscale-tpl-select" [ngModel]="selectedUpscaleTemplateId()" (ngModelChange)="selectedUpscaleTemplateId.set($event)">
-                <option value="">Upscale template…</option>
-                @for (t of templates(); track t.id) {
-                  <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
-                }
-              </select>
-              <button type="button" class="btn sm" data-testid="upscale-clips-btn" [disabled]="busy() || !selectedUpscaleTemplateId() || editableSlots().length === 0" (click)="upscaleClips()">
-                Upscale Shortlisted Clips
+              @if (isDirty()) {
+                <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
+              }
+              <button type="button" class="btn sm" data-testid="reel-settings-toggle" (click)="showSettings.set(!showSettings())">
+                {{ showSettings() ? 'Hide Settings' : 'Settings' }}
               </button>
-              <label class="prefer-check">
-                <input type="checkbox" data-testid="prefer-upscaled-checkbox" [ngModel]="preferUpscaled()" (ngModelChange)="preferUpscaled.set($event)" />
-                Prefer Upscaled
-              </label>
               <button type="button" class="btn" data-testid="save-slots-btn" [disabled]="busy()" (click)="saveSlots()">
                 Save Slots
               </button>
@@ -110,13 +103,37 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               </button>
               <button type="button" class="btn danger sm" (click)="deleteActiveReel()">Delete</button>
             </div>
+
+            @if (showSettings()) {
+              <div class="settings-bar" data-testid="reel-settings-panel">
+                <select class="input recipe-pick" aria-label="Re-draft recipe" [ngModel]="selectedRecipeId()" (ngModelChange)="selectedRecipeId.set($event)">
+                  @for (r of recipes(); track r.id) {
+                    <option [value]="r.id">{{ r.name }}</option>
+                  }
+                </select>
+                <button type="button" class="btn sm" (click)="redraftWithRecipe()">New Draft w/ Recipe</button>
+                <select class="input recipe-pick" aria-label="Upscale template" data-testid="upscale-tpl-select" [ngModel]="selectedUpscaleTemplateId()" (ngModelChange)="selectedUpscaleTemplateId.set($event)">
+                  <option value="">Upscale template…</option>
+                  @for (t of templates(); track t.id) {
+                    <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
+                  }
+                </select>
+                <button type="button" class="btn sm" data-testid="upscale-clips-btn" [disabled]="busy() || !selectedUpscaleTemplateId() || editableSlots().length === 0" (click)="upscaleClips()">
+                  Upscale Shortlisted Clips
+                </button>
+                <label class="prefer-check">
+                  <input type="checkbox" data-testid="prefer-upscaled-checkbox" [ngModel]="preferUpscaled()" (ngModelChange)="preferUpscaled.set($event); isDirty.set(true)" />
+                  Prefer Upscaled
+                </label>
+              </div>
+            }
           </div>
 
           @if (msg()) {
             <div class="badge ok" data-testid="reel-msg">{{ msg() }}</div>
           }
           @if (err() || reel.errorMessage) {
-            <div class="badge err">{{ err() || reel.errorMessage }}</div>
+            <div class="badge err" data-testid="reel-err">{{ err() || reel.errorMessage }}</div>
           }
 
           <!-- Horizontal 6-Slot Storyboard Strip -->
@@ -138,22 +155,40 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                       </span>
                     </div>
                     <div class="move-btns">
-                      <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveSlot(idx, -1)" title="Move left">◀</button>
-                      <button type="button" class="btn sm" [disabled]="idx === editableSlots().length - 1" (click)="moveSlot(idx, 1)" title="Move right">▶</button>
+                      <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveSlot(idx, -1)" aria-label="Move slot left ◀" title="Move left">◀</button>
+                      <button type="button" class="btn sm" [disabled]="idx === editableSlots().length - 1" (click)="moveSlot(idx, 1)" aria-label="Move slot right ▶" title="Move right">▶</button>
                     </div>
                   </div>
 
-                  @if (slot.clip?.posterUrl) {
-                    <img class="slot-poster" [src]="slot.clip!.posterUrl" [alt]="slot.shotArchetype" />
+                  @if (previewSlotIndex() === idx && slot.clip?.videoUrl) {
+                    <video
+                      #slotPreviewVideo
+                      class="slot-poster"
+                      [attr.data-testid]="'reel-slot-video-' + idx"
+                      [src]="slot.clip!.videoUrl"
+                      [poster]="slot.clip!.posterUrl"
+                      controls
+                      playsinline
+                      preload="metadata">
+                    </video>
+                    <div class="scrub-btns">
+                      <button type="button" class="btn sm" [attr.data-testid]="'reel-set-in-' + idx" (click)="captureInOut(idx, 'start')">Set In</button>
+                      <button type="button" class="btn sm" [attr.data-testid]="'reel-set-out-' + idx" (click)="captureInOut(idx, 'end')">Set Out</button>
+                      <button type="button" class="btn sm" (click)="previewSlotIndex.set(null)">Poster</button>
+                    </div>
+                  } @else if (slot.clip?.posterUrl) {
+                    <div class="poster-wrap" (click)="toggleSlotPreview(idx)">
+                      <img class="slot-poster" [src]="slot.clip!.posterUrl" [alt]="slot.shotArchetype" />
+                      <button type="button" class="btn sm preview-overlay-btn" [attr.data-testid]="'reel-preview-btn-' + idx">Preview</button>
+                    </div>
                   }
 
                   <div class="field">
                     <label>Clip</label>
-                    <select class="input" [ngModel]="slot.outputClipId" (ngModelChange)="swapClip(idx, $event)">
-                      @for (c of candidateClipsForSlot(slot); track c.id) {
-                        <option [value]="c.id">{{ c.prompt || c.id.slice(0, 8) }} ({{ (c.durationMs / 1000) | number:'1.1-1' }}s)</option>
-                      }
-                    </select>
+                    <div class="clip-swap-row">
+                      <span class="clip-label" [title]="slot.clip?.prompt || ''">{{ slot.clip?.prompt || slot.outputClipId.slice(0, 8) }}</span>
+                      <button type="button" class="btn sm" [attr.data-testid]="'reel-swap-clip-' + idx" (click)="openClipPicker(idx)">Swap</button>
+                    </div>
                   </div>
 
                   <div class="trim-row">
@@ -165,6 +200,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                         step="0.1"
                         min="0"
                         class="input"
+                        [attr.data-testid]="'trim-start-' + idx"
                         [ngModel]="slot.trimStartSec"
                         (ngModelChange)="updateTrim(idx, 'start', +$event)" />
                     </div>
@@ -186,7 +222,9 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                     <label>Visual Cue Override</label>
                     <input
                       type="text"
+                      dir="auto"
                       class="input"
+                      aria-label="Visual cue override"
                       [ngModel]="slot.visualCueOverride ?? ''"
                       (ngModelChange)="updateCue(idx, $event)"
                       placeholder="Macro texture pan..." />
@@ -209,7 +247,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 <div class="reel-preview-wrap">
                   <video
                     data-testid="reel-preview-video"
-                    [src]="reel.videoUrl"
+                    [src]="reel.videoUrl + '?v=' + (reel.updatedAt || reel.actualDurationSec || '')"
                     muted
                     loop
                     autoplay
@@ -249,7 +287,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                           <td><code>{{ b.timecodeRange }}</code></td>
                           <td>{{ b.archetype }}</td>
                           <td>Max {{ b.maxFarsiWords }}w</td>
-                          <td>{{ b.visualCue }}</td>
+                          <td dir="auto">{{ b.visualCue }}</td>
                         </tr>
                       }
                     </tbody>
@@ -257,7 +295,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
                   <details open>
                     <summary>LLM → ElevenLabs Farsi Prompt (Markdown)</summary>
-                    <pre class="prompt-pre" data-testid="elevenlabs-prompt-text">{{ cs.elevenLabsPromptMarkdown }}</pre>
+                    <pre class="prompt-pre" dir="auto" data-testid="elevenlabs-prompt-text">{{ cs.elevenLabsPromptMarkdown }}</pre>
                   </details>
                 }
               </div>
@@ -266,6 +304,14 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         }
       </section>
     </div>
+
+    <app-clip-picker-modal
+      [open]="pickerSlotIndex() !== null"
+      [title]="'Swap Slot Clip'"
+      [materialKitId]="activeReel()?.materialKitId"
+      [shotArchetype]="pickerArchetype()"
+      (selected)="onPickerClipSelected($event)"
+      (closed)="pickerSlotIndex.set(null)" />
   `,
   styles: [`
     .reels-layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
@@ -285,6 +331,10 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .reel-header { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; }
     .meta-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
     .header-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    .settings-bar {
+      width: 100%; display: flex; gap: 8px; flex-wrap: wrap; align-items: center;
+      padding-top: 10px; border-top: 1px solid var(--border);
+    }
     .prefer-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; color: var(--text); cursor: pointer; }
     .slot-badges { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; }
     .badge.sm { font-size: 10px; padding: 1px 6px; }
@@ -297,7 +347,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     }
     .slot-top { display: flex; justify-content: space-between; align-items: center; }
     .move-btns { display: flex; gap: 4px; }
-    .slot-poster { width: 100%; aspect-ratio: 9 / 16; max-height: 150px; object-fit: cover; border-radius: 6px; background: #000; }
+    .poster-wrap { position: relative; cursor: pointer; }
+    .preview-overlay-btn { position: absolute; bottom: 6px; right: 6px; background: rgba(0, 0, 0, 0.72); }
+    .scrub-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+    .clip-swap-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .clip-label { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+    .slot-poster { width: 100%; aspect-ratio: 9 / 16; max-height: 150px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
     .trim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .field { display: flex; flex-direction: column; gap: 3px; }
     label { font-size: 11px; color: var(--muted); font-weight: 600; }
@@ -317,9 +372,10 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .empty { text-align: center; padding: 36px; color: var(--muted); }
   `],
 })
-export class ReelsPage implements OnInit, OnDestroy {
+export class ReelsPage implements OnInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -336,9 +392,21 @@ export class ReelsPage implements OnInit, OnDestroy {
   readonly kitClips = signal<OutputClip[]>([]);
   readonly cueSheet = signal<ReelCueSheetResponse | null>(null);
 
+  @ViewChild('slotPreviewVideo') slotPreviewVideoEl?: ElementRef<HTMLVideoElement>;
+
+  readonly showSettings = signal(false);
+  readonly isDirty = signal(false);
+  readonly previewSlotIndex = signal<number | null>(null);
+  readonly pickerSlotIndex = signal<number | null>(null);
   readonly busy = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
+
+  readonly pickerArchetype = computed(() => {
+    const idx = this.pickerSlotIndex();
+    if (idx === null) return undefined;
+    return this.editableSlots()[idx]?.shotArchetype;
+  });
 
   readonly totalPlannedDuration = computed(() =>
     this.editableSlots().reduce((acc, s) => acc + Math.max(0, s.trimEndSec - s.trimStartSec), 0)
@@ -404,7 +472,17 @@ export class ReelsPage implements OnInit, OnDestroy {
     });
   }
 
-  openReel(id: string): void {
+  async openReel(id: string): Promise<void> {
+    if (this.isDirty() && id !== this.activeReel()?.id) {
+      const ok = await this.fb.confirm({
+        title: 'Unsaved Changes',
+        message: 'Discard unsaved storyboard changes and switch reel?',
+        confirmLabel: 'Discard & Switch',
+        danger: true,
+      });
+      if (!ok) return;
+      this.isDirty.set(false);
+    }
     this.router.navigate(['/reels', id]);
   }
 
@@ -425,6 +503,7 @@ export class ReelsPage implements OnInit, OnDestroy {
     this.api.getReel(id).subscribe(detail => {
       this.activeReel.set(detail);
       this.editableSlots.set(detail.slots.map(s => ({ ...s })));
+      this.isDirty.set(false);
       this.api.getClips({ materialKitId: detail.materialKitId, limit: 200 }).subscribe(res => {
         this.kitClips.set(res.items);
       });
@@ -469,16 +548,65 @@ export class ReelsPage implements OnInit, OnDestroy {
     return list;
   }
 
+  toggleSlotPreview(idx: number): void {
+    this.previewSlotIndex.update(cur => (cur === idx ? null : idx));
+  }
+
+  captureInOut(idx: number, which: 'start' | 'end'): void {
+    const vid = this.slotPreviewVideoEl?.nativeElement;
+    if (!vid) return;
+    const t = Math.round(vid.currentTime * 10) / 10;
+    this.updateTrim(idx, which, t);
+  }
+
+  openClipPicker(idx: number): void {
+    this.pickerSlotIndex.set(idx);
+  }
+
+  onPickerClipSelected(clip: OutputClip): void {
+    const idx = this.pickerSlotIndex();
+    if (idx === null) return;
+    this.pickerSlotIndex.set(null);
+    this.isDirty.set(true);
+    this.editableSlots.update(arr =>
+      arr.map((s, i) =>
+        i !== idx
+          ? s
+          : {
+              ...s,
+              outputClipId: clip.id,
+              trimStartSec: 0,
+              trimEndSec: Math.min(Math.max(0.5, s.trimEndSec - s.trimStartSec), clip.durationMs / 1000),
+              clip: {
+                id: clip.id,
+                prompt: clip.prompt,
+                durationMs: clip.durationMs,
+                width: clip.width,
+                height: clip.height,
+                status: clip.status,
+                upscaleStatus: clip.upscaleStatus,
+                upscaledWidth: clip.upscaledWidth,
+                upscaledHeight: clip.upscaledHeight,
+                videoUrl: clip.videoUrl,
+                posterUrl: clip.posterUrl,
+              },
+            }
+      )
+    );
+  }
+
   moveSlot(idx: number, delta: -1 | 1): void {
     const next = idx + delta;
     const arr = [...this.editableSlots()];
     if (next < 0 || next >= arr.length) return;
     [arr[idx], arr[next]] = [arr[next], arr[idx]];
     this.editableSlots.set(arr);
+    this.isDirty.set(true);
   }
 
   swapClip(idx: number, clipId: string): void {
     const clip = this.kitClips().find(c => c.id === clipId);
+    this.isDirty.set(true);
     this.editableSlots.update(arr =>
       arr.map((s, i) =>
         i !== idx
@@ -507,14 +635,23 @@ export class ReelsPage implements OnInit, OnDestroy {
 
   updateTrim(idx: number, which: 'start' | 'end', val: number): void {
     if (!Number.isFinite(val)) return;
+    this.isDirty.set(true);
     this.editableSlots.update(arr =>
-      arr.map((s, i) =>
-        i !== idx ? s : which === 'start' ? { ...s, trimStartSec: val } : { ...s, trimEndSec: val }
-      )
+      arr.map((s, i) => {
+        if (i !== idx) return s;
+        const maxSec = s.clip?.durationMs ? s.clip.durationMs / 1000 : 60;
+        if (which === 'start') {
+          const clampedStart = Math.max(0, Math.min(val, Math.max(0, s.trimEndSec - 0.1)));
+          return { ...s, trimStartSec: Math.round(clampedStart * 100) / 100 };
+        }
+        const clampedEnd = Math.min(maxSec, Math.max(s.trimStartSec + 0.1, val));
+        return { ...s, trimEndSec: Math.round(clampedEnd * 100) / 100 };
+      })
     );
   }
 
   updateCue(idx: number, val: string): void {
+    this.isDirty.set(true);
     this.editableSlots.update(arr =>
       arr.map((s, i) => (i !== idx ? s : { ...s, visualCueOverride: val }))
     );
@@ -538,6 +675,7 @@ export class ReelsPage implements OnInit, OnDestroy {
       next: updated => {
         this.activeReel.set(updated);
         this.editableSlots.set(updated.slots.map(s => ({ ...s })));
+        this.isDirty.set(false);
         if (after) after();
         else this.msg.set('Storyboard slots saved.');
       },
@@ -565,7 +703,15 @@ export class ReelsPage implements OnInit, OnDestroy {
     this.api.upscaleReelClips(reel.id, tplId).subscribe({
       next: res => {
         this.msg.set(`Queued ${res.queuedCount} upscale job(s) (${res.skippedCount} skipped).`);
-        this.loadReelDetail(reel.id);
+        if (res.queuedCount > 0) {
+          this.editableSlots.update(slots =>
+            slots.map(s =>
+              s.clip && s.clip.upscaleStatus !== 'Ready' && s.clip.upscaleStatus !== 'Running'
+                ? { ...s, clip: { ...s.clip, upscaleStatus: 'Queued' } }
+                : s
+            )
+          );
+        }
       },
       error: e => this.err.set(e?.error?.error ?? 'Failed to queue upscale jobs'),
     });
@@ -595,15 +741,27 @@ export class ReelsPage implements OnInit, OnDestroy {
     });
   }
 
-  deleteActiveReel(): void {
+  async deleteActiveReel(): Promise<void> {
     const reel = this.activeReel();
     if (!reel) return;
-    this.api.deleteReel(reel.id).subscribe(() => {
-      this.activeReel.set(null);
-      this.editableSlots.set([]);
-      this.cueSheet.set(null);
-      this.loadReels();
-      this.router.navigate(['/reels']);
+    const ok = await this.fb.confirm({
+      title: 'Delete Reel Draft?',
+      message: `Permanently delete "${reel.title}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteReel(reel.id).subscribe({
+      next: () => {
+        this.fb.ok('Reel draft deleted');
+        this.isDirty.set(false);
+        this.activeReel.set(null);
+        this.editableSlots.set([]);
+        this.cueSheet.set(null);
+        this.loadReels();
+        this.router.navigate(['/reels']);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete reel')),
     });
   }
 

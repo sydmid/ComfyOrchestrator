@@ -1,10 +1,40 @@
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
+import { provideRouter } from '@angular/router';
+import { signal } from '@angular/core';
+import { Subject } from 'rxjs';
 import { App } from './app';
+import { StudioRealtimeService } from './core/studio-realtime.service';
+import { JobProgressEvent, ServerStatus, StudioAlertEvent } from './core/models';
 
 describe('App', () => {
+  const mockRealtime = {
+    serverStatus: signal<ServerStatus>({ state: 'Connected', mode: 'Mock', queuePaused: false }),
+    progressByJob: signal<Record<string, JobProgressEvent>>({}),
+    alerts: signal<StudioAlertEvent[]>([]),
+    hubConnected: signal(true),
+    queueDirty$: new Subject<void>(),
+    clipReady$: new Subject<{ clipId: string; jobId: string }>(),
+    reelAssembled$: new Subject<{ reelId: string; status: string }>(),
+    reelFailed$: new Subject<{ reelId: string; error: string }>(),
+    clipUpscaled$: new Subject<{ clipId: string; upscaleStatus: string }>(),
+    sequenceAssembled$: new Subject<{ sequenceId: string; status: string }>(),
+    sequenceFailed$: new Subject<{ sequenceId: string; error: string }>(),
+    start: () => {},
+    dismissAlert: () => {},
+    refreshStatus: () => {},
+  };
+
   beforeEach(async () => {
     await TestBed.configureTestingModule({
       imports: [App],
+      providers: [
+        provideRouter([]),
+        provideHttpClient(),
+        provideHttpClientTesting(),
+        { provide: StudioRealtimeService, useValue: mockRealtime },
+      ],
     }).compileComponents();
   });
 
@@ -14,10 +44,11 @@ describe('App', () => {
     expect(app).toBeTruthy();
   });
 
-  it('should render title', async () => {
+  it('should render brand and primary navigation shell', async () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('h1')?.textContent).toContain('Hello, web');
+    expect(compiled.querySelector('.brand')?.textContent).toContain('ComfyOrchestrator');
+    expect(compiled.querySelector('nav[aria-label="Primary"]')).toBeTruthy();
   });
 });

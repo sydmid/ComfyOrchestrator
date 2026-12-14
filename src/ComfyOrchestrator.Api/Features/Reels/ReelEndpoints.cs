@@ -199,6 +199,7 @@ public static class ReelEndpoints
             Guid id,
             UpdateReelSlotsRequest req,
             StudioDbContext db,
+            IOptions<StorageOptions> storage,
             TimeProvider timeProvider,
             CancellationToken ct) =>
         {
@@ -259,6 +260,18 @@ public static class ReelEndpoints
 
                 reel.Status = ReelDraftStatus.Draft;
                 reel.ErrorMessage = null;
+                var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
+                foreach (var rel in new[] { reel.OutputMp4Path, reel.CueSheetJsonPath, reel.ElevenLabsPromptPath })
+                {
+                    if (!string.IsNullOrWhiteSpace(rel))
+                    {
+                        try { var abs = Path.Combine(mediaRoot, rel); if (File.Exists(abs)) File.Delete(abs); } catch { /* ignore */ }
+                    }
+                }
+                reel.OutputMp4Path = null;
+                reel.CueSheetJsonPath = null;
+                reel.ElevenLabsPromptPath = null;
+                reel.ActualDurationSec = null;
             }
 
             reel.UpdatedAt = timeProvider.GetUtcNow();
@@ -338,7 +351,14 @@ public static class ReelEndpoints
                 {
                     if (!pendingAssetsBySha.TryGetValue(clip.Sha256, out boundAsset))
                     {
-                        boundAsset = await db.Assets.FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256 && a.DeletedAt == null, ct);
+                        boundAsset = await db.Assets.IgnoreQueryFilters().FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256, ct);
+                        if (boundAsset is not null && boundAsset.DeletedAt is not null)
+                        {
+                            boundAsset.DeletedAt = null;
+                            boundAsset.MaterialKitId ??= clip.MaterialKitId;
+                            boundAsset.SuggestedArchetype ??= clip.ShotArchetype;
+                            pendingAssetsBySha[clip.Sha256] = boundAsset;
+                        }
                     }
                     if (boundAsset is null)
                     {
@@ -450,6 +470,8 @@ public static class ReelEndpoints
                 .FirstOrDefaultAsync(r => r.Id == id, ct);
             if (reel is null) return Results.NotFound();
             if (reel.MaterialKit is null) return Results.BadRequest(new { error = "Material kit missing." });
+            if (reel.Status == ReelDraftStatus.Assembling)
+                return Results.Conflict(new { error = "Reel assembly is already in progress." });
 
             var orderedSlots = reel.Slots.OrderBy(s => s.OrderIndex).ToList();
             reel.Status = ReelDraftStatus.Assembling;

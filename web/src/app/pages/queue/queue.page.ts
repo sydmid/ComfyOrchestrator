@@ -1,8 +1,10 @@
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { Subscription } from 'rxjs';
+import { Subscription, catchError, concatMap, from, map, of, toArray } from 'rxjs';
+import { formatEta } from '../../core/format-eta';
 import { QueueJob } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
@@ -45,7 +47,9 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <div class="progress-bar">
                 <div class="fill" [style.width.%]="prog.overallPct"></div>
               </div>
-              <span class="muted">Step {{ prog.step }} / {{ prog.maxStep }} ({{ prog.overallPct }}%)</span>
+              <span class="muted">
+                Step {{ prog.step }} / {{ prog.maxStep }} ({{ prog.overallPct }}%)@if (prog.etaSec !== null && prog.etaSec !== undefined) { · ETA ~{{ formatEta(prog.etaSec) }} }
+              </span>
             </div>
           } @else {
             <div class="progress-wrap"><span class="muted">Waiting for ComfyUI step progress…</span></div>
@@ -59,8 +63,15 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
           <p class="muted">No pending jobs.</p>
         } @else {
           <div cdkDropList (cdkDropListDropped)="onDrop($event)" class="job-list" data-testid="pending-list">
-            @for (job of pendingJobs(); track job.id) {
-              <div class="job-row" cdkDrag [attr.data-testid]="'pending-job-' + job.id">
+            @for (job of pendingJobs(); track job.id; let idx = $index) {
+              @if (isBatchStart(idx)) {
+                <div class="batch-header" [attr.data-testid]="'batch-header-' + job.batchId">
+                  <button type="button" class="btn sm" (click)="toggleBatch(job.batchId!)">
+                    {{ isBatchCollapsed(job.batchId!) ? '▶' : '▼' }} Batch · {{ batchCount(idx, job.batchId!) }} remaining
+                  </button>
+                </div>
+              }
+              <div class="job-row" cdkDrag [class.collapsed-row]="job.batchId && isBatchCollapsed(job.batchId)" [attr.data-testid]="'pending-job-' + job.id">
                 <span class="drag-handle" cdkDragHandle title="Drag to reorder">⋮⋮</span>
                 <div class="info">
                   <div class="title">{{ job.label || job.prompt || job.id }}</div>
@@ -76,9 +87,31 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       </section>
 
       <section class="card">
-        <h3>History ({{ historyJobs().length }})</h3>
+        <div class="row history-head">
+          <h3>History ({{ filteredHistory().length }})</h3>
+          <div class="right">
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="failedOnly()"
+              data-testid="queue-failed-filter-btn"
+              (click)="failedOnly.set(!failedOnly())">
+              Failed only ({{ failedCount() }})
+            </button>
+            @if (failedCount() > 0) {
+              <button
+                type="button"
+                class="btn sm primary"
+                data-testid="retry-all-failed-btn"
+                [disabled]="retryingAll()"
+                (click)="retryAllFailed()">
+                {{ retryingAll() ? 'Retrying…' : 'Retry All Failed (' + failedCount() + ')' }}
+              </button>
+            }
+          </div>
+        </div>
         <div class="job-list" data-testid="history-list">
-          @for (job of historyJobs(); track job.id) {
+          @for (job of filteredHistory(); track job.id) {
             <div class="job-row">
               <span
                 class="badge"
@@ -123,6 +156,9 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       border-radius: 8px; background: var(--bg); border: 1px solid var(--border);
     }
     .drag-handle { cursor: grab; color: var(--muted); padding: 0 4px; user-select: none; }
+    .batch-header { padding: 4px 0 2px; }
+    .collapsed-row { display: none; }
+    .history-head { margin-bottom: 8px; }
     .info { flex: 1; min-width: 0; }
     .row-actions { display: flex; gap: 6px; }
     .err-text { color: #fca5a5; }
@@ -131,11 +167,15 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 export class QueuePage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private sub?: Subscription;
 
   readonly paused = signal(false);
   readonly pausedReason = signal<string | undefined>(undefined);
   readonly jobs = signal<QueueJob[]>([]);
+  readonly failedOnly = signal(false);
+  readonly retryingAll = signal(false);
+  readonly collapsedBatches = signal<Record<string, boolean>>({});
 
   readonly activeJob = computed(() =>
     this.jobs().find(j => ['PreparingAssets', 'Submitted', 'Running', 'Ingesting'].includes(j.state)) ?? null
@@ -146,6 +186,79 @@ export class QueuePage implements OnInit, OnDestroy {
   readonly historyJobs = computed(() =>
     this.jobs().filter(j => ['Completed', 'Failed', 'Cancelled'].includes(j.state)).slice(0, 50)
   );
+  readonly failedCount = computed(() =>
+    this.historyJobs().filter(j => j.state === 'Failed').length
+  );
+  readonly filteredHistory = computed(() =>
+    this.failedOnly() ? this.historyJobs().filter(j => j.state === 'Failed') : this.historyJobs()
+  );
+
+  formatEta(sec: number): string {
+    return formatEta(sec);
+  }
+
+  isBatchStart(idx: number): boolean {
+    const list = this.pendingJobs();
+    const bid = list[idx]?.batchId;
+    if (!bid) return false;
+    return idx === 0 || list[idx - 1]?.batchId !== bid;
+  }
+
+  batchCount(startIdx: number, batchId: string): number {
+    const list = this.pendingJobs();
+    let count = 0;
+    for (let i = startIdx; i < list.length && list[i].batchId === batchId; i++) {
+      count++;
+    }
+    return count;
+  }
+
+  isBatchCollapsed(batchId: string): boolean {
+    return !!this.collapsedBatches()[batchId];
+  }
+
+  toggleBatch(batchId: string): void {
+    this.collapsedBatches.update(m => ({ ...m, [batchId]: !m[batchId] }));
+  }
+
+  async retryAllFailed(): Promise<void> {
+    const failed = this.historyJobs().filter(j => j.state === 'Failed');
+    if (failed.length === 0) return;
+    const ok = await this.fb.confirm({
+      title: 'Retry All Failed Jobs?',
+      message: `Re-queue all ${failed.length} failed job(s)?`,
+      confirmLabel: 'Retry All',
+    });
+    if (!ok) return;
+
+    this.retryingAll.set(true);
+    from(failed)
+      .pipe(
+        concatMap(job =>
+          this.api.retryJob(job.id).pipe(
+            map(() => true),
+            catchError(() => of(false))
+          )
+        ),
+        toArray()
+      )
+      .subscribe({
+        next: results => {
+          this.retryingAll.set(false);
+          const succeeded = results.filter(Boolean).length;
+          if (succeeded === results.length) {
+            this.fb.ok(`Retried ${succeeded}/${results.length} failed jobs`);
+          } else {
+            this.fb.warn(`Retried ${succeeded}/${results.length} failed jobs`);
+          }
+          this.load();
+        },
+        error: e => {
+          this.retryingAll.set(false);
+          this.fb.error(this.fb.extractError(e, 'Failed to retry jobs'));
+        },
+      });
+  }
 
   ngOnInit(): void {
     this.load();
@@ -169,27 +282,67 @@ export class QueuePage implements OnInit, OnDestroy {
   }
 
   pause(): void {
-    this.api.pauseQueue().subscribe(() => this.load());
+    this.api.pauseQueue().subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to pause queue')),
+    });
   }
 
   resume(): void {
-    this.api.resumeQueue().subscribe(() => this.load());
+    this.api.resumeQueue().subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to resume queue')),
+    });
   }
 
-  clearPending(): void {
-    this.api.clearPending().subscribe(() => this.load());
+  async clearPending(): Promise<void> {
+    const count = this.pendingJobs().length;
+    if (count === 0) return;
+    const ok = await this.fb.confirm({
+      title: 'Clear Pending Queue?',
+      message: `Cancel all ${count} pending job(s) in the queue? This cannot be undone.`,
+      confirmLabel: 'Clear Pending',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.clearPending().subscribe({
+      next: res => {
+        this.fb.ok(`Cleared ${res.cancelled} pending job(s)`);
+        this.load();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to clear pending queue')),
+    });
   }
 
   cancel(id: string): void {
-    this.api.cancelJob(id).subscribe(() => this.load());
+    this.api.cancelJob(id).subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to cancel job')),
+    });
   }
 
   retry(id: string): void {
-    this.api.retryJob(id).subscribe(() => this.load());
+    this.api.retryJob(id).subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to retry job')),
+    });
   }
 
-  remove(id: string): void {
-    this.api.deleteJob(id).subscribe({ next: () => this.load(), error: () => { /* ignore */ } });
+  async remove(id: string): Promise<void> {
+    const ok = await this.fb.confirm({
+      title: 'Delete Job?',
+      message: 'Remove this job from queue history? This cannot be undone.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteJob(id).subscribe({
+      next: () => {
+        this.fb.ok('Job deleted');
+        this.load();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete job')),
+    });
   }
 
   onDrop(ev: CdkDragDrop<QueueJob[]>): void {
@@ -200,6 +353,9 @@ export class QueuePage implements OnInit, OnDestroy {
 
     const beforeJobId = ev.currentIndex + 1 < list.length ? list[ev.currentIndex + 1].id : null;
     const afterJobId = ev.currentIndex > 0 ? list[ev.currentIndex - 1].id : null;
-    this.api.reorderQueue(moved.id, beforeJobId, afterJobId).subscribe(() => this.load());
+    this.api.reorderQueue(moved.id, beforeJobId, afterJobId).subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to reorder queue')),
+    });
   }
 }

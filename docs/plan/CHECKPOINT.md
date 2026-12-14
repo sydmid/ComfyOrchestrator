@@ -31,8 +31,13 @@
 - [x] **U3** Selective ComfyUI AI Upscale pass (`AddClipUpscaling` migration, `POST /api/reels/{id}/upscale-clips`, `IngestUpscaleJobRunAsync`, `PreferUpscaled`) (`e4d2d87`)
 - [x] **U4** Angular Studio UI (`/material-kits` I2V selector & badges, `/reels/:id` upscale controls & `HD Upscaled` badges), `reel-factory.spec.ts`, & skill/checkpoint sync
 
+### UX Overhaul (Milestones 1 → 3)
+- [x] **UX-M1** Safety & Feedback (`StudioFeedbackService` toasts/confirmations, `ComposeDraftService`, topbar live GPU progress pill, context-aware I2V handoff, live batch metering, preset expansion undo, `:focus-visible` & `dir="auto"`) (`5733fa3`)
+- [x] **UX-M2** Navigation & Progressive Disclosure (Workspace Switcher + pinned `Gallery`/`Queue`, slide-over drawers for Material Kits/Scene Boards/Sequences, `CanDeactivate` dirty guards, unified Theatre save, Gallery filter popover + chips, Templates `.json` dropzone) (`99eda68`)
+- [x] **UX-M3** Pro Review & Batch Efficiency (`ClipPickerModalComponent`, inline `Preview` + `Set In`/`Set Out` scrubbing, Sequence pacing bar, shared `ClipTheatreComponent` on Gallery & Scene Boards with `Shift+Arrow` stepping & `Send to Sequence`, Queue ETA + batch grouping + `Retry All Failed`) (`19e9720`)
+
 ## Verified Baseline
 - **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → 8/8 UnitTests + 16/16 IntegrationTests passing
-- **Angular:** `npm --prefix web run lint && npm --prefix web run build` → clean
-- **Playwright E2E:** `npm --prefix web run e2e` → 7/7 specs passing
+- **Angular:** `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test` → clean (`2/2` unit tests passing)
+- **Playwright E2E:** `npm --prefix web run e2e` → 22/22 tests passing (including `ux-milestone1.spec.ts`, `ux-milestone2.spec.ts`, `ux-milestone3.spec.ts`)
 - **Repo Hygiene:** `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` → PASSED

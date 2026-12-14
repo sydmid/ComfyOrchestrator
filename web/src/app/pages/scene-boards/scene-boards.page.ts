@@ -1,63 +1,35 @@
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import {
-  Asset,
+  FilmSequenceSummary,
   LookbookKind,
   LookbookSubject,
+  MaterialKit,
   OutputClip,
   PromptPreset,
   SceneBoard,
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
 
 @Component({
   selector: 'app-scene-boards-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ClipTheatreComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sb-layout">
-      <!-- Left: Create + Scene Board List -->
+      <!-- Left: Scene Board List -->
       <aside class="sb-sidebar">
-        <section class="card form-panel">
-          <h2>New Scene Board</h2>
-          <div class="two-col">
-            <div class="field">
-              <label for="sb-number">Scene #</label>
-              <input id="sb-number" class="input" data-testid="sb-number-input" [ngModel]="sceneNumber()" (ngModelChange)="sceneNumber.set($event)" placeholder="SC01" />
-            </div>
-            <div class="field">
-              <label for="sb-aspect">Aspect Profile</label>
-              <select id="sb-aspect" class="input" data-testid="sb-aspect-select" [ngModel]="defaultAspect()" (ngModelChange)="defaultAspect.set($event)">
-                <option value="16:9">16:9 HD (24fps)</option>
-                <option value="2.39:1">2.39:1 Scope (24fps)</option>
-                <option value="1.85:1">1.85:1 Flat (24fps)</option>
-                <option value="9:16">9:16 Vertical (30fps)</option>
-              </select>
-            </div>
-          </div>
-          <div class="field">
-            <label for="sb-title">Scene Title</label>
-            <input id="sb-title" class="input" data-testid="sb-title-input" [ngModel]="title()" (ngModelChange)="title.set($event)" placeholder="Neon Diner Rain Exterior" />
-          </div>
-          <div class="field">
-            <label for="sb-tod">Time of Day / Location</label>
-            <input id="sb-tod" class="input" [ngModel]="timeOfDay()" (ngModelChange)="timeOfDay.set($event)" placeholder="Night · Wet Asphalt Alley" />
-          </div>
-          <div class="field">
-            <label for="sb-synopsis">Synopsis / Visual Notes</label>
-            <textarea id="sb-synopsis" class="input" rows="2" data-testid="sb-synopsis-input" [ngModel]="synopsis()" (ngModelChange)="synopsis.set($event)" placeholder="Detective waits beneath flickering sodium streetlight..."></textarea>
-          </div>
-          <button type="button" class="btn primary" data-testid="sb-create-btn" (click)="createBoard()">Create Scene Board</button>
-        </section>
-
         <section class="card list-panel">
           <div class="head-row">
             <h3>Scenes ({{ boards().length }})</h3>
+            <button type="button" class="btn sm primary" data-testid="new-scene-btn" (click)="openDrawer()">+ New Scene</button>
           </div>
           @if (boards().length === 0) {
             <p class="muted">No scene boards yet.</p>
@@ -140,7 +112,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                     <div class="lb-body">
                       <div class="b-top">
                         <span class="badge accent">{{ lb.kind }}</span>
-                        <button type="button" class="btn sm danger" (click)="removeLookbook(lb.id)">×</button>
+                        <button type="button" class="btn sm danger" aria-label="Remove lookbook subject" (click)="removeLookbook(lb.id)">×</button>
                       </div>
                       <strong>{{ lb.name }}</strong>
                       <div class="muted">{{ lb.promptAnchorText }}</div>
@@ -193,13 +165,22 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             </div>
 
             <div class="preset-row">
-              @for (p of presets().slice(0, 12); track p.id) {
+              @for (p of displayedPresets(); track p.id) {
                 <button
                   type="button"
                   class="btn sm"
                   [class.primary]="expPresetKeys().includes(p.key)"
                   (click)="toggleExpPreset(p.key)">
                   {{ p.label }}
+                </button>
+              }
+              @if (presets().length > 12) {
+                <button
+                  type="button"
+                  class="btn sm"
+                  data-testid="sb-toggle-presets-btn"
+                  (click)="showAllPresets.set(!showAllPresets())">
+                  {{ showAllPresets() ? 'Show fewer' : 'Show all (' + presets().length + ')' }}
                 </button>
               }
             </div>
@@ -230,11 +211,11 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <div class="mood-grid" data-testid="sb-mood-grid">
                 @for (c of clips(); track c.id) {
                   <article class="mood-card" [attr.data-testid]="'sb-clip-' + c.id">
-                    <div class="mood-media">
+                    <div class="mood-media clickable" (click)="openTheatre(c.id)">
                       @if (c.mediaType === 'Image') {
                         <img [src]="c.mediaUrl || c.videoUrl" [alt]="c.prompt" />
                       } @else {
-                        <video [src]="c.videoUrl" [poster]="c.posterUrl" controls muted loop playsinline preload="metadata"></video>
+                        <video [src]="c.videoUrl" [poster]="c.posterUrl" muted loop playsinline preload="metadata"></video>
                       }
                       <span class="badge status-tag">{{ c.status }}</span>
                     </div>
@@ -257,6 +238,57 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         }
       </main>
     </div>
+
+    @if (drawerOpen()) {
+      <div class="drawer-backdrop" (click)="closeDrawer()">
+        <aside class="card drawer-panel" role="dialog" aria-modal="true" aria-labelledby="sb-drawer-title" data-testid="sb-form-drawer" (click)="$event.stopPropagation()">
+          <div class="head-row">
+            <h2 id="sb-drawer-title">New Scene Board</h2>
+            <button type="button" class="btn sm" aria-label="Close drawer" (click)="closeDrawer()">✕</button>
+          </div>
+          <div class="two-col">
+            <div class="field">
+              <label for="sb-number">Scene #</label>
+              <input id="sb-number" class="input" data-testid="sb-number-input" [ngModel]="sceneNumber()" (ngModelChange)="sceneNumber.set($event)" placeholder="SC01" />
+            </div>
+            <div class="field">
+              <label for="sb-aspect">Aspect Profile</label>
+              <select id="sb-aspect" class="input" data-testid="sb-aspect-select" [ngModel]="defaultAspect()" (ngModelChange)="defaultAspect.set($event)">
+                <option value="16:9">16:9 HD (24fps)</option>
+                <option value="2.39:1">2.39:1 Scope (24fps)</option>
+                <option value="1.85:1">1.85:1 Flat (24fps)</option>
+                <option value="9:16">9:16 Vertical (30fps)</option>
+              </select>
+            </div>
+          </div>
+          <div class="field">
+            <label for="sb-title">Scene Title</label>
+            <input id="sb-title" class="input" data-testid="sb-title-input" [ngModel]="title()" (ngModelChange)="title.set($event)" placeholder="Neon Diner Rain Exterior" />
+          </div>
+          <div class="field">
+            <label for="sb-tod">Time of Day / Location</label>
+            <input id="sb-tod" class="input" [ngModel]="timeOfDay()" (ngModelChange)="timeOfDay.set($event)" placeholder="Night · Wet Asphalt Alley" />
+          </div>
+          <div class="field">
+            <label for="sb-synopsis">Synopsis / Visual Notes</label>
+            <textarea id="sb-synopsis" class="input" rows="3" data-testid="sb-synopsis-input" [ngModel]="synopsis()" (ngModelChange)="synopsis.set($event)" placeholder="Detective waits beneath flickering sodium streetlight..."></textarea>
+          </div>
+          <div class="drawer-actions">
+            <button type="button" class="btn primary" data-testid="sb-create-btn" (click)="createBoard()">Create Scene Board</button>
+            <button type="button" class="btn" (click)="closeDrawer()">Cancel</button>
+          </div>
+        </aside>
+      </div>
+    }
+    <app-clip-theatre
+      [clips]="clips()"
+      [activeClipId]="theatreClipId()"
+      [materialKits]="materialKits()"
+      [sceneBoards]="boards()"
+      [sequences]="sequences()"
+      (closed)="theatreClipId.set(null)"
+      (clipIdChange)="theatreClipId.set($event)"
+      (clipUpdated)="onTheatreClipUpdated($event)" />
   `,
   styles: [`
     .sb-layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
@@ -295,6 +327,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .mood-card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
     .mood-media {
       position: relative; aspect-ratio: 16 / 9; background: #000;
+      &.clickable { cursor: pointer; }
       img, video { width: 100%; height: 100%; object-fit: cover; display: block; }
     }
     .status-tag { position: absolute; top: 6px; left: 6px; }
@@ -303,11 +336,21 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .mood-btns { display: flex; gap: 6px; }
     .muted { color: var(--muted); font-size: 12px; }
     .empty { text-align: center; padding: 36px; color: var(--muted); }
+    .drawer-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 85;
+      display: flex; justify-content: flex-end;
+    }
+    .drawer-panel {
+      width: min(420px, 100vw); height: 100%; border-radius: 0; border-right: 0;
+      overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px;
+    }
+    .drawer-actions { display: flex; gap: 8px; }
   `],
 })
 export class SceneBoardsPage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -318,6 +361,13 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   readonly clips = signal<OutputClip[]>([]);
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly presets = signal<PromptPreset[]>([]);
+  readonly materialKits = signal<MaterialKit[]>([]);
+  readonly sequences = signal<FilmSequenceSummary[]>([]);
+  readonly showAllPresets = signal(false);
+  readonly theatreClipId = signal<string | null>(null);
+  readonly displayedPresets = computed(() =>
+    this.showAllPresets() ? this.presets() : this.presets().slice(0, 12)
+  );
 
   // New board form
   readonly sceneNumber = signal('SC01');
@@ -342,8 +392,22 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   readonly expUseRef = signal(true);
   readonly expSeeds = signal(1);
 
+  readonly drawerOpen = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
+
+  openDrawer(): void {
+    this.drawerOpen.set(true);
+  }
+
+  closeDrawer(): void {
+    this.drawerOpen.set(false);
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscape(): void {
+    if (this.drawerOpen()) this.closeDrawer();
+  }
 
   ngOnInit(): void {
     this.loadBoards();
@@ -352,6 +416,8 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
       if (list.length > 0 && !this.expTplId()) this.expTplId.set(list[0].id);
     });
     this.api.getPresets().subscribe(list => this.presets.set(list));
+    this.api.getMaterialKits().subscribe(list => this.materialKits.set(list));
+    this.api.getFilmSequences().subscribe(list => this.sequences.set(list));
     this.subs.push(
       this.route.paramMap.subscribe(pm => {
         const id = pm.get('id');
@@ -406,6 +472,7 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
       next: created => {
         this.title.set('');
         this.synopsis.set('');
+        this.drawerOpen.set(false);
         this.msg.set(`Created scene ${created.sceneNumber} — ${created.title}`);
         this.loadBoards();
         this.openBoard(created.id);
@@ -414,13 +481,25 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
     });
   }
 
-  deleteBoard(id: string): void {
-    this.api.deleteSceneBoard(id).subscribe(() => {
-      this.activeBoard.set(null);
-      this.lookbooks.set([]);
-      this.clips.set([]);
-      this.loadBoards();
-      this.router.navigate(['/scene-boards']);
+  async deleteBoard(id: string): Promise<void> {
+    const board = this.activeBoard();
+    const ok = await this.fb.confirm({
+      title: 'Delete Scene Board?',
+      message: `Delete "${board?.sceneNumber ?? ''} ${board?.title ?? 'this scene board'}"? Existing takes will remain in Gallery.`,
+      confirmLabel: 'Delete Scene',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteSceneBoard(id).subscribe({
+      next: () => {
+        this.fb.ok('Scene board deleted');
+        this.activeBoard.set(null);
+        this.lookbooks.set([]);
+        this.clips.set([]);
+        this.loadBoards();
+        this.router.navigate(['/scene-boards']);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete scene board')),
     });
   }
 
@@ -468,8 +547,13 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
 
   removeLookbook(subjectId: string): void {
     const board = this.activeBoard();
-    this.api.deleteLookbookSubject(subjectId).subscribe(() => {
-      if (board) this.loadBoardDetail(board.id);
+    const lb = this.lookbooks().find(x => x.id === subjectId);
+    this.api.deleteLookbookSubject(subjectId).subscribe({
+      next: () => {
+        this.fb.ok(`Removed lookbook "${lb?.name ?? 'subject'}"`);
+        if (board) this.loadBoardDetail(board.id);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to remove lookbook subject')),
     });
   }
 
@@ -506,9 +590,20 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
     });
   }
 
+  openTheatre(clipId: string): void {
+    this.theatreClipId.set(clipId);
+  }
+
+  onTheatreClipUpdated(updated: OutputClip): void {
+    this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+  }
+
   setStatus(clip: OutputClip, status: OutputClip['status']): void {
-    this.api.patchClip(clip.id, { status }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+    this.api.patchClip(clip.id, { status }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to update clip status')),
     });
   }
 }

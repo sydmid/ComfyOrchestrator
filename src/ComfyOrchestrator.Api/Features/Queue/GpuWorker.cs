@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyOrchestrator.Api.Features.Assets;
 using ComfyOrchestrator.Api.Features.Hub;
+using ComfyOrchestrator.Api.Features.Jobs;
 using ComfyOrchestrator.Api.Features.Server;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Options;
@@ -806,10 +807,16 @@ public sealed class GpuWorker(
 
     private async Task PublishJobChangedAsync(Job job, CancellationToken ct)
     {
-        if (job.SourceClipIdForUpscale is Guid clipId && job.State is JobState.Running or JobState.Failed)
+        if (job.SourceClipIdForUpscale is Guid clipId && job.State is JobState.Running or JobState.Failed or JobState.Cancelled)
         {
             using var scope = scopeFactory.CreateScope();
             var db = scope.ServiceProvider.GetRequiredService<StudioDbContext>();
+            if (job.State == JobState.Cancelled)
+            {
+                await JobEndpoints.ResetCancelledUpscaleAsync(
+                    db, eventBus, Path.GetFullPath(storageOptions.Value.MediaRoot), clipId, ct);
+                return;
+            }
             var nextStatus = job.State == JobState.Running ? ClipUpscaleStatus.Running : ClipUpscaleStatus.Failed;
             await db.OutputClips
                 .Where(c => c.Id == clipId)

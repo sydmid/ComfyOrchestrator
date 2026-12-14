@@ -125,7 +125,9 @@ public static class FilmSequenceEndpoints
             var profileId = string.IsNullOrWhiteSpace(req.OutputProfile)
                 ? (board?.DefaultOutputProfile ?? "16:9")
                 : req.OutputProfile.Trim();
-            var profile = SequenceOutputProfile.Resolve(profileId, req.TargetFps ?? board?.TargetFps);
+            if (!SequenceOutputProfile.TryResolve(profileId, out var resolvedProfile, req.TargetFps ?? board?.TargetFps) || resolvedProfile is null)
+                return Results.BadRequest(new { error = $"Invalid OutputProfile '{profileId}'." });
+            var profile = resolvedProfile;
 
             var now = timeProvider.GetUtcNow();
             var seq = new FilmSequence
@@ -202,11 +204,14 @@ public static class FilmSequenceEndpoints
             Guid id,
             UpdateFilmSequenceRequest req,
             StudioDbContext db,
+            IOptions<StorageOptions> storage,
             TimeProvider timeProvider,
             CancellationToken ct) =>
         {
             var seq = await db.FilmSequences.Include(s => s.Shots).FirstOrDefaultAsync(s => s.Id == id, ct);
             if (seq is null) return Results.NotFound();
+            if (seq.Status == FilmSequenceStatus.Assembling)
+                return Results.Conflict(new { error = "Film sequence assembly is already in progress." });
 
             if (!string.IsNullOrWhiteSpace(req.Title))
                 seq.Title = req.Title.Trim();
@@ -217,7 +222,11 @@ public static class FilmSequenceEndpoints
                 seq.SceneBoardId = req.SceneBoardId.Value;
 
             if (!string.IsNullOrWhiteSpace(req.OutputProfile))
-                seq.OutputProfile = SequenceOutputProfile.Resolve(req.OutputProfile).Id;
+            {
+                if (!SequenceOutputProfile.TryResolve(req.OutputProfile, out var parsedProfile) || parsedProfile is null)
+                    return Results.BadRequest(new { error = $"Invalid OutputProfile '{req.OutputProfile}'." });
+                seq.OutputProfile = parsedProfile.Id;
+            }
 
             if (!string.IsNullOrWhiteSpace(req.ScaleMode))
             {
@@ -250,7 +259,7 @@ public static class FilmSequenceEndpoints
 
                     if (clip.MediaType == MediaType.Image)
                     {
-                        if (s.HoldDurationSec <= 0.1 || s.HoldDurationSec > 60.0)
+                        if (s.HoldDurationSec < 0.2 || s.HoldDurationSec > 60.0)
                             return Results.BadRequest(new { error = $"Invalid HoldDurationSec ({s.HoldDurationSec}) on still shot {i}." });
                     }
                     else
@@ -286,6 +295,17 @@ public static class FilmSequenceEndpoints
 
                 seq.Status = FilmSequenceStatus.Draft;
                 seq.ErrorMessage = null;
+                if (!string.IsNullOrWhiteSpace(seq.OutputMp4Path))
+                {
+                    try
+                    {
+                        var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), seq.OutputMp4Path);
+                        if (File.Exists(abs)) File.Delete(abs);
+                    }
+                    catch { /* ignore */ }
+                }
+                seq.OutputMp4Path = null;
+                seq.ActualDurationSec = null;
             }
 
             seq.UpdatedAt = now;
@@ -301,6 +321,8 @@ public static class FilmSequenceEndpoints
         {
             var seq = await db.FilmSequences.FirstOrDefaultAsync(s => s.Id == id, ct);
             if (seq is null) return Results.NotFound();
+            if (seq.Status == FilmSequenceStatus.Assembling)
+                return Results.Conflict(new { error = "Film sequence assembly is already in progress." });
 
             db.FilmSequences.Remove(seq);
             await db.SaveChangesAsync(ct);
@@ -363,7 +385,16 @@ public static class FilmSequenceEndpoints
                 if (mediaBinding is not null)
                 {
                     if (!pendingAssetsBySha.TryGetValue(clip.Sha256, out boundAsset))
-                        boundAsset = await db.Assets.FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256 && a.DeletedAt == null, ct);
+                    {
+                        boundAsset = await db.Assets.IgnoreQueryFilters().FirstOrDefaultAsync(a => a.Sha256 == clip.Sha256, ct);
+                        if (boundAsset is not null && boundAsset.DeletedAt is not null)
+                        {
+                            boundAsset.DeletedAt = null;
+                            boundAsset.SceneBoardId ??= clip.SceneBoardId;
+                            boundAsset.ShotCode ??= clip.ShotCode;
+                            pendingAssetsBySha[clip.Sha256] = boundAsset;
+                        }
+                    }
 
                     if (boundAsset is null)
                     {
@@ -467,6 +498,8 @@ public static class FilmSequenceEndpoints
                     .ThenInclude(sh => sh.OutputClip)
                 .FirstOrDefaultAsync(s => s.Id == id, ct);
             if (seq is null) return Results.NotFound();
+            if (seq.Status == FilmSequenceStatus.Assembling)
+                return Results.Conflict(new { error = "Film sequence assembly is already in progress." });
 
             var orderedShots = seq.Shots.OrderBy(s => s.OrderIndex).ToList();
             if (orderedShots.Count == 0)
@@ -577,9 +610,13 @@ public static class FilmSequenceEndpoints
                     .ThenInclude(sh => sh.OutputClip)
                 .FirstOrDefaultAsync(s => s.Id == id, ct);
             if (seq is null) return Results.NotFound();
+            if (seq.Status == FilmSequenceStatus.Assembling)
+                return Results.Conflict(new { error = "Film sequence assembly is already in progress." });
 
             var relative = string.Equals(uriMode, "relative", StringComparison.OrdinalIgnoreCase);
             var ordered = seq.Shots.OrderBy(s => s.OrderIndex).ToList();
+            if (ordered.Count == 0)
+                return Results.BadRequest(new { error = "Cannot export .otio for a sequence with zero shots." });
             var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
             var json = NleTimelineExporter.BuildOtioJson(seq, ordered, mediaRoot, relative);
             return Results.File(Encoding.UTF8.GetBytes(json), "application/json", fileDownloadName: $"{seq.Id:N}.otio");
@@ -596,8 +633,12 @@ public static class FilmSequenceEndpoints
                     .ThenInclude(sh => sh.OutputClip)
                 .FirstOrDefaultAsync(s => s.Id == id, ct);
             if (seq is null) return Results.NotFound();
+            if (seq.Status == FilmSequenceStatus.Assembling)
+                return Results.Conflict(new { error = "Film sequence assembly is already in progress." });
 
             var ordered = seq.Shots.OrderBy(s => s.OrderIndex).ToList();
+            if (ordered.Count == 0)
+                return Results.BadRequest(new { error = "Cannot export .edl for a sequence with zero shots." });
             var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
             var edl = NleTimelineExporter.BuildCmx3600Edl(seq, ordered, mediaRoot);
             return Results.File(Encoding.UTF8.GetBytes(edl), "text/plain", fileDownloadName: $"{seq.Id:N}.edl");
@@ -614,8 +655,12 @@ public static class FilmSequenceEndpoints
                     .ThenInclude(sh => sh.OutputClip)
                 .FirstOrDefaultAsync(s => s.Id == id, ct);
             if (seq is null) return Results.NotFound();
+            if (seq.Status == FilmSequenceStatus.Assembling)
+                return Results.Conflict(new { error = "Film sequence assembly is already in progress." });
 
             var ordered = seq.Shots.OrderBy(s => s.OrderIndex).ToList();
+            if (ordered.Count == 0)
+                return Results.BadRequest(new { error = "Cannot export shot list for a sequence with zero shots." });
             var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
             var json = NleTimelineExporter.BuildShotListJson(seq, ordered, mediaRoot);
             return Results.File(Encoding.UTF8.GetBytes(json), "application/json", fileDownloadName: $"{seq.Id:N}_shotlist.json");

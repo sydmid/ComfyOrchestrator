@@ -1,24 +1,38 @@
 import { JsonPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnInit, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { RouterLink } from '@angular/router';
 import { WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 
 @Component({
   selector: 'app-templates-page',
   standalone: true,
-  imports: [FormsModule, JsonPipe],
+  imports: [FormsModule, JsonPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="tpl-grid">
       <section class="card">
         <h2>Import Workflow Template (API Format)</h2>
         <div class="field">
-          <label for="wf-json">Workflow API JSON</label>
+          <div class="label-row">
+            <label for="wf-json">Workflow API JSON</label>
+            <label class="btn sm drop-btn" (dragover)="$event.preventDefault()" (drop)="onDropJson($event, 'workflow')">
+              Drop / Load .json
+              <input type="file" hidden accept=".json,application/json" data-testid="wf-file-input" (change)="onFileJson($event, 'workflow')" />
+            </label>
+          </div>
           <textarea id="wf-json" class="input mono" rows="8" [ngModel]="workflowJson()" (ngModelChange)="workflowJson.set($event)" data-testid="tpl-workflow-input"></textarea>
         </div>
         <div class="field">
-          <label for="desc-json">Descriptor JSON (Parameter Bindings)</label>
+          <div class="label-row">
+            <label for="desc-json">Descriptor JSON (Parameter Bindings)</label>
+            <label class="btn sm drop-btn" (dragover)="$event.preventDefault()" (drop)="onDropJson($event, 'descriptor')">
+              Drop / Load .json
+              <input type="file" hidden accept=".json,application/json" data-testid="desc-file-input" (change)="onFileJson($event, 'descriptor')" />
+            </label>
+          </div>
           <textarea id="desc-json" class="input mono" rows="8" [ngModel]="descriptorJson()" (ngModelChange)="descriptorJson.set($event)" data-testid="tpl-descriptor-input"></textarea>
         </div>
         <div class="actions">
@@ -34,16 +48,36 @@ import { StudioApiService } from '../../core/studio-api.service';
         <h2>Installed Templates</h2>
         <div class="tpl-list">
           @for (t of templates(); track t.id) {
-            <div class="tpl-item">
-              <div>
-                <strong>{{ t.displayName }}</strong>
-                <span class="badge">{{ t.key }} v{{ t.version }}</span>
-                @if (t.isActive) { <span class="badge ok">Active</span> }
+            <div class="tpl-item-wrap">
+              <div class="tpl-item">
+                <div>
+                  <strong>{{ t.displayName }}</strong>
+                  <span class="badge">{{ t.key }} v{{ t.version }}</span>
+                  @if (t.isActive) { <span class="badge ok">Active</span> }
+                </div>
+                <div class="actions">
+                  <button type="button" class="btn sm" (click)="dryRun(t)" data-testid="tpl-dryrun-btn">Dry-Run Diff</button>
+                  <button type="button" class="btn sm" (click)="checkServer(t)">Check Server</button>
+                  @if (t.isActive) {
+                    <a class="btn sm primary" [routerLink]="['/compose']" [queryParams]="{ templateId: t.id }" data-testid="tpl-use-compose-btn">
+                      Use in Compose →
+                    </a>
+                  }
+                </div>
               </div>
-              <div class="actions">
-                <button type="button" class="btn sm" (click)="dryRun(t)" data-testid="tpl-dryrun-btn">Dry-Run Diff</button>
-                <button type="button" class="btn sm" (click)="checkServer(t)">Check Server</button>
-              </div>
+              <details class="bindings-details" data-testid="tpl-bindings-summary">
+                <summary>Bindings Summary ({{ t.descriptor.bindings.length }})</summary>
+                <div class="bindings-list">
+                  @for (b of t.descriptor.bindings; track b.name) {
+                    <div class="binding-row">
+                      <code>{{ b.name }}</code>
+                      <span class="badge">{{ b.type }}</span>
+                      @if (b.required) { <span class="badge warn">required</span> }
+                      @if (b.media?.accepts?.length) { <span class="muted">{{ b.media!.accepts.join('/') }}</span> }
+                    </div>
+                  }
+                </div>
+              </details>
             </div>
           }
         </div>
@@ -71,12 +105,19 @@ import { StudioApiService } from '../../core/studio-api.service';
     .msg { margin-top: 10px; padding: 8px; border-radius: 6px; background: var(--bg); border: 1px solid var(--border); font-size: 12px; }
     .msg.err { border-color: rgba(239, 68, 68, 0.5); color: #fca5a5; }
     .tpl-list { display: flex; flex-direction: column; gap: 8px; }
-    .tpl-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border); }
+    .tpl-item-wrap { display: flex; flex-direction: column; gap: 6px; padding: 8px; background: var(--bg); border-radius: 8px; border: 1px solid var(--border); }
+    .tpl-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .drop-btn { border-style: dashed; }
+    .bindings-details { font-size: 12px; summary { cursor: pointer; color: var(--muted); } }
+    .bindings-list { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
+    .binding-row { display: inline-flex; align-items: center; gap: 4px; padding: 3px 6px; border-radius: 6px; background: var(--surface); border: 1px solid var(--border); }
     .dry-run pre { background: var(--bg); padding: 10px; border-radius: 8px; max-height: 280px; overflow: auto; }
   `],
 })
 export class TemplatesPage implements OnInit {
   private readonly api = inject(StudioApiService);
+  private readonly fb = inject(StudioFeedbackService);
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly workflowJson = signal('');
   readonly descriptorJson = signal('');
@@ -87,6 +128,31 @@ export class TemplatesPage implements OnInit {
 
   ngOnInit(): void {
     this.load();
+  }
+
+  onFileJson(ev: Event, target: 'workflow' | 'descriptor'): void {
+    const input = ev.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+    this.readJsonFile(file, target);
+    input.value = '';
+  }
+
+  onDropJson(ev: DragEvent, target: 'workflow' | 'descriptor'): void {
+    ev.preventDefault();
+    const file = ev.dataTransfer?.files?.[0];
+    if (file) this.readJsonFile(file, target);
+  }
+
+  private async readJsonFile(file: File, target: 'workflow' | 'descriptor'): Promise<void> {
+    try {
+      const text = await file.text();
+      if (target === 'workflow') this.workflowJson.set(text);
+      else this.descriptorJson.set(text);
+      this.fb.ok(`Loaded ${file.name}`);
+    } catch {
+      this.fb.error(`Failed to read ${file.name}`);
+    }
   }
 
   load(): void {

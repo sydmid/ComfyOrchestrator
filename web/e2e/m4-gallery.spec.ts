@@ -74,8 +74,8 @@ test.describe('M4 Gallery, Triage, Provenance & Loops', () => {
 
     // Save tag for E15
     await page.locator('#clip-tags').fill('hero-shot');
-    await page.getByRole('button', { name: 'Save', exact: true }).click();
-    await expect(page.getByTestId('theatre-action-msg')).toContainText('Tags saved');
+    await page.getByTestId('theatre-save-btn').click();
+    await expect(page.getByTestId('theatre-action-msg')).toContainText('Metadata saved');
 
     await page.keyboard.press('Escape');
 

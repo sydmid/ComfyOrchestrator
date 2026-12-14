@@ -1,10 +1,8 @@
-import { JsonPipe } from '@angular/common';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
-  HostListener,
   OnDestroy,
   OnInit,
   QueryList,
@@ -14,16 +12,18 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
-import { MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
+import { HasDirtyState } from '../../core/dirty-guard';
+import { FilmSequenceSummary, MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
 
 @Component({
   selector: 'app-gallery-page',
   standalone: true,
-  imports: [FormsModule, JsonPipe],
+  imports: [FormsModule, ClipTheatreComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="gallery-page">
@@ -46,47 +46,101 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       <div class="toolbar card">
         <div class="filters">
           <input class="input sm-w" type="search" placeholder="Search prompts/notes..." [ngModel]="search()" (ngModelChange)="onSearch($event)" data-testid="gallery-search" />
-          <select class="input sm-w" aria-label="Filter by tag" [ngModel]="tagFilter()" (ngModelChange)="setTag($event)">
-            <option value="">All Tags</option>
-            @for (t of tags(); track t.id) {
-              <option [value]="t.name">{{ t.name }}</option>
+          <div class="seg-toggle" role="group" aria-label="Filter by media type">
+            <button type="button" class="btn sm" [class.primary]="mediaTypeFilter() === ''" data-testid="gallery-media-all" (click)="setMediaType('')">All</button>
+            <button type="button" class="btn sm" [class.primary]="mediaTypeFilter() === 'Video'" data-testid="gallery-media-Video" (click)="setMediaType('Video')">Video</button>
+            <button type="button" class="btn sm" [class.primary]="mediaTypeFilter() === 'Image'" data-testid="gallery-media-Image" (click)="setMediaType('Image')">Still</button>
+          </div>
+
+          <div class="popover-anchor">
+            <button
+              type="button"
+              class="btn sm"
+              [class.primary]="showFiltersPopover() || activePopoverFilterCount() > 0"
+              data-testid="gallery-filters-btn"
+              (click)="showFiltersPopover.set(!showFiltersPopover())">
+              Filters@if (activePopoverFilterCount() > 0) { ({{ activePopoverFilterCount() }}) }
+            </button>
+
+            @if (showFiltersPopover()) {
+              <div class="card filters-popover" data-testid="gallery-filters-popover">
+                <div class="popover-grid">
+                  <div class="field">
+                    <label for="gal-tag">Tag</label>
+                    <select id="gal-tag" class="input" aria-label="Filter by tag" [ngModel]="tagFilter()" (ngModelChange)="setTag($event)">
+                      <option value="">All Tags</option>
+                      @for (t of tags(); track t.id) {
+                        <option [value]="t.name">{{ t.name }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-col">Collection</label>
+                    <select id="gal-col" class="input" aria-label="Filter by collection" [ngModel]="collectionFilter()" (ngModelChange)="setCollection($event)">
+                      <option value="">All Collections</option>
+                      @for (c of collections(); track c.id) {
+                        <option [value]="c.id">{{ c.name }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-kit">Material Kit</label>
+                    <select id="gal-kit" class="input" aria-label="Filter by material kit" [ngModel]="kitFilter()" (ngModelChange)="setKitFilter($event)">
+                      <option value="">All Material Kits</option>
+                      @for (k of materialKits(); track k.id) {
+                        <option [value]="k.id">{{ k.nameEn }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-scene">Scene Board</label>
+                    <select id="gal-scene" class="input" aria-label="Filter by scene board" data-testid="gallery-scene-filter" [ngModel]="sceneBoardFilter()" (ngModelChange)="setSceneBoardFilter($event)">
+                      <option value="">All Scene Boards</option>
+                      @for (sb of sceneBoards(); track sb.id) {
+                        <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-arch">Shot Archetype</label>
+                    <select id="gal-arch" class="input" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
+                      <option value="">All Archetypes</option>
+                      @for (a of archetypes; track a.value) {
+                        <option [value]="a.value">{{ a.label }}</option>
+                      }
+                    </select>
+                  </div>
+                  <div class="field">
+                    <label for="gal-aspect">Card Aspect</label>
+                    <select id="gal-aspect" class="input" aria-label="Gallery card aspect" data-testid="gallery-aspect-select" [ngModel]="aspectMode()" (ngModelChange)="aspectMode.set($event)">
+                      <option value="9:16">9:16 Vertical</option>
+                      <option value="auto">Auto Aspect</option>
+                      <option value="16:9">16:9 Widescreen</option>
+                    </select>
+                  </div>
+                </div>
+                <div class="popover-foot">
+                  @if (showCollectionForm()) {
+                    <div class="inline-collection-form" data-testid="collection-popover">
+                      <input
+                        class="input sm-w"
+                        aria-label="New collection name"
+                        data-testid="new-collection-input"
+                        [ngModel]="newCollectionName()"
+                        (ngModelChange)="newCollectionName.set($event)"
+                        (keydown.enter)="submitCollection()"
+                        placeholder="Collection name..." />
+                      <button type="button" class="btn sm primary" data-testid="save-collection-btn" (click)="submitCollection()">Create</button>
+                      <button type="button" class="btn sm" (click)="cancelCollection()">Cancel</button>
+                    </div>
+                  } @else {
+                    <button type="button" class="btn sm" data-testid="new-collection-btn" (click)="openCollectionForm()">+ Collection</button>
+                  }
+                  <button type="button" class="btn sm" (click)="showFiltersPopover.set(false)">Done</button>
+                </div>
+              </div>
             }
-          </select>
-          <select class="input sm-w" aria-label="Filter by collection" [ngModel]="collectionFilter()" (ngModelChange)="setCollection($event)">
-            <option value="">All Collections</option>
-            @for (c of collections(); track c.id) {
-              <option [value]="c.id">{{ c.name }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by material kit" [ngModel]="kitFilter()" (ngModelChange)="setKitFilter($event)">
-            <option value="">All Material Kits</option>
-            @for (k of materialKits(); track k.id) {
-              <option [value]="k.id">{{ k.nameEn }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by scene board" data-testid="gallery-scene-filter" [ngModel]="sceneBoardFilter()" (ngModelChange)="setSceneBoardFilter($event)">
-            <option value="">All Scene Boards</option>
-            @for (sb of sceneBoards(); track sb.id) {
-              <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
-            <option value="">All Archetypes</option>
-            @for (a of archetypes; track a.value) {
-              <option [value]="a.value">{{ a.label }}</option>
-            }
-          </select>
-          <select class="input sm-w" aria-label="Filter by media type" data-testid="gallery-media-filter" [ngModel]="mediaTypeFilter()" (ngModelChange)="setMediaType($event)">
-            <option value="">All Media</option>
-            <option value="Video">Videos</option>
-            <option value="Image">Images (T2I)</option>
-          </select>
-          <select class="input sm-w" aria-label="Gallery card aspect" data-testid="gallery-aspect-select" [ngModel]="aspectMode()" (ngModelChange)="aspectMode.set($event)">
-            <option value="9:16">9:16 Vertical</option>
-            <option value="auto">Auto Aspect</option>
-            <option value="16:9">16:9 Widescreen</option>
-          </select>
-          <button type="button" class="btn sm" (click)="createCollection()">+ Collection</button>
+          </div>
         </div>
 
         @if (selectedIds().length > 0) {
@@ -96,6 +150,17 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             <button type="button" class="btn sm" (click)="bulkStatus('Approved')">Approve</button>
             <button type="button" class="btn sm" (click)="bulkStatus('Archived')">Archive</button>
             <button type="button" class="btn sm" (click)="clearSelection()">Clear</button>
+          </div>
+        }
+
+        @if (activeFilterChips().length > 0) {
+          <div class="active-chips" data-testid="active-filter-chips">
+            @for (chip of activeFilterChips(); track chip.key) {
+              <button type="button" class="badge accent chip-btn" (click)="clearFilterChip(chip.key)">
+                {{ chip.label }} ×
+              </button>
+            }
+            <button type="button" class="btn sm" data-testid="clear-all-filters-btn" (click)="clearAllFilters()">Clear all</button>
           </div>
         }
       </div>
@@ -129,7 +194,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 }
                 <span class="status-pill badge">{{ c.status }}</span>
                 <label class="select-box" (click)="$event.stopPropagation()">
-                  <input type="checkbox" [checked]="isSelected(c.id)" (change)="toggleSelect(c.id, $event)" />
+                  <input type="checkbox" aria-label="Select clip" [checked]="isSelected(c.id)" (change)="toggleSelect(c.id, $event)" />
                 </label>
               </div>
               <div class="clip-meta">
@@ -158,149 +223,43 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       }
 
       <!-- Full-screen Theatre & Triage Modal -->
-      @if (theatreClip(); as clip) {
-        <div class="theatre-backdrop" data-testid="theatre-modal" (click)="closeTheatre()">
-          <div class="theatre-dialog" (click)="$event.stopPropagation()">
-            <div class="theatre-media">
-              @if (clip.mediaType === 'Image') {
-                <img
-                  class="theatre-img"
-                  data-testid="theatre-image"
-                  [src]="clip.mediaUrl || clip.videoUrl"
-                  [alt]="clip.prompt || 'Generated concept image'" />
-              } @else {
-                <video
-                  #theatreVideo
-                  [src]="clip.videoUrl"
-                  [poster]="clip.posterUrl"
-                  controls
-                  autoplay
-                  loop
-                  playsinline>
-                </video>
-              }
-              <div class="theatre-nav">
-                <button type="button" class="btn sm" (click)="stepTheatre(-1)" [disabled]="theatreIndex() <= 0">← Prev (k)</button>
-                <span class="muted">{{ theatreIndex() + 1 }} / {{ clips().length }}</span>
-                <button type="button" class="btn sm" (click)="stepTheatre(1)" [disabled]="theatreIndex() >= clips().length - 1">Next (j) →</button>
-              </div>
-            </div>
-
-            <div class="theatre-side">
-              <div class="side-head">
-                <span class="badge accent" data-testid="theatre-status">{{ clip.status }}</span>
-                <div class="head-actions">
-                  <button type="button" class="btn sm" (click)="showHelp.set(!showHelp())" title="Keyboard shortcuts">?</button>
-                  <button type="button" class="btn sm" (click)="closeTheatre()">Close (Esc)</button>
-                </div>
-              </div>
-
-              @if (showHelp()) {
-                <div class="help-box">
-                  <div><kbd>j</kbd>/<kbd>k</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Navigate</div>
-                  <div><kbd>Space</kbd> Play/Pause · <kbd>z</kbd> Undo status</div>
-                  <div><kbd>s</kbd> Star · <kbd>a</kbd> Approve · <kbd>p</kbd> Publish · <kbd>x</kbd> Archive · <kbd>i</kbd> Inbox</div>
-                  <div><kbd>r</kbd> Re-run new seed · <kbd>f</kbd> Extract frame</div>
-                </div>
-              }
-
-              <div class="triage-btns">
-                <button type="button" class="btn sm" (click)="setClipStatus(clip, 'Starred')">★ Star (s)</button>
-                <button type="button" class="btn sm primary" (click)="setClipStatus(clip, 'Approved')">✓ Approve (a)</button>
-                <button type="button" class="btn sm" (click)="setClipStatus(clip, 'Published')">↗ Publish (p)</button>
-                <button type="button" class="btn sm danger" (click)="setClipStatus(clip, 'Archived')">Archive (x)</button>
-                @if (undoStack().length > 0) {
-                  <button type="button" class="btn sm" (click)="undoStatus()">Undo (z)</button>
-                }
-              </div>
-
-              <div class="loop-btns">
-                <button type="button" class="btn sm" data-testid="rerun-btn" (click)="rerun(clip)">↻ Re-run New Seed (r)</button>
-                @if (clip.mediaType !== 'Image') {
-                  <button type="button" class="btn sm" data-testid="extract-frame-btn" (click)="extractFrame(clip)">⊞ Extract Frame (f)</button>
-                }
-                @if (clip.mediaType === 'Image') {
-                  <button type="button" class="btn sm primary" data-testid="promote-asset-btn" (click)="promoteToAsset(clip)">↗ Promote to I2V Asset</button>
-                }
-                @if (promotedAssetId(); as aid) {
-                  <button type="button" class="btn sm" (click)="useFrameInCompose(aid)">Use in Compose →</button>
-                }
-              </div>
-              @if (actionMsg()) {
-                <div class="badge ok" data-testid="theatre-action-msg">{{ actionMsg() }}</div>
-              }
-
-              <div class="field">
-                <label for="clip-tags">Tags (comma separated)</label>
-                <div class="inline-row">
-                  <input id="clip-tags" class="input" [ngModel]="tagsDraft()" (ngModelChange)="tagsDraft.set($event)" />
-                  <button type="button" class="btn sm" (click)="saveTags(clip)">Save</button>
-                </div>
-              </div>
-
-              <div class="field">
-                <label for="clip-note">Note / Published URL</label>
-                <input id="clip-note" class="input" [ngModel]="noteDraft()" (ngModelChange)="noteDraft.set($event)" placeholder="Social caption or notes..." />
-                <button type="button" class="btn sm" (click)="saveNote(clip)">Save Note</button>
-              </div>
-
-              <div class="field">
-                <label>Reel Factory Tagging (Material Kit & Archetype)</label>
-                <select class="input" aria-label="Clip Material Kit" [ngModel]="kitDraft()" (ngModelChange)="kitDraft.set($event)">
-                  <option value="">(None)</option>
-                  @for (k of materialKits(); track k.id) {
-                    <option [value]="k.id">{{ k.nameEn }}</option>
-                  }
-                </select>
-                <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
-                  <option value="">(None)</option>
-                  @for (a of archetypes; track a.value) {
-                    <option [value]="a.value">{{ a.label }}</option>
-                  }
-                </select>
-                <input class="input" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
-                <button type="button" class="btn sm" data-testid="save-reel-meta-btn" (click)="saveReelMeta(clip)">Save Reel Tag</button>
-              </div>
-
-              <div class="field">
-                <label>Film Scene Board & Shot Code</label>
-                <select class="input" aria-label="Clip Scene Board" [ngModel]="sceneBoardDraft()" (ngModelChange)="sceneBoardDraft.set($event)">
-                  <option value="">(None)</option>
-                  @for (sb of sceneBoards(); track sb.id) {
-                    <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
-                  }
-                </select>
-                <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
-                <button type="button" class="btn sm" data-testid="save-scene-meta-btn" (click)="saveSceneMeta(clip)">Save Scene Tag</button>
-              </div>
-
-              @if (provenance(); as prov) {
-                <div class="prov-box" data-testid="provenance-panel">
-                  <h4>Provenance</h4>
-                  <div class="prov-row"><strong>Template:</strong> {{ prov['templateKey'] }} v{{ prov['templateVersion'] }}</div>
-                  <div class="prov-row"><strong>Seed:</strong> {{ prov['seed'] }}</div>
-                  <div class="prov-row"><strong>Prompt:</strong> {{ prov['prompt'] }}</div>
-                  @if (prov['parentClipId']) {
-                    <div class="prov-row"><strong>Parent Clip:</strong> {{ prov['parentClipId'] }}</div>
-                  }
-                  <details>
-                    <summary>Frozen Workflow JSON</summary>
-                    <pre>{{ prov['resolvedWorkflow'] | json }}</pre>
-                  </details>
-                </div>
-              }
-            </div>
-          </div>
-        </div>
-      }
+      <app-clip-theatre
+        [clips]="clips()"
+        [activeClipId]="theatreClipId()"
+        [materialKits]="materialKits()"
+        [sceneBoards]="sceneBoards()"
+        [sequences]="sequences()"
+        (closed)="closeTheatre()"
+        (clipIdChange)="theatreClipId.set($event)"
+        (clipUpdated)="onTheatreClipUpdated($event)"
+        (statusChanged)="refreshStatusCounts()"
+        (metadataSaved)="loadMeta()"
+        (dirtyChange)="theatreDirty.set($event)" />
     </div>
   `,
   styles: [`
     .gallery-page { display: flex; flex-direction: column; gap: 12px; }
     .tabs { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .count { opacity: 0.75; font-size: 11px; }
-    .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .toolbar { display: flex; flex-direction: column; gap: 10px; align-items: stretch; }
     .filters, .bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .seg-toggle { display: inline-flex; gap: 4px; }
+    .popover-anchor { position: relative; }
+    .filters-popover {
+      position: absolute; top: calc(100% + 6px); left: 0; z-index: 60;
+      width: min(560px, 90vw); display: flex; flex-direction: column; gap: 10px;
+      box-shadow: 0 12px 32px rgba(0, 0, 0, 0.55);
+    }
+    .popover-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    @media (max-width: 600px) { .popover-grid { grid-template-columns: 1fr; } }
+    .popover-foot { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .active-chips { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .chip-btn { cursor: pointer; }
+    .inline-collection-form { display: inline-flex; align-items: center; gap: 6px; }
+    .sticky-save-bar {
+      position: sticky; bottom: 0; background: var(--surface); padding: 8px 0;
+      border-top: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; gap: 8px;
+    }
     .sm-w { width: 180px; }
     .clip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
     .clip-card { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -317,45 +276,19 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .tags { display: flex; flex-wrap: wrap; gap: 4px; }
     .load-more { display: flex; justify-content: center; padding: 10px; }
     .empty { color: var(--muted); text-align: center; padding: 32px; }
-
-    .theatre-backdrop {
-      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.82); z-index: 100;
-      display: grid; place-items: center; padding: 20px;
-    }
-    .theatre-dialog {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-      width: min(1180px, 100%); max-height: 92vh; display: grid; grid-template-columns: 1fr 380px; overflow: hidden;
-    }
-    @media (max-width: 900px) { .theatre-dialog { grid-template-columns: 1fr; overflow-y: auto; } }
-    .theatre-media { background: #000; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; }
-    .theatre-media video, .theatre-media img.theatre-img { max-height: 76vh; width: 100%; object-fit: contain; }
-    .theatre-nav { display: flex; justify-content: space-between; align-items: center; padding-top: 8px; }
-    .theatre-side { padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; border-left: 1px solid var(--border); }
-    .side-head { display: flex; justify-content: space-between; align-items: center; }
-    .head-actions { display: flex; gap: 6px; }
-    .triage-btns, .loop-btns { display: flex; flex-wrap: wrap; gap: 6px; }
-    .inline-row { display: flex; gap: 6px; }
-    .field { display: flex; flex-direction: column; gap: 4px; label { font-size: 11px; color: var(--muted); font-weight: 600; } }
-    .help-box { background: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border); }
-    kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
-    .prov-box { background: var(--bg); padding: 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 12px; }
-    .prov-box h4 { margin: 0 0 6px; }
-    .prov-row { margin-bottom: 4px; word-break: break-word; }
-    .prov-box pre { max-height: 200px; overflow: auto; font-size: 11px; }
-    .muted { color: var(--muted); font-size: 12px; }
   `],
 })
-export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
+export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
-  private readonly router = inject(Router);
+  private readonly fb = inject(StudioFeedbackService);
 
   @ViewChildren('clipVideo') videoEls!: QueryList<ElementRef<HTMLVideoElement>>;
-  @ViewChildren('theatreVideo') theatreVideoEls!: QueryList<ElementRef<HTMLVideoElement>>;
 
   private observer?: IntersectionObserver;
   private subs = new Subscription();
   private lastSelectedIndex: number | null = null;
+  private searchTimer?: ReturnType<typeof setTimeout>;
 
   readonly statusTabs = [
     { label: 'All', value: '' },
@@ -382,30 +315,45 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly collections = signal<{ id: string; name: string }[]>([]);
   readonly materialKits = signal<MaterialKit[]>([]);
   readonly sceneBoards = signal<SceneBoard[]>([]);
+  readonly sequences = signal<FilmSequenceSummary[]>([]);
   readonly archetypes = SHOT_ARCHETYPES;
   readonly selectedIds = signal<string[]>([]);
 
   readonly theatreClipId = signal<string | null>(null);
-  readonly theatreIndex = computed(() => {
-    const id = this.theatreClipId();
-    return id ? this.clips().findIndex(c => c.id === id) : -1;
+  readonly theatreDirty = signal(false);
+  readonly showFiltersPopover = signal(false);
+  readonly showCollectionForm = signal(false);
+  readonly newCollectionName = signal('');
+
+  readonly activePopoverFilterCount = computed(() =>
+    [this.tagFilter(), this.collectionFilter(), this.kitFilter(), this.sceneBoardFilter(), this.archetypeFilter()]
+      .filter(Boolean).length
+  );
+
+  readonly activeFilterChips = computed(() => {
+    const chips: { key: string; label: string }[] = [];
+    if (this.tagFilter()) chips.push({ key: 'tag', label: `Tag: ${this.tagFilter()}` });
+    if (this.collectionFilter()) {
+      const col = this.collections().find(c => c.id === this.collectionFilter());
+      chips.push({ key: 'collection', label: `Collection: ${col?.name ?? this.collectionFilter()}` });
+    }
+    if (this.kitFilter()) {
+      const kit = this.materialKits().find(k => k.id === this.kitFilter());
+      chips.push({ key: 'kit', label: `Kit: ${kit?.nameEn ?? this.kitFilter()}` });
+    }
+    if (this.sceneBoardFilter()) {
+      const sb = this.sceneBoards().find(s => s.id === this.sceneBoardFilter());
+      chips.push({ key: 'scene', label: `Scene: ${sb ? `${sb.sceneNumber} ${sb.title}` : this.sceneBoardFilter()}` });
+    }
+    if (this.archetypeFilter()) {
+      chips.push({ key: 'archetype', label: `Archetype: ${this.archetypeFilter()}` });
+    }
+    return chips;
   });
-  readonly theatreClip = computed(() => {
-    const id = this.theatreClipId();
-    return id ? (this.clips().find(c => c.id === id) ?? null) : null;
-  });
-  readonly provenance = signal<Record<string, unknown> | null>(null);
-  readonly tagsDraft = signal('');
-  readonly noteDraft = signal('');
-  readonly kitDraft = signal('');
-  readonly archetypeDraft = signal('');
-  readonly cueDraft = signal('');
-  readonly sceneBoardDraft = signal('');
-  readonly shotCodeDraft = signal('');
-  readonly actionMsg = signal('');
-  readonly promotedAssetId = signal<string | null>(null);
-  readonly showHelp = signal(false);
-  readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
+
+  isDirty(): boolean {
+    return this.theatreDirty();
+  }
 
   ngOnInit(): void {
     this.loadClips();
@@ -457,6 +405,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.api.getCollections().subscribe(c => this.collections.set(c));
     this.api.getMaterialKits().subscribe(k => this.materialKits.set(k));
     this.api.getSceneBoards().subscribe(s => this.sceneBoards.set(s));
+    this.api.getFilmSequences().subscribe(seq => this.sequences.set(seq));
   }
 
   loadClips(cursor?: string): void {
@@ -496,7 +445,8 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
 
   onSearch(q: string): void {
     this.search.set(q);
-    this.loadClips();
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.loadClips(), 250);
   }
 
   setTag(t: string): void {
@@ -529,6 +479,26 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     this.loadClips();
   }
 
+  clearFilterChip(key: string): void {
+    switch (key) {
+      case 'tag': this.tagFilter.set(''); break;
+      case 'collection': this.collectionFilter.set(''); break;
+      case 'kit': this.kitFilter.set(''); break;
+      case 'scene': this.sceneBoardFilter.set(''); break;
+      case 'archetype': this.archetypeFilter.set(''); break;
+    }
+    this.loadClips();
+  }
+
+  clearAllFilters(): void {
+    this.tagFilter.set('');
+    this.collectionFilter.set('');
+    this.kitFilter.set('');
+    this.sceneBoardFilter.set('');
+    this.archetypeFilter.set('');
+    this.loadClips();
+  }
+
   cardAspectRatio(clip: OutputClip): string {
     const mode = this.aspectMode();
     if (mode === '16:9') return '16 / 9';
@@ -536,10 +506,27 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     return '9 / 16';
   }
 
-  createCollection(): void {
-    const name = window.prompt('Collection name:');
-    if (!name?.trim()) return;
-    this.api.createCollection(name.trim()).subscribe(() => this.loadMeta());
+  openCollectionForm(): void {
+    this.newCollectionName.set('');
+    this.showCollectionForm.set(true);
+  }
+
+  cancelCollection(): void {
+    this.showCollectionForm.set(false);
+    this.newCollectionName.set('');
+  }
+
+  submitCollection(): void {
+    const name = this.newCollectionName().trim();
+    if (!name) return;
+    this.api.createCollection(name).subscribe({
+      next: () => {
+        this.fb.ok(`Created collection "${name}"`);
+        this.cancelCollection();
+        this.loadMeta();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to create collection')),
+    });
   }
 
   isSelected(id: string): boolean {
@@ -564,9 +551,12 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   bulkStatus(status: OutputClip['status']): void {
-    this.api.bulkClips({ ids: this.selectedIds(), status }).subscribe(() => {
-      this.clearSelection();
-      this.loadClips();
+    this.api.bulkClips({ ids: this.selectedIds(), status }).subscribe({
+      next: () => {
+        this.clearSelection();
+        this.loadClips();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to update selected clips')),
     });
   }
 
@@ -574,157 +564,18 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     const clip = this.clips()[index];
     if (!clip) return;
     this.theatreClipId.set(clip.id);
-    this.actionMsg.set('');
-    this.promotedAssetId.set(null);
-    this.loadTheatreDetails();
   }
 
   closeTheatre(): void {
     this.theatreClipId.set(null);
-    this.provenance.set(null);
-    this.promotedAssetId.set(null);
+    this.theatreDirty.set(false);
   }
 
-  stepTheatre(delta: number): void {
-    const cur = this.theatreIndex();
-    if (cur < 0) return;
-    const next = cur + delta;
-    if (next >= 0 && next < this.clips().length) {
-      this.theatreClipId.set(this.clips()[next].id);
-      this.actionMsg.set('');
-      this.promotedAssetId.set(null);
-      this.loadTheatreDetails();
-    }
+  onTheatreClipUpdated(updated: OutputClip): void {
+    this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
   }
 
-  private loadTheatreDetails(): void {
-    const clip = this.theatreClip();
-    if (!clip) return;
-    this.tagsDraft.set(clip.tags.join(', '));
-    this.noteDraft.set(clip.note ?? '');
-    this.kitDraft.set(clip.materialKitId ?? '');
-    this.archetypeDraft.set(clip.shotArchetype ?? '');
-    this.cueDraft.set(clip.visualCueSummary ?? '');
-    this.sceneBoardDraft.set(clip.sceneBoardId ?? '');
-    this.shotCodeDraft.set(clip.shotCode ?? '');
-    this.api.getClipProvenance(clip.id).subscribe(p => this.provenance.set(p));
-  }
-
-  setClipStatus(clip: OutputClip, status: OutputClip['status']): void {
-    const prevStatus = clip.status;
-    this.undoStack.update(s => [...s, { clipId: clip.id, prevStatus }]);
-    this.api.patchClip(clip.id, { status }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.api.getClips({ status: this.statusFilter() || undefined }).subscribe(res => this.statusCounts.set(res.statusCounts ?? {}));
-    });
-  }
-
-  undoStatus(): void {
-    const stack = this.undoStack();
-    if (stack.length === 0) return;
-    const last = stack[stack.length - 1];
-    this.undoStack.set(stack.slice(0, -1));
-    this.api.patchClip(last.clipId, { status: last.prevStatus }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.loadClips();
-    });
-  }
-
-  saveTags(clip: OutputClip): void {
-    const tags = this.tagsDraft().split(',').map(s => s.trim()).filter(Boolean);
-    this.api.patchClip(clip.id, { tags }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.loadMeta();
-      this.actionMsg.set('Tags saved');
-    });
-  }
-
-  saveNote(clip: OutputClip): void {
-    this.api.patchClip(clip.id, { note: this.noteDraft() }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.actionMsg.set('Note saved');
-    });
-  }
-
-  saveReelMeta(clip: OutputClip): void {
-    this.api.patchClip(clip.id, {
-      materialKitId: this.kitDraft() || undefined,
-      clearMaterialKit: !this.kitDraft(),
-      shotArchetype: this.archetypeDraft() || undefined,
-      clearShotArchetype: !this.archetypeDraft(),
-      visualCueSummary: this.cueDraft(),
-    }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.actionMsg.set('Reel tag saved');
-    });
-  }
-
-  saveSceneMeta(clip: OutputClip): void {
-    this.api.patchClip(clip.id, {
-      sceneBoardId: this.sceneBoardDraft() || undefined,
-      clearSceneBoard: !this.sceneBoardDraft(),
-      shotCode: this.shotCodeDraft(),
-    }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.actionMsg.set('Scene tag saved');
-    });
-  }
-
-  rerun(clip: OutputClip): void {
-    this.api.rerunClip(clip.id, 'new').subscribe(() => {
-      this.actionMsg.set('Re-run queued with new seed');
-    });
-  }
-
-  extractFrame(clip: OutputClip): void {
-    if (clip.mediaType === 'Image') return;
-    const vid = this.theatreVideoEls?.first?.nativeElement;
-    const atMs = vid ? Math.round(vid.currentTime * 1000) : 0;
-    this.api.extractFrame(clip.id, atMs).subscribe(asset => {
-      this.promotedAssetId.set(asset.id);
-      this.actionMsg.set(`Extracted frame ${asset.originalFileName}`);
-    });
-  }
-
-  promoteToAsset(clip: OutputClip): void {
-    this.api.promoteClipToAsset(clip.id).subscribe(asset => {
-      this.promotedAssetId.set(asset.id);
-      this.actionMsg.set(`Promoted to asset ${asset.originalFileName}`);
-    });
-  }
-
-  useFrameInCompose(assetId: string): void {
-    this.router.navigate(['/compose'], { queryParams: { startAssetId: assetId } });
-  }
-
-  @HostListener('window:keydown', ['$event'])
-  onKeyDown(ev: KeyboardEvent): void {
-    const clip = this.theatreClip();
-    if (!clip) return;
-    const tag = (ev.target as HTMLElement)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
-    switch (ev.key) {
-      case 'Escape': this.closeTheatre(); break;
-      case 'ArrowRight':
-      case 'j': this.stepTheatre(1); break;
-      case 'ArrowLeft':
-      case 'k': this.stepTheatre(-1); break;
-      case ' ': {
-        ev.preventDefault();
-        const vid = this.theatreVideoEls?.first?.nativeElement;
-        if (vid) vid.paused ? vid.play().catch(() => {}) : vid.pause();
-        break;
-      }
-      case 's': this.setClipStatus(clip, 'Starred'); break;
-      case 'a': this.setClipStatus(clip, 'Approved'); break;
-      case 'p': this.setClipStatus(clip, 'Published'); break;
-      case 'x': this.setClipStatus(clip, 'Archived'); break;
-      case 'i': this.setClipStatus(clip, 'Inbox'); break;
-      case 'z': this.undoStatus(); break;
-      case 'r': this.rerun(clip); break;
-      case 'f': this.extractFrame(clip); break;
-      case '?': this.showHelp.update(v => !v); break;
-    }
+  refreshStatusCounts(): void {
+    this.api.getClips({ status: this.statusFilter() || undefined }).subscribe(res => this.statusCounts.set(res.statusCounts ?? {}));
   }
 }

@@ -37,6 +37,7 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
     await page.goto('/material-kits');
     await expect(page.getByTestId('server-badge')).toContainText('Connected');
 
+    await page.getByTestId('new-kit-btn').click();
     await page.getByTestId('kit-name-en').fill('Calacatta Gold Quartz');
     await page.getByTestId('kit-name-fa').fill('کوارتز کالاکاتا گلد');
     await page.getByTestId('kit-selling-points').fill('ضد خش و ضد لک\nمقاوم در برابر حرارت\nنصب بدون درز');
@@ -85,6 +86,7 @@ test.describe('Reel Factory End-to-End (Material Kits → 15s Silent Reel → El
 
     // 4. Selective AI Upscale -> wait for HD Upscaled badge
     await expect(page.getByTestId('reel-slot-0').getByTestId('slot-upscale-badge')).toContainText('Raw');
+    await page.getByTestId('reel-settings-toggle').click();
     await page.getByTestId('upscale-tpl-select').selectOption(tpl.id);
     await page.getByTestId('upscale-clips-btn').click();
     await expect(page.getByTestId('reel-msg')).toContainText('Queued 6 upscale job(s)');

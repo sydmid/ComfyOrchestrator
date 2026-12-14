@@ -230,13 +230,25 @@ public static partial class MaterialKitEndpoints
             return Results.Ok(ToDto(kit, cov, assetCount));
         });
 
-        group.MapDelete("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>
+        group.MapDelete("/{id:guid}", async (Guid id, StudioDbContext db, IOptions<StorageOptions> storage, CancellationToken ct) =>
         {
             var kit = await db.MaterialKits.FirstOrDefaultAsync(k => k.Id == id, ct);
             if (kit is null) return Results.NotFound();
 
+            var reelIds = await db.ReelDrafts.AsNoTracking()
+                .Where(r => r.MaterialKitId == id)
+                .Select(r => r.Id)
+                .ToListAsync(ct);
+
             db.MaterialKits.Remove(kit);
             await db.SaveChangesAsync(ct);
+
+            var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
+            foreach (var reelId in reelIds)
+            {
+                var reelDir = Path.Combine(mediaRoot, "reels", reelId.ToString("N"));
+                try { if (Directory.Exists(reelDir)) Directory.Delete(reelDir, recursive: true); } catch { /* best-effort */ }
+            }
             return Results.NoContent();
         });
 
@@ -343,7 +355,14 @@ public static partial class MaterialKitEndpoints
 
                     try
                     {
-                        TemplateBinder.Bind(JsonNode.Parse(activeTpl.WorkflowJson)!.AsObject(), activeDesc, resolvedParams, mediaRefs);
+                        try
+                        {
+                            TemplateBinder.Bind(JsonNode.Parse(activeTpl.WorkflowJson)!.AsObject(), activeDesc, resolvedParams, mediaRefs);
+                        }
+                        catch (TemplateBindException ex)
+                        {
+                            return Results.BadRequest(new { error = ex.Message });
+                        }
                     }
                     catch (TemplateBindException ex)
                     {
@@ -485,10 +504,16 @@ public static partial class MaterialKitEndpoints
                 var comparisonClaim = NullIfBlank(Col("ComparisonClaimFa"));
                 var ctaFa = NullIfBlank(Col("CtaTextFa"));
 
-                var sellingPoints = new[] { hookClaim, durabilityClaim, useCaseClaim, luxuryClaim, comparisonClaim }
-                    .Where(x => !string.IsNullOrWhiteSpace(x))
-                    .Cast<string>()
-                    .ToList();
+                var explicitSellingPoints = NullIfBlank(Col("SellingPoints"));
+                var sellingPoints = explicitSellingPoints is not null
+                    ? explicitSellingPoints
+                        .Split(['|', ';', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .ToList()
+                    : new[] { hookClaim, durabilityClaim, useCaseClaim, luxuryClaim, comparisonClaim }
+                        .Where(x => !string.IsNullOrWhiteSpace(x))
+                        .Cast<string>()
+                        .ToList();
 
                 if (existingBySlug.TryGetValue(slug, out var existing))
                 {
@@ -647,7 +672,14 @@ public static partial class MaterialKitEndpoints
                         if (activeMediaBinding is not null && boundAsset is not null)
                             mediaRefs[activeMediaBinding.Name] = [$"{boundAsset.Id:N}.png"];
 
-                        TemplateBinder.Bind(JsonNode.Parse(activeTpl.WorkflowJson)!.AsObject(), activeDesc, resolvedParams, mediaRefs);
+                        try
+                        {
+                            TemplateBinder.Bind(JsonNode.Parse(activeTpl.WorkflowJson)!.AsObject(), activeDesc, resolvedParams, mediaRefs);
+                        }
+                        catch (TemplateBindException ex)
+                        {
+                            return Results.BadRequest(new { error = ex.Message });
+                        }
 
                         maxOrder += 1024L;
                         var job = new Job
