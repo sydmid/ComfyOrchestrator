@@ -46,8 +46,8 @@ public sealed class OrchestratorPipelineTests : IAsyncLifetime
                 b.UseSetting("Queue:SubmitRetryDelayMs", "50");
                 b.UseSetting("Queue:JobTimeoutSeconds", jobTimeoutSec.ToString());
                 b.UseSetting("Queue:AutoPauseAfterConsecutiveFailures", autoPauseThreshold.ToString());
-                b.UseSetting("Media:FfmpegPath", "tools/ffmpeg/ffmpeg.exe");
-                b.UseSetting("Media:FfprobePath", "tools/ffmpeg/ffprobe.exe");
+                b.UseSetting("Media:FfmpegPath", OperatingSystem.IsWindows() ? "tools/ffmpeg/ffmpeg.exe" : "ffmpeg");
+                b.UseSetting("Media:FfprobePath", OperatingSystem.IsWindows() ? "tools/ffmpeg/ffprobe.exe" : "ffprobe");
             });
     }
 

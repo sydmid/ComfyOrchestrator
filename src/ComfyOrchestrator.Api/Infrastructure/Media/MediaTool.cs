@@ -218,7 +218,10 @@ public sealed class FfmpegMediaTool(
         }
 
         // If a relative path (e.g. tools/ffmpeg/ffmpeg.exe) wasn't found, fall back to bare executable name on PATH
-        return Path.GetFileName(configured);
+        var fileName = Path.GetFileName(configured);
+        if (!OperatingSystem.IsWindows() && fileName.EndsWith(".exe", StringComparison.OrdinalIgnoreCase))
+            fileName = Path.GetFileNameWithoutExtension(fileName);
+        return fileName;
     }
 
     private static double ParseFps(string? frac)

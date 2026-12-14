@@ -32,8 +32,8 @@ public sealed class GalleryAndTriageIntegrationTests : IAsyncLifetime
                 b.UseSetting("ComfyUi:HeartbeatSeconds", "1");
                 b.UseSetting("Queue:IdleWakeMs", "100");
                 b.UseSetting("Queue:PollIntervalMs", "100");
-                b.UseSetting("Media:FfmpegPath", "tools/ffmpeg/ffmpeg.exe");
-                b.UseSetting("Media:FfprobePath", "tools/ffmpeg/ffprobe.exe");
+                b.UseSetting("Media:FfmpegPath", OperatingSystem.IsWindows() ? "tools/ffmpeg/ffmpeg.exe" : "ffmpeg");
+                b.UseSetting("Media:FfprobePath", OperatingSystem.IsWindows() ? "tools/ffmpeg/ffprobe.exe" : "ffprobe");
             });
 
         _http = _factory.CreateClient();

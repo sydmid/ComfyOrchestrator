@@ -219,60 +219,83 @@ public sealed class GpuWorker(
         foreach (var job in stuck)
         {
             var latestRun = job.Runs.OrderByDescending(r => r.AttemptNo).FirstOrDefault();
-            if (job.State == JobState.PreparingAssets || latestRun is null)
+            try
             {
-                if (latestRun is not null && latestRun.State == JobRunState.Preparing)
+                if (job.State == JobState.PreparingAssets || latestRun is null)
+                {
+                    if (latestRun is not null && latestRun.State == JobRunState.Preparing)
+                        latestRun.State = JobRunState.Lost;
+                    RequeueOrFailLost(job, "Interrupted during PreparingAssets");
+                    await db.SaveChangesAsync(ct);
+                    await PublishJobChangedAsync(job, ct);
+                    continue;
+                }
+
+                HistoryEntryDto? hist = null;
+                try { hist = await comfyClient.GetHistoryAsync(latestRun.PromptId, ct); } catch { /* ignore */ }
+
+                if (hist is not null && hist.Completed)
+                {
+                    if (job.State != JobState.Ingesting)
+                        JobStateMachine.Transition(job, JobState.Ingesting, timeProvider);
+                    await db.SaveChangesAsync(ct);
+                    await ingest.IngestJobRunAsync(db, job, latestRun, hist, job.Template!, ct);
+                    continue;
+                }
+
+                if (hist is not null && hist.StatusStr == "error")
+                {
+                    await HandleExecutionFailureAsync(db, job, latestRun, hist.ErrorMessage ?? "Execution error", hist.ErrorType, hist.Traceback, ct);
+                    continue;
+                }
+
+                if (job.State == JobState.Ingesting)
+                {
+                    // No history entry found; mark run lost and requeue
                     latestRun.State = JobRunState.Lost;
-                RequeueOrFailLost(job, "Interrupted during PreparingAssets");
-                await db.SaveChangesAsync(ct);
-                await PublishJobChangedAsync(job, ct);
-                continue;
+                    RequeueOrFailLost(job, "Missing history during Ingesting recovery");
+                    await db.SaveChangesAsync(ct);
+                    await PublishJobChangedAsync(job, ct);
+                    continue;
+                }
+
+                // Check if still in ComfyUI queue
+                var inComfyQueue = queueState is not null &&
+                    (queueState.Running.Any(x => x.PromptId == latestRun.PromptId) ||
+                     queueState.Pending.Any(x => x.PromptId == latestRun.PromptId));
+
+                if (inComfyQueue)
+                {
+                    // Track and wait for completion
+                    await TrackAndCompleteAsync(db, ingest, job, latestRun, job.Template!, ct);
+                }
+                else
+                {
+                    latestRun.State = JobRunState.Lost;
+                    RequeueOrFailLost(job, "Prompt not found in ComfyUI queue or history on recovery");
+                    await db.SaveChangesAsync(ct);
+                    await PublishJobChangedAsync(job, ct);
+                }
             }
-
-            HistoryEntryDto? hist = null;
-            try { hist = await comfyClient.GetHistoryAsync(latestRun.PromptId, ct); } catch { /* ignore */ }
-
-            if (hist is not null && hist.Completed)
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
-                if (job.State != JobState.Ingesting)
-                    JobStateMachine.Transition(job, JobState.Ingesting, timeProvider);
-                await db.SaveChangesAsync(ct);
-                await ingest.IngestJobRunAsync(db, job, latestRun, hist, job.Template!, ct);
-                continue;
+                throw;
             }
-
-            if (hist is not null && hist.StatusStr == "error")
+            catch (Exception ex)
             {
-                await HandleExecutionFailureAsync(db, job, latestRun, hist.ErrorMessage ?? "Execution error", hist.ErrorType, hist.Traceback, ct);
-                continue;
-            }
-
-            if (job.State == JobState.Ingesting)
-            {
-                // No history entry found; mark run lost and requeue
-                latestRun.State = JobRunState.Lost;
-                RequeueOrFailLost(job, "Missing history during Ingesting recovery");
-                await db.SaveChangesAsync(ct);
-                await PublishJobChangedAsync(job, ct);
-                continue;
-            }
-
-            // Check if still in ComfyUI queue
-            var inComfyQueue = queueState is not null &&
-                (queueState.Running.Any(x => x.PromptId == latestRun.PromptId) ||
-                 queueState.Pending.Any(x => x.PromptId == latestRun.PromptId));
-
-            if (inComfyQueue)
-            {
-                // Track and wait for completion
-                await TrackAndCompleteAsync(db, ingest, job, latestRun, job.Template!, ct);
-            }
-            else
-            {
-                latestRun.State = JobRunState.Lost;
-                RequeueOrFailLost(job, "Prompt not found in ComfyUI queue or history on recovery");
-                await db.SaveChangesAsync(ct);
-                await PublishJobChangedAsync(job, ct);
+                logger.LogError(ex, "Error reconciling job {JobId} on startup", job.Id);
+                if (latestRun is not null && latestRun.State is not (JobRunState.Succeeded or JobRunState.Failed or JobRunState.Lost))
+                {
+                    latestRun.State = JobRunState.Failed;
+                    latestRun.FinishedAt = timeProvider.GetUtcNow();
+                    latestRun.ErrorMessage = ex.Message;
+                }
+                if (job.State is not (JobState.Completed or JobState.Failed or JobState.Cancelled))
+                {
+                    JobStateMachine.Transition(job, JobState.Failed, timeProvider, FailureKind.Unknown, ex.Message);
+                    await db.SaveChangesAsync(ct);
+                    await RecordFailureAndMaybePauseAsync(db, job, ct);
+                }
             }
         }
     }
