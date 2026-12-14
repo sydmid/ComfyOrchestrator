@@ -33,11 +33,14 @@ public sealed class MockComfyServerHandle : IAsyncDisposable
 
         // We can start the MockComfy assembly out-of-proc or host its endpoints; starting dotnet/exe is super clean,
         // OR even better, let's check if we can start the MockComfy.exe directly:
-        var mockExe = Path.Combine(exeDir, "ComfyOrchestrator.MockComfy.exe");
+        var mockExe = Path.Combine(exeDir, OperatingSystem.IsWindows() ? "ComfyOrchestrator.MockComfy.exe" : "ComfyOrchestrator.MockComfy");
+        var mockDll = Path.Combine(exeDir, "ComfyOrchestrator.MockComfy.dll");
+        var useApphost = File.Exists(mockExe);
+        var args = $"--urls={url} --Mock:StepDelayMs=10 --Mock:TotalSteps=6 --Mock:TimeScale=1.0";
         var psi = new System.Diagnostics.ProcessStartInfo
         {
-            FileName = mockExe,
-            Arguments = $"--urls={url} --Mock:StepDelayMs=10 --Mock:TotalSteps=6 --Mock:TimeScale=1.0",
+            FileName = useApphost ? mockExe : "dotnet",
+            Arguments = useApphost ? args : $"\"{mockDll}\" {args}",
             WorkingDirectory = exeDir,
             UseShellExecute = false,
             CreateNoWindow = true,
@@ -45,7 +48,7 @@ public sealed class MockComfyServerHandle : IAsyncDisposable
             RedirectStandardError = true
         };
         var proc = System.Diagnostics.Process.Start(psi)
-            ?? throw new InvalidOperationException("Failed to start MockComfy.exe");
+            ?? throw new InvalidOperationException("Failed to start MockComfy");
 
         var handle = new MockComfyServerHandle(url) { _process = proc };
         await handle.WaitUntilReadyAsync();
