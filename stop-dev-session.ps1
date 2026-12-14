@@ -12,10 +12,20 @@ Write-Host "Stopping ComfyOrchestrator development environment..." -ForegroundCo
 $patterns = @(
     "ng\s+serve",
     "npm.*start",
-    "dotnet.*ComfyOrchestrator"
+    "dotnet.*ComfyOrchestrator",
+    "comfy-mprocs-"
 )
 
 $combinedPattern = ($patterns -join "|")
+$killedPids = New-Object 'System.Collections.Generic.HashSet[int]'
+
+function Stop-ProcessTree {
+    param([int]$ProcessId)
+    if ($killedPids.Contains($ProcessId)) { return }
+    $null = $killedPids.Add($ProcessId)
+    & taskkill.exe /PID $ProcessId /T /F 2>$null | Out-Null
+    Stop-Process -Id $ProcessId -Force -ErrorAction SilentlyContinue
+}
 
 $found = 0
 try {
@@ -25,8 +35,8 @@ try {
 
     if ($processes) {
         foreach ($proc in $processes) {
-            Write-Host "Stopping process: $($proc.ProcessId) - $($proc.Name)" -ForegroundColor Cyan
-            Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+            Write-Host "Stopping process tree: $($proc.ProcessId) - $($proc.Name)" -ForegroundColor Cyan
+            Stop-ProcessTree -ProcessId $proc.ProcessId
             $found++
         }
     }
@@ -35,39 +45,15 @@ try {
 }
 
 # Fallback check by process name and window title
-$procNames = @("dotnet", "node")
+$procNames = @("dotnet", "node", "mprocs")
 foreach ($name in $procNames) {
     Get-Process -Name $name -ErrorAction SilentlyContinue | Where-Object {
-        $_.MainWindowTitle -match "mock-comfy|api|frontend"
+        $_.MainWindowTitle -match "mock-comfy|api|frontend|comfy-dev"
     } | ForEach-Object {
-        Stop-Process -Id $_.Id -Force -ErrorAction SilentlyContinue
+        Stop-ProcessTree -ProcessId $_.Id
         $found++
     }
 }
 
-# Terminate 'comfy-dev' tmux session if active
-try {
-    $hasNativeTmux = [bool](Get-Command tmux.exe -ErrorAction SilentlyContinue)
-    $hasWslTmux = [bool](Get-Command wsl.exe -ErrorAction SilentlyContinue)
-
-    $tmuxSessionActive = $false
-    if ($hasNativeTmux) {
-        tmux.exe has-session -t comfy-dev 2>$null
-        $tmuxSessionActive = ($LASTEXITCODE -eq 0)
-    } elseif ($hasWslTmux) {
-        wsl.exe tmux has-session -t comfy-dev 2>$null
-        $tmuxSessionActive = ($LASTEXITCODE -eq 0)
-    }
-
-    if ($tmuxSessionActive) {
-        Write-Host "Terminating 'comfy-dev' tmux session..." -ForegroundColor Cyan
-        if ($hasNativeTmux) {
-            tmux.exe kill-session -t comfy-dev 2>$null
-        } else {
-            wsl.exe tmux kill-session -t comfy-dev 2>$null
-        }
-    }
-} catch {}
-
-Write-Host "Cleanup completed! ($found process(es) terminated)" -ForegroundColor Green
+Write-Host "Cleanup completed! ($found process tree(s) terminated)" -ForegroundColor Green
 Write-Host "Development environment stopped" -ForegroundColor Green

@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     ComfyOrchestrator Development Environment - Windows Session Runner
-    Starts development services (MockComfy, API, Angular frontend) in tmux tabs (if -Tmux specified),
+    Starts development services (MockComfy, API, Angular frontend) in mprocs TUI (if -Mprocs/-Tui specified),
     Windows Terminal tabs (if available), or separate PowerShell windows.
 #>
 
@@ -12,7 +12,8 @@ param(
     [switch]$WithMock,
     [switch]$SeparateWindows,
     [switch]$NewWindow,
-    [switch]$Tmux,
+    [Alias("Tui")]
+    [switch]$Mprocs,
     [Alias("Offline")]
     [switch]$NoRestore
 )
@@ -29,23 +30,37 @@ Write-Host "Starting ComfyOrchestrator development environment..." -ForegroundCo
 Write-Host "Project Directory:  $ProjectDir" -ForegroundColor DarkGray
 Write-Host "Frontend Directory: $FrontendDir" -ForegroundColor DarkGray
 
-$hasWt = [bool](Get-Command wt.exe -ErrorAction SilentlyContinue)
+$psExe = (Get-Process -Id $PID).Path
+if (-not $psExe -or -not (Test-Path $psExe)) {
+    $psExe = Join-Path $PSHOME "powershell.exe"
+}
 
-$isNativeTmux = [bool](Get-Command tmux.exe -ErrorAction SilentlyContinue)
-$isWslTmux = $false
-if (-not $isNativeTmux -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
-    $wslTmuxVer = wsl.exe tmux -V 2>$null
-    if ($LASTEXITCODE -eq 0 -and $wslTmuxVer -match "tmux") {
-        $isWslTmux = $true
+$hasWt = [bool](Get-Command wt.exe -ErrorAction SilentlyContinue)
+$mprocsPath = $null
+$mprocsCmd = Get-Command mprocs -ErrorAction SilentlyContinue
+if ($mprocsCmd) {
+    $mprocsPath = $mprocsCmd.Source
+} else {
+    $mprocsCandidates = @(
+        (Join-Path $env:LOCALAPPDATA "Microsoft\WinGet\Links\mprocs.exe"),
+        (Join-Path $env:USERPROFILE "scoop\shims\mprocs.exe"),
+        (Join-Path $env:USERPROFILE ".cargo\bin\mprocs.exe")
+    )
+    foreach ($candidate in $mprocsCandidates) {
+        if ($candidate -and (Test-Path $candidate)) {
+            $mprocsPath = $candidate
+            break
+        }
     }
 }
-$hasTmux = $isNativeTmux -or $isWslTmux
 
-function Invoke-TmuxRunner {
-    if ($isNativeTmux) {
-        & tmux.exe @args
+$useMprocs = $false
+if ($Mprocs) {
+    if ($mprocsPath) {
+        $useMprocs = $true
     } else {
-        & wsl.exe tmux @args
+        Write-Warning "mprocs was not found in PATH. Install it with: winget install pvolok.mprocs"
+        Write-Host "Falling back to default Windows Terminal tab mode..." -ForegroundColor Yellow
     }
 }
 
@@ -82,18 +97,13 @@ if ($services.Count -eq 0) {
     return
 }
 
-if ($Tmux) {
-    if (-not $hasTmux) {
-        Write-Error "tmux is not available. Please ensure tmux is installed natively or within WSL."
-        return
-    }
+if ($useMprocs) {
+    Write-Host "Launching services inside mprocs TUI..." -ForegroundColor Green
 
-    Write-Host "Launching services inside a tmux session ('comfy-dev')..." -ForegroundColor Green
+    $mprocsConfigPath = Join-Path ([System.IO.Path]::GetTempPath()) "comfy-mprocs-$PID.yaml"
+    $yamlLines = @("procs:")
 
-    Invoke-TmuxRunner kill-session -t comfy-dev 2>$null
-
-    for ($i = 0; $i -lt $services.Count; $i++) {
-        $svc = $services[$i]
+    foreach ($svc in $services) {
         $workDir = if ($svc.WorkingDir) { $svc.WorkingDir } else { $ProjectDir }
         $cmd = "Set-Location '$workDir';"
         if ($svc.Delay -gt 0) {
@@ -105,33 +115,31 @@ if ($Tmux) {
         $cmd += " $($svc.Command)"
 
         $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($cmd))
-        $psCmd = "powershell.exe -ExecutionPolicy Bypass -NoExit -EncodedCommand $encodedCmd"
+        $escapedWorkDir = $workDir.Replace('\', '\\').Replace('"', '\"')
 
-        if ($i -eq 0) {
-            Invoke-TmuxRunner new-session -d -s comfy-dev -n $svc.Title $psCmd
-            Invoke-TmuxRunner set-option -t comfy-dev mouse on
-        } else {
-            Invoke-TmuxRunner new-window -t comfy-dev -n $svc.Title $psCmd
-        }
+        $escapedPsExe = $psExe.Replace('\', '\\').Replace('"', '\"')
+        $yamlLines += "  $($svc.Title):"
+        $yamlLines += "    cmd: [`"$escapedPsExe`", `"-NoProfile`", `"-ExecutionPolicy`", `"Bypass`", `"-EncodedCommand`", `"$encodedCmd`"]"
+        $yamlLines += "    cwd: `"$escapedWorkDir`""
+        $yamlLines += "    stop: `"hard-kill`""
     }
 
-    Invoke-TmuxRunner select-window -t comfy-dev:0
-    Write-Host "All requested services initiated in tmux session 'comfy-dev'!" -ForegroundColor Green
+    $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+    [System.IO.File]::WriteAllLines($mprocsConfigPath, $yamlLines, $utf8NoBom)
 
     if ($NewWindow) {
-        $tmuxExe = if ($isNativeTmux) { "tmux.exe" } else { "wsl.exe" }
-        $tmuxArgs = if ($isNativeTmux) { @("attach-session", "-t", "comfy-dev") } else { @("tmux", "attach-session", "-t", "comfy-dev") }
         if ($hasWt) {
-            Start-Process wt.exe -ArgumentList @($tmuxExe, $tmuxArgs)
+            Start-Process wt.exe -ArgumentList @("-d", $ProjectDir, $mprocsPath, "--config", $mprocsConfigPath)
         } else {
-            Start-Process cmd.exe -ArgumentList @("/c", "start", "`"comfy-dev`"", $tmuxExe, $tmuxArgs)
+            Start-Process cmd.exe -ArgumentList @("/c", "start", "`"comfy-dev`"", $mprocsPath, "--config", $mprocsConfigPath)
         }
+        Write-Host "mprocs launched in a new window. Config: $mprocsConfigPath" -ForegroundColor DarkGray
     } else {
-        Write-Host "Attaching to tmux session (Ctrl+B then [0-9] to switch tabs | Ctrl+B then d to detach)..." -ForegroundColor Cyan
-        Invoke-TmuxRunner attach-session -t comfy-dev
-        Write-Host "Detached from 'comfy-dev' session. Services continue running in the background." -ForegroundColor Yellow
-        Write-Host "Reattach anytime with: $(if ($isWslTmux) { 'wsl tmux attach -t comfy-dev' } else { 'tmux attach -t comfy-dev' })" -ForegroundColor DarkGray
-        Write-Host "To stop all services, run: .\stop-dev-session.ps1" -ForegroundColor DarkGray
+        try {
+            & $mprocsPath --config $mprocsConfigPath
+        } finally {
+            Remove-Item -Path $mprocsConfigPath -Force -ErrorAction SilentlyContinue
+        }
     }
 } elseif ($hasWt -and -not $SeparateWindows) {
     $targetWindow = if ($NewWindow) { "new" } else { "0" }
@@ -158,7 +166,7 @@ if ($Tmux) {
         if ($i -gt 0) {
             $wtArgs += ";"
         }
-        $wtArgs += @("new-tab", "--title", $svc.Title, "-d", $workDir, "powershell.exe", "-ExecutionPolicy", "Bypass", "-NoExit", "-EncodedCommand", $encodedCmd)
+        $wtArgs += @("new-tab", "--title", $svc.Title, "-d", $workDir, $psExe, "-ExecutionPolicy", "Bypass", "-NoExit", "-EncodedCommand", $encodedCmd)
     }
     Start-Process wt.exe -ArgumentList $wtArgs
 } else {
@@ -179,7 +187,7 @@ if ($Tmux) {
         $cmd += " $($svc.Command)"
 
         $encodedCmd = [Convert]::ToBase64String([System.Text.Encoding]::Unicode.GetBytes($cmd))
-        Start-Process cmd.exe -ArgumentList "/c", "start", "`"$($svc.Title)`"", "powershell.exe", "-WindowStyle", "Normal", "-ExecutionPolicy", "Bypass", "-NoExit", "-EncodedCommand", $encodedCmd
+        Start-Process cmd.exe -ArgumentList "/c", "start", "`"$($svc.Title)`"", $psExe, "-WindowStyle", "Normal", "-ExecutionPolicy", "Bypass", "-NoExit", "-EncodedCommand", $encodedCmd
     }
 }
 

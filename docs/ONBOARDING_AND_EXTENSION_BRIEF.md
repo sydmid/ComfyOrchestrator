@@ -53,7 +53,7 @@ ComfyOrchestrator/
 ├── ComfyOrchestrator.slnx                          # .NET 10 XML solution
 ├── global.json                                     # Pins .NET SDK 10.0.103 (rollForward: latestFeature)
 ├── justfile                                        # Task runner shortcuts (dev, mock, build, test, e2e)
-├── start-dev-session.ps1 / stop-dev-session.ps1    # Windows Terminal / tmux / PowerShell multi-service launcher
+├── start-dev-session.ps1 / stop-dev-session.ps1    # Windows Terminal / mprocs / PowerShell multi-service launcher
 ├── scripts/check-clean.ps1                         # Repo hygiene gate (stray scratch files, DBs, E2E temp dirs)
 ├── src/
 │   ├── ComfyOrchestrator.Api/                      # ASP.NET Core .NET 10 Minimal API + Hosted Worker (:5080)
