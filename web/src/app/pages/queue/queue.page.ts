@@ -1,6 +1,6 @@
 import { CdkDragDrop, DragDropModule, moveItemInArray } from '@angular/cdk/drag-drop';
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
-import { Subscription, catchError, concatMap, from, map, of, toArray } from 'rxjs';
+import { Subscription } from 'rxjs';
 import { formatEta } from '../../core/format-eta';
 import { QueueJob } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
@@ -232,32 +232,22 @@ export class QueuePage implements OnInit, OnDestroy {
     if (!ok) return;
 
     this.retryingAll.set(true);
-    from(failed)
-      .pipe(
-        concatMap(job =>
-          this.api.retryJob(job.id).pipe(
-            map(() => true),
-            catchError(() => of(false))
-          )
-        ),
-        toArray()
-      )
-      .subscribe({
-        next: results => {
-          this.retryingAll.set(false);
-          const succeeded = results.filter(Boolean).length;
-          if (succeeded === results.length) {
-            this.fb.ok(`Retried ${succeeded}/${results.length} failed jobs`);
-          } else {
-            this.fb.warn(`Retried ${succeeded}/${results.length} failed jobs`);
-          }
-          this.load();
-        },
-        error: e => {
-          this.retryingAll.set(false);
-          this.fb.error(this.fb.extractError(e, 'Failed to retry jobs'));
-        },
-      });
+    this.api.retryFailedJobs({ limit: 50 }).subscribe({
+      next: res => {
+        this.retryingAll.set(false);
+        const skipNote = res.skippedCount > 0 ? ` (${res.skippedCount} skipped)` : '';
+        if (res.retriedCount > 0) {
+          this.fb.ok(`Retried ${res.retriedCount} failed job(s)${skipNote}`);
+        } else {
+          this.fb.warn(`Retried 0 failed job(s)${skipNote}`);
+        }
+        this.load();
+      },
+      error: e => {
+        this.retryingAll.set(false);
+        this.fb.error(this.fb.extractError(e, 'Failed to retry jobs'));
+      },
+    });
   }
 
   ngOnInit(): void {

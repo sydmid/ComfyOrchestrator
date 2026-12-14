@@ -53,9 +53,20 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
                 <div>
                   <strong>{{ t.displayName }}</strong>
                   <span class="badge">{{ t.key }} v{{ t.version }}</span>
-                  @if (t.isActive) { <span class="badge ok">Active</span> }
+                  @if (t.isActive) {
+                    <span class="badge ok">Active</span>
+                  } @else {
+                    <span class="badge warn" data-testid="tpl-inactive-badge">Inactive</span>
+                  }
                 </div>
                 <div class="actions">
+                  <button
+                    type="button"
+                    class="btn sm"
+                    data-testid="tpl-toggle-active-btn"
+                    (click)="toggleActive(t)">
+                    {{ t.isActive ? 'Deactivate' : 'Activate' }}
+                  </button>
                   <button type="button" class="btn sm" (click)="dryRun(t)" data-testid="tpl-dryrun-btn">Dry-Run Diff</button>
                   <button type="button" class="btn sm" (click)="checkServer(t)">Check Server</button>
                   @if (t.isActive) {
@@ -156,7 +167,23 @@ export class TemplatesPage implements OnInit {
   }
 
   load(): void {
-    this.api.getTemplates().subscribe(list => this.templates.set(list));
+    this.api.getTemplates(false, true).subscribe({
+      next: list => this.templates.set(list),
+      error: err => this.fb.error(this.fb.extractError(err, 'Failed to load templates')),
+    });
+  }
+
+  toggleActive(t: WorkflowTemplate): void {
+    const nextState = !t.isActive;
+    this.api.setTemplateActive(t.id, nextState).subscribe({
+      next: res => {
+        this.templates.update(list =>
+          list.map(x => (x.id === res.id ? { ...x, isActive: res.isActive } : x))
+        );
+        this.fb.ok(`${t.displayName} ${res.isActive ? 'activated' : 'deactivated'}`);
+      },
+      error: err => this.fb.error(this.fb.extractError(err, 'Failed to update template state')),
+    });
   }
 
   validate(): void {

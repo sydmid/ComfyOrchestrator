@@ -113,7 +113,7 @@ test.describe('UX Milestone 3 Verification (1440px & 1024px)', () => {
     await expect(page.getByTestId('retry-all-failed-btn')).toBeVisible();
     await page.getByTestId('retry-all-failed-btn').click();
     await page.getByTestId('confirm-dialog-confirm').click();
-    await expect(page.getByTestId('toast-stack')).toContainText('Retried 2/2 failed jobs');
+    await expect(page.getByTestId('toast-stack')).toContainText('Retried 2 failed job(s)');
     await request.post(`${API_BASE}/api/queue/resume`, { data: {} });
   });
 });
