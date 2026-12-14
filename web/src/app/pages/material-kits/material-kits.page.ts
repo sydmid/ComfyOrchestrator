@@ -103,7 +103,7 @@ import { StudioApiService } from '../../core/studio-api.service';
           <div class="badge ok" data-testid="kit-msg">{{ msg() }}</div>
         }
         @if (err()) {
-          <div class="badge err">{{ err() }}</div>
+          <div class="badge err" data-testid="kit-err">{{ err() }}</div>
         }
       </section>
 
@@ -115,10 +115,10 @@ import { StudioApiService } from '../../core/studio-api.service';
             <span class="muted">12 shot archetypes · 5 rotating 15s Reel recipes</span>
           </div>
           <div class="header-controls">
-            <button type="button" class="btn sm" data-testid="open-csv-modal-btn" (click)="showCsvModal.set(true)">Import CSV</button>
+            <button type="button" class="btn sm" data-testid="open-csv-modal-btn" (click)="openCsvModal()">Import CSV</button>
             <div class="tpl-picker">
               <label for="kit-tpl-select">T2V Template</label>
-              <select id="kit-tpl-select" class="input sm-w" [ngModel]="selectedTemplateId()" (ngModelChange)="selectedTemplateId.set($event)">
+              <select id="kit-tpl-select" data-testid="kit-tpl-select" class="input sm-w" [ngModel]="selectedTemplateId()" (ngModelChange)="selectedTemplateId.set($event)">
                 @for (t of templates(); track t.id) {
                   <option [value]="t.id">{{ t.displayName }} (v{{ t.version }})</option>
                 }
@@ -203,7 +203,7 @@ import { StudioApiService } from '../../core/studio-api.service';
               <!-- Swatch Uploader + Recipe + Actions -->
               <div class="kit-footer">
                 <div class="upload-inline">
-                  <select class="input sm-w" aria-label="Suggested archetype" [ngModel]="uploadArchetype()" (ngModelChange)="uploadArchetype.set($event)">
+                  <select class="input sm-w" aria-label="Suggested archetype" [ngModel]="getUploadArchetype(kit.id)" (ngModelChange)="setUploadArchetype(kit.id, $event)">
                     @for (arch of archetypes; track arch.value) {
                       <option [value]="arch.value">{{ arch.label }}</option>
                     }
@@ -271,6 +271,9 @@ import { StudioApiService } from '../../core/studio-api.service';
           </div>
           @if (csvSummary()) {
             <div class="badge ok" data-testid="csv-import-summary">{{ csvSummary() }}</div>
+          }
+          @if (csvError()) {
+            <div class="badge err" data-testid="csv-import-error">{{ csvError() }}</div>
           }
         </div>
       </div>
@@ -355,12 +358,13 @@ export class MaterialKitsPage implements OnInit {
   readonly comparisonClaimFa = signal('');
   readonly sellingPointsText = signal('');
   readonly ctaTextFa = signal('');
-  readonly uploadArchetype = signal<ShotArchetype>('HookMacro');
+  readonly uploadArchetypes = signal<Record<string, ShotArchetype>>({});
 
   readonly selectedKitIds = signal<string[]>([]);
   readonly bulkMaxJobs = signal(60);
   readonly showCsvModal = signal(false);
   readonly csvSummary = signal('');
+  readonly csvError = signal('');
 
   readonly saving = signal(false);
   readonly msg = signal('');
@@ -491,13 +495,22 @@ export class MaterialKitsPage implements OnInit {
     this.api.deleteMaterialKit(id).subscribe(() => this.loadKits());
   }
 
+  getUploadArchetype(kitId: string): ShotArchetype {
+    return this.uploadArchetypes()[kitId] ?? 'HookMacro';
+  }
+
+  setUploadArchetype(kitId: string, arch: ShotArchetype): void {
+    this.uploadArchetypes.update(map => ({ ...map, [kitId]: arch }));
+  }
+
   uploadToKit(kitId: string, ev: Event): void {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
-    this.api.uploadAsset(file, { materialKitId: kitId, suggestedArchetype: this.uploadArchetype() }).subscribe({
+    const arch = this.getUploadArchetype(kitId);
+    this.api.uploadAsset(file, { materialKitId: kitId, suggestedArchetype: arch }).subscribe({
       next: () => {
-        this.msg.set(`Uploaded ${file.name} (${this.uploadArchetype()})`);
+        this.msg.set(`Uploaded ${file.name} (${arch})`);
         this.loadKits();
       },
       error: e => this.err.set(e?.error?.error ?? 'Upload failed'),
@@ -564,17 +577,25 @@ export class MaterialKitsPage implements OnInit {
     });
   }
 
+  openCsvModal(): void {
+    this.csvSummary.set('');
+    this.csvError.set('');
+    this.showCsvModal.set(true);
+  }
+
   onCsvSelected(ev: Event): void {
     const input = ev.target as HTMLInputElement;
     const file = input.files?.[0];
     if (!file) return;
     this.csvSummary.set('');
+    this.csvError.set('');
     this.api.importMaterialKitsCsv(file).subscribe({
       next: res => {
-        this.csvSummary.set(`Created ${res.createdCount}, updated ${res.updatedCount}, skipped ${res.skippedCount}`);
+        const warn = res.errors?.length ? ` (${res.errors.length} warning(s))` : '';
+        this.csvSummary.set(`Created ${res.createdCount}, updated ${res.updatedCount}, skipped ${res.skippedCount}${warn}`);
         this.loadKits();
       },
-      error: e => this.err.set(e?.error?.error ?? 'CSV import failed'),
+      error: e => this.csvError.set(e?.error?.error ?? 'CSV import failed'),
     });
     input.value = '';
   }

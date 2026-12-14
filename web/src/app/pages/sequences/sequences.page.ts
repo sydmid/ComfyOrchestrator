@@ -83,7 +83,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       <!-- Main: Timeline Editor & NLE Export -->
       <main class="seq-main">
         @if (msg()) { <div class="badge ok" data-testid="seq-msg">{{ msg() }}</div> }
-        @if (err()) { <div class="badge err">{{ err() }}</div> }
+        @if (err()) { <div class="badge err" data-testid="seq-err">{{ err() }}</div> }
 
         @if (!activeSeq()) {
           <div class="card empty">Create or select a Film Sequence to cut animatics and export to Resolve / Premiere (.otio / .edl).</div>
@@ -129,7 +129,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <button type="button" class="btn primary" data-testid="seq-assemble-btn" [disabled]="busy() || editableShots().length === 0" (click)="assemble()">
                 {{ busy() ? 'Assembling…' : 'Assemble Animatic MP4' }}
               </button>
-              <button type="button" class="btn danger sm" (click)="deleteActive()">Delete</button>
+              <button type="button" class="btn danger sm" data-testid="seq-delete-btn" (click)="deleteActive()">Delete</button>
             </div>
           </section>
 
@@ -222,7 +222,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <div class="animatic-wrap">
                 <video
                   data-testid="seq-preview-video"
-                  [src]="seq.videoUrl"
+                  [src]="seq.videoUrl + '?v=' + (seq.updatedAt || seq.actualDurationSec || '')"
                   controls
                   playsinline
                   preload="auto">
@@ -317,6 +317,9 @@ export class SequencesPage implements OnInit, OnDestroy {
       this.route.paramMap.subscribe(pm => {
         const id = pm.get('id');
         if (id) this.loadSequenceDetail(id);
+      }),
+      this.rt.clipReady$.subscribe(() => {
+        this.api.getClips({ limit: 200 }).subscribe(res => this.availableClips.set(res.items));
       }),
       this.rt.clipUpscaled$.subscribe(ev => {
         if (this.editableShots().some(s => s.outputClipId === ev.clipId)) {
@@ -459,9 +462,17 @@ export class SequencesPage implements OnInit, OnDestroy {
     this.editableShots.update(arr =>
       arr.map((s, i) => {
         if (i !== idx) return s;
-        if (field === 'start') return { ...s, trimStartSec: val };
-        if (field === 'end') return { ...s, trimEndSec: val };
-        return { ...s, holdDurationSec: val };
+        if (field === 'hold') {
+          const clampedHold = Math.min(60, Math.max(0.2, Math.round(val * 100) / 100));
+          return { ...s, holdDurationSec: clampedHold };
+        }
+        const maxSec = s.clip?.durationMs ? s.clip.durationMs / 1000 : 60;
+        if (field === 'start') {
+          const clampedStart = Math.max(0, Math.min(val, Math.max(0, s.trimEndSec - 0.1)));
+          return { ...s, trimStartSec: Math.round(clampedStart * 100) / 100 };
+        }
+        const clampedEnd = Math.min(maxSec, Math.max(s.trimStartSec + 0.1, val));
+        return { ...s, trimEndSec: Math.round(clampedEnd * 100) / 100 };
       })
     );
   }
@@ -515,7 +526,15 @@ export class SequencesPage implements OnInit, OnDestroy {
     this.api.upscaleFilmSequenceShots(seq.id, tplId).subscribe({
       next: res => {
         this.msg.set(`Queued ${res.queuedCount} upscale job(s) (${res.skippedCount} skipped).`);
-        this.loadSequenceDetail(seq.id);
+        if (res.queuedCount > 0) {
+          this.editableShots.update(shots =>
+            shots.map(s =>
+              s.clip && s.clip.mediaType === 'Video' && s.clip.upscaleStatus !== 'Ready' && s.clip.upscaleStatus !== 'Running'
+                ? { ...s, clip: { ...s.clip, upscaleStatus: 'Queued' } }
+                : s
+            )
+          );
+        }
       },
       error: e => this.err.set(e?.error?.error ?? 'Failed to queue upscales'),
     });

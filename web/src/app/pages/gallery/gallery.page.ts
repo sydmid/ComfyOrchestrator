@@ -171,6 +171,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               } @else {
                 <video
                   #theatreVideo
+                  data-testid="theatre-video"
                   [src]="clip.videoUrl"
                   [poster]="clip.posterUrl"
                   controls
@@ -191,7 +192,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 <span class="badge accent" data-testid="theatre-status">{{ clip.status }}</span>
                 <div class="head-actions">
                   <button type="button" class="btn sm" (click)="showHelp.set(!showHelp())" title="Keyboard shortcuts">?</button>
-                  <button type="button" class="btn sm" (click)="closeTheatre()">Close (Esc)</button>
+                  <button type="button" class="btn sm" data-testid="theatre-close-btn" (click)="closeTheatre()">Close (Esc)</button>
                 </div>
               </div>
 
@@ -356,6 +357,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   private observer?: IntersectionObserver;
   private subs = new Subscription();
   private lastSelectedIndex: number | null = null;
+  private searchTimer?: ReturnType<typeof setTimeout>;
 
   readonly statusTabs = [
     { label: 'All', value: '' },
@@ -496,7 +498,8 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
 
   onSearch(q: string): void {
     this.search.set(q);
-    this.loadClips();
+    if (this.searchTimer) clearTimeout(this.searchTimer);
+    this.searchTimer = setTimeout(() => this.loadClips(), 250);
   }
 
   setTag(t: string): void {
@@ -704,7 +707,8 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     const tag = (ev.target as HTMLElement)?.tagName;
     if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
 
-    switch (ev.key) {
+    const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
+    switch (key) {
       case 'Escape': this.closeTheatre(); break;
       case 'ArrowRight':
       case 'j': this.stepTheatre(1); break;
@@ -712,6 +716,9 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
       case 'k': this.stepTheatre(-1); break;
       case ' ': {
         ev.preventDefault();
+        if (document.activeElement instanceof HTMLButtonElement) {
+          document.activeElement.blur();
+        }
         const vid = this.theatreVideoEls?.first?.nativeElement;
         if (vid) vid.paused ? vid.play().catch(() => {}) : vid.pause();
         break;

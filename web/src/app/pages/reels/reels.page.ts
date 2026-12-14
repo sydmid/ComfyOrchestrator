@@ -116,7 +116,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             <div class="badge ok" data-testid="reel-msg">{{ msg() }}</div>
           }
           @if (err() || reel.errorMessage) {
-            <div class="badge err">{{ err() || reel.errorMessage }}</div>
+            <div class="badge err" data-testid="reel-err">{{ err() || reel.errorMessage }}</div>
           }
 
           <!-- Horizontal 6-Slot Storyboard Strip -->
@@ -165,6 +165,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                         step="0.1"
                         min="0"
                         class="input"
+                        [attr.data-testid]="'trim-start-' + idx"
                         [ngModel]="slot.trimStartSec"
                         (ngModelChange)="updateTrim(idx, 'start', +$event)" />
                     </div>
@@ -209,7 +210,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 <div class="reel-preview-wrap">
                   <video
                     data-testid="reel-preview-video"
-                    [src]="reel.videoUrl"
+                    [src]="reel.videoUrl + '?v=' + (reel.updatedAt || reel.actualDurationSec || '')"
                     muted
                     loop
                     autoplay
@@ -508,9 +509,16 @@ export class ReelsPage implements OnInit, OnDestroy {
   updateTrim(idx: number, which: 'start' | 'end', val: number): void {
     if (!Number.isFinite(val)) return;
     this.editableSlots.update(arr =>
-      arr.map((s, i) =>
-        i !== idx ? s : which === 'start' ? { ...s, trimStartSec: val } : { ...s, trimEndSec: val }
-      )
+      arr.map((s, i) => {
+        if (i !== idx) return s;
+        const maxSec = s.clip?.durationMs ? s.clip.durationMs / 1000 : 60;
+        if (which === 'start') {
+          const clampedStart = Math.max(0, Math.min(val, Math.max(0, s.trimEndSec - 0.1)));
+          return { ...s, trimStartSec: Math.round(clampedStart * 100) / 100 };
+        }
+        const clampedEnd = Math.min(maxSec, Math.max(s.trimStartSec + 0.1, val));
+        return { ...s, trimEndSec: Math.round(clampedEnd * 100) / 100 };
+      })
     );
   }
 
@@ -565,7 +573,15 @@ export class ReelsPage implements OnInit, OnDestroy {
     this.api.upscaleReelClips(reel.id, tplId).subscribe({
       next: res => {
         this.msg.set(`Queued ${res.queuedCount} upscale job(s) (${res.skippedCount} skipped).`);
-        this.loadReelDetail(reel.id);
+        if (res.queuedCount > 0) {
+          this.editableSlots.update(slots =>
+            slots.map(s =>
+              s.clip && s.clip.upscaleStatus !== 'Ready' && s.clip.upscaleStatus !== 'Running'
+                ? { ...s, clip: { ...s.clip, upscaleStatus: 'Queued' } }
+                : s
+            )
+          );
+        }
       },
       error: e => this.err.set(e?.error?.error ?? 'Failed to queue upscale jobs'),
     });
