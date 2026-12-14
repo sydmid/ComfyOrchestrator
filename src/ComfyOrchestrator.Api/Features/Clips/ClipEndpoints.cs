@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyOrchestrator.Api.Features.Assets;
@@ -6,6 +7,7 @@ using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Infrastructure.Media;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using Microsoft.AspNetCore.WebUtilities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;
 
@@ -39,6 +41,11 @@ public sealed record RerunClipRequest(
 
 public sealed record ClipExtractFrameRequest(int AtMs = 0);
 
+public sealed record ClipPageResponse(
+    IReadOnlyList<object> Items,
+    string? NextCursor,
+    bool HasMore);
+
 public static class ClipEndpoints
 {
     public static IEndpointRouteBuilder MapClipEndpoints(this IEndpointRouteBuilder app)
@@ -63,47 +70,19 @@ public static class ClipEndpoints
             CancellationToken ct) =>
         {
             var take = Math.Clamp(limit ?? 48, 1, 200);
-            var query = db.OutputClips.AsNoTracking().Where(c => c.DeletedAt == null);
-
-            if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<ClipStatus>(status, true, out var st))
-                query = query.Where(c => c.Status == st);
-
-            if (!string.IsNullOrWhiteSpace(mediaType) && Enum.TryParse<MediaType>(mediaType, true, out var mt))
-                query = query.Where(c => c.MediaType == mt);
-
-            if (project.HasValue)
-                query = query.Where(c => c.ProjectId == project.Value);
-
-            if (!string.IsNullOrWhiteSpace(templateKey))
-                query = query.Where(c => c.TemplateKey == templateKey);
-
-            if (materialKitId.HasValue)
-                query = query.Where(c => c.MaterialKitId == materialKitId.Value);
-
-            if (sceneBoardId.HasValue)
-                query = query.Where(c => c.SceneBoardId == sceneBoardId.Value);
-
-            if (!string.IsNullOrWhiteSpace(shotArchetype) && Enum.TryParse<ShotArchetype>(shotArchetype, true, out var sa))
-                query = query.Where(c => c.ShotArchetype == sa);
-
-            if (!string.IsNullOrWhiteSpace(q))
-            {
-                var term = q.Trim();
-                query = query.Where(c => c.Prompt.Contains(term) || (c.Note != null && c.Note.Contains(term)));
-            }
-
-            if (!string.IsNullOrWhiteSpace(tag))
-            {
-                var tagIds = db.Tags.Where(t => t.Name == tag).Select(t => t.Id);
-                var clipIds = db.ClipTags.Where(ct2 => tagIds.Contains(ct2.TagId)).Select(ct2 => ct2.ClipId);
-                query = query.Where(c => clipIds.Contains(c.Id));
-            }
-
-            if (collection.HasValue)
-            {
-                var clipIds = db.CollectionClips.Where(cc => cc.CollectionId == collection.Value).Select(cc => cc.ClipId);
-                query = query.Where(c => clipIds.Contains(c.Id));
-            }
+            var query = ApplyClipFilters(
+                db.OutputClips.AsNoTracking().Where(c => c.DeletedAt == null),
+                db,
+                status,
+                mediaType,
+                tag,
+                collection,
+                project,
+                templateKey,
+                materialKitId,
+                sceneBoardId,
+                shotArchetype,
+                q);
 
             if (cursor.HasValue)
                 query = query.Where(c => c.Id.CompareTo(cursor.Value) < 0);
@@ -137,6 +116,74 @@ public static class ClipEndpoints
                 nextCursor,
                 statusCounts
             });
+        });
+
+        group.MapGet("/paged", async (
+            StudioDbContext db,
+            string? status,
+            string? mediaType,
+            string? tag,
+            Guid? collection,
+            Guid? collectionId,
+            Guid? project,
+            string? templateKey,
+            Guid? materialKitId,
+            Guid? sceneBoardId,
+            string? shotArchetype,
+            string? q,
+            string? cursor,
+            int? limit,
+            CancellationToken ct) =>
+        {
+            var take = Math.Clamp(limit ?? 48, 1, 100);
+            DateTimeOffset? cursorTs = null;
+            Guid? cursorId = null;
+
+            if (!string.IsNullOrWhiteSpace(cursor))
+            {
+                if (!TryDecodeCursor(cursor, out var parsedTs, out var parsedId))
+                    return Results.BadRequest(new { error = "Invalid pagination cursor." });
+                cursorTs = parsedTs;
+                cursorId = parsedId;
+            }
+
+            var query = ApplyClipFilters(
+                db.OutputClips.AsNoTracking().Where(c => c.DeletedAt == null),
+                db,
+                status,
+                mediaType,
+                tag,
+                collection ?? collectionId,
+                project,
+                templateKey,
+                materialKitId,
+                sceneBoardId,
+                shotArchetype,
+                q);
+
+            if (cursorTs.HasValue && cursorId.HasValue)
+            {
+                var ts = cursorTs.Value;
+                var cid = cursorId.Value;
+                query = query.Where(c => c.IngestedAt < ts || (c.IngestedAt == ts && c.Id.CompareTo(cid) < 0));
+            }
+
+            query = query.OrderByDescending(c => c.IngestedAt).ThenByDescending(c => c.Id);
+
+            var items = await query.Take(take + 1).ToListAsync(ct);
+            var hasMore = items.Count > take;
+            if (hasMore) items.RemoveAt(items.Count - 1);
+
+            var ids = items.Select(c => c.Id).ToList();
+            var tagMap = await db.ClipTags
+                .Where(x => ids.Contains(x.ClipId))
+                .Join(db.Tags, x => x.TagId, t => t.Id, (x, t) => new { x.ClipId, t.Name })
+                .GroupBy(x => x.ClipId)
+                .ToDictionaryAsync(g => g.Key, g => g.Select(x => x.Name).ToList(), ct);
+
+            var nextCursor = hasMore ? EncodeCursor(items[^1].IngestedAt, items[^1].Id) : null;
+            var dtos = items.Select(c => ToDto(c, tagMap.GetValueOrDefault(c.Id) ?? [])).ToList();
+            return Results.Ok(new ClipPageResponse(dtos, nextCursor, hasMore));
         });
 
         group.MapGet("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>
@@ -492,6 +539,91 @@ public static class ClipEndpoints
         });
 
         return app;
+    }
+
+    internal static IQueryable<OutputClip> ApplyClipFilters(
+        IQueryable<OutputClip> query,
+        StudioDbContext db,
+        string? status,
+        string? mediaType,
+        string? tag,
+        Guid? collection,
+        Guid? project,
+        string? templateKey,
+        Guid? materialKitId,
+        Guid? sceneBoardId,
+        string? shotArchetype,
+        string? q)
+    {
+        if (!string.IsNullOrWhiteSpace(status) && Enum.TryParse<ClipStatus>(status, true, out var st))
+            query = query.Where(c => c.Status == st);
+
+        if (!string.IsNullOrWhiteSpace(mediaType) && Enum.TryParse<MediaType>(mediaType, true, out var mt))
+            query = query.Where(c => c.MediaType == mt);
+
+        if (project.HasValue)
+            query = query.Where(c => c.ProjectId == project.Value);
+
+        if (!string.IsNullOrWhiteSpace(templateKey))
+            query = query.Where(c => c.TemplateKey == templateKey);
+
+        if (materialKitId.HasValue)
+            query = query.Where(c => c.MaterialKitId == materialKitId.Value);
+
+        if (sceneBoardId.HasValue)
+            query = query.Where(c => c.SceneBoardId == sceneBoardId.Value);
+
+        if (!string.IsNullOrWhiteSpace(shotArchetype) && Enum.TryParse<ShotArchetype>(shotArchetype, true, out var sa))
+            query = query.Where(c => c.ShotArchetype == sa);
+
+        if (!string.IsNullOrWhiteSpace(q))
+        {
+            var term = q.Trim();
+            query = query.Where(c => c.Prompt.Contains(term) || (c.Note != null && c.Note.Contains(term)));
+        }
+
+        if (!string.IsNullOrWhiteSpace(tag))
+        {
+            var tagIds = db.Tags.Where(t => t.Name == tag).Select(t => t.Id);
+            var clipIds = db.ClipTags.Where(ct2 => tagIds.Contains(ct2.TagId)).Select(ct2 => ct2.ClipId);
+            query = query.Where(c => clipIds.Contains(c.Id));
+        }
+
+        if (collection.HasValue)
+        {
+            var clipIds = db.CollectionClips.Where(cc => cc.CollectionId == collection.Value).Select(cc => cc.ClipId);
+            query = query.Where(c => clipIds.Contains(c.Id));
+        }
+
+        return query;
+    }
+
+    internal static string EncodeCursor(DateTimeOffset ingestedAt, Guid id)
+    {
+        var raw = $"{ingestedAt.UtcTicks}|{id:D}";
+        return WebEncoders.Base64UrlEncode(Encoding.UTF8.GetBytes(raw));
+    }
+
+    internal static bool TryDecodeCursor(string cursor, out DateTimeOffset ingestedAt, out Guid id)
+    {
+        ingestedAt = default;
+        id = default;
+        try
+        {
+            var bytes = WebEncoders.Base64UrlDecode(cursor.Trim());
+            var raw = Encoding.UTF8.GetString(bytes);
+            var parts = raw.Split('|');
+            if (parts.Length != 2) return false;
+            if (!long.TryParse(parts[0], out var ticks)) return false;
+            if (ticks < DateTimeOffset.MinValue.UtcTicks || ticks > DateTimeOffset.MaxValue.UtcTicks) return false;
+            if (!Guid.TryParse(parts[1], out id)) return false;
+            ingestedAt = new DateTimeOffset(ticks, TimeSpan.Zero);
+            return true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     internal static string ResolveMimeType(OutputClip c)

@@ -18,6 +18,10 @@ public sealed record DryRunTemplateRequest(
     Dictionary<string, JsonNode?> Parameters,
     Dictionary<string, List<Guid>>? Assets = null);
 
+public sealed record SetTemplateActiveRequest(bool IsActive);
+
+public sealed record SetTemplateActiveResponse(Guid Id, bool IsActive, DateTimeOffset UpdatedAtUtc);
+
 public static class TemplateEndpoints
 {
     public static IEndpointRouteBuilder MapTemplateEndpoints(this IEndpointRouteBuilder app)
@@ -98,12 +102,26 @@ public static class TemplateEndpoints
             return Results.Created($"/api/templates/{entity.Id}", ToDto(entity, res.Warnings));
         });
 
-        group.MapGet("/", async (StudioDbContext db, bool? activeOnly, CancellationToken ct) =>
+        group.MapGet("/", async (StudioDbContext db, bool? activeOnly, bool includeInactive = false, CancellationToken ct = default) =>
         {
             var q = db.WorkflowTemplates.AsNoTracking();
-            if (activeOnly == true) q = q.Where(t => t.IsActive);
+            if (activeOnly == true || !includeInactive) q = q.Where(t => t.IsActive);
             var list = await q.OrderBy(t => t.Key).ThenByDescending(t => t.Version).ToListAsync(ct);
             return Results.Ok(list.Select(t => ToDto(t, null)));
+        });
+
+        group.MapPatch("/{id:guid}/active", async (Guid id, SetTemplateActiveRequest req, StudioDbContext db, TimeProvider timeProvider, CancellationToken ct) =>
+        {
+            var target = await db.WorkflowTemplates.FirstOrDefaultAsync(x => x.Id == id, ct);
+            if (target is null) return Results.NotFound();
+
+            if (target.IsActive != req.IsActive)
+            {
+                target.IsActive = req.IsActive;
+                await db.SaveChangesAsync(ct);
+            }
+
+            return Results.Ok(new SetTemplateActiveResponse(target.Id, target.IsActive, timeProvider.GetUtcNow()));
         });
 
         group.MapGet("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>

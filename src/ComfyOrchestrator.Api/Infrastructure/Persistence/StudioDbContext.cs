@@ -151,6 +151,7 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
             e.HasIndex(x => x.JobRunId).IsUnique();
             e.HasIndex(x => new { x.Status, x.IngestedAt });
             e.HasIndex(x => new { x.ProjectId, x.IngestedAt });
+            e.HasIndex(x => new { x.IngestedAt, x.Id }).IsDescending(true, true);
             e.HasIndex(x => new { x.MaterialKitId, x.ShotArchetype });
             e.HasOne(x => x.JobRun).WithOne().HasForeignKey<OutputClip>(x => x.JobRunId).OnDelete(DeleteBehavior.Restrict);
             e.HasOne(x => x.Job).WithMany().HasForeignKey(x => x.JobId).OnDelete(DeleteBehavior.Restrict);
