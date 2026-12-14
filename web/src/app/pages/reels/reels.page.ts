@@ -1,7 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import {
   OutputClip,
@@ -14,12 +14,13 @@ import {
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
   selector: 'app-reels-page',
   standalone: true,
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="reels-layout">
@@ -31,7 +32,10 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         </div>
 
         @if (reels().length === 0) {
-          <p class="muted">No reels yet. Go to <strong>Material Kits</strong> and click <em>Auto-Draft 15s Reel</em>.</p>
+          <p class="muted">
+            No reels yet.
+            <a class="btn sm primary" routerLink="/material-kits" data-testid="reels-empty-kits-cta">Open Material Kits →</a>
+          </p>
         } @else {
           <div class="draft-list">
             @for (r of reels(); track r.id) {
@@ -138,8 +142,8 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                       </span>
                     </div>
                     <div class="move-btns">
-                      <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveSlot(idx, -1)" title="Move left">◀</button>
-                      <button type="button" class="btn sm" [disabled]="idx === editableSlots().length - 1" (click)="moveSlot(idx, 1)" title="Move right">▶</button>
+                      <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveSlot(idx, -1)" aria-label="Move slot left ◀" title="Move left">◀</button>
+                      <button type="button" class="btn sm" [disabled]="idx === editableSlots().length - 1" (click)="moveSlot(idx, 1)" aria-label="Move slot right ▶" title="Move right">▶</button>
                     </div>
                   </div>
 
@@ -187,7 +191,9 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                     <label>Visual Cue Override</label>
                     <input
                       type="text"
+                      dir="auto"
                       class="input"
+                      aria-label="Visual cue override"
                       [ngModel]="slot.visualCueOverride ?? ''"
                       (ngModelChange)="updateCue(idx, $event)"
                       placeholder="Macro texture pan..." />
@@ -250,7 +256,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                           <td><code>{{ b.timecodeRange }}</code></td>
                           <td>{{ b.archetype }}</td>
                           <td>Max {{ b.maxFarsiWords }}w</td>
-                          <td>{{ b.visualCue }}</td>
+                          <td dir="auto">{{ b.visualCue }}</td>
                         </tr>
                       }
                     </tbody>
@@ -258,7 +264,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
                   <details open>
                     <summary>LLM → ElevenLabs Farsi Prompt (Markdown)</summary>
-                    <pre class="prompt-pre" data-testid="elevenlabs-prompt-text">{{ cs.elevenLabsPromptMarkdown }}</pre>
+                    <pre class="prompt-pre" dir="auto" data-testid="elevenlabs-prompt-text">{{ cs.elevenLabsPromptMarkdown }}</pre>
                   </details>
                 }
               </div>
@@ -321,6 +327,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 export class ReelsPage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -611,15 +618,26 @@ export class ReelsPage implements OnInit, OnDestroy {
     });
   }
 
-  deleteActiveReel(): void {
+  async deleteActiveReel(): Promise<void> {
     const reel = this.activeReel();
     if (!reel) return;
-    this.api.deleteReel(reel.id).subscribe(() => {
-      this.activeReel.set(null);
-      this.editableSlots.set([]);
-      this.cueSheet.set(null);
-      this.loadReels();
-      this.router.navigate(['/reels']);
+    const ok = await this.fb.confirm({
+      title: 'Delete Reel Draft?',
+      message: `Permanently delete "${reel.title}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteReel(reel.id).subscribe({
+      next: () => {
+        this.fb.ok('Reel draft deleted');
+        this.activeReel.set(null);
+        this.editableSlots.set([]);
+        this.cueSheet.set(null);
+        this.loadReels();
+        this.router.navigate(['/reels']);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete reel')),
     });
   }
 

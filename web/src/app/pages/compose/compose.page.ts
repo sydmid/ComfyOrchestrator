@@ -1,13 +1,15 @@
 import { ChangeDetectionStrategy, Component, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
-import { Asset, PresetCategory, PromptPreset, WorkflowTemplate } from '../../core/models';
+import { ActivatedRoute, RouterLink } from '@angular/router';
+import { ComposeDraftService } from '../../core/compose-draft.service';
+import { Asset, DescriptorBinding, PresetCategory, PromptPreset, WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 
 @Component({
   selector: 'app-compose-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="compose-grid">
@@ -21,7 +23,10 @@ import { StudioApiService } from '../../core/studio-api.service';
         </div>
 
         @if (templates().length === 0) {
-          <p class="empty">No active templates yet. Import one on the <strong>Templates</strong> tab first.</p>
+          <p class="empty">
+            No active templates yet.
+            <a class="btn sm primary" routerLink="/templates" data-testid="compose-empty-templates-cta">Import a Template →</a>
+          </p>
         } @else {
           <div class="field">
             <label for="tpl-select">Workflow Template</label>
@@ -83,6 +88,15 @@ import { StudioApiService } from '../../core/studio-api.service';
                     (click)="applyPresetsToPrompt()">
                     {{ mode() === 'batch' ? 'Expand Prompt × Presets' : 'Append Presets to Prompt' }}
                   </button>
+                  @if (previousPromptBeforeExpand() !== null) {
+                    <button
+                      type="button"
+                      class="btn sm"
+                      data-testid="undo-preset-expand-btn"
+                      (click)="undoPresetExpansion()">
+                      Undo Expansion
+                    </button>
+                  }
                   <button type="button" class="btn sm" (click)="selectedPresetKeys.set([])" [disabled]="selectedPresetKeys().length === 0">Clear Selection</button>
                   <button type="button" class="btn sm" data-testid="preset-custom-toggle" (click)="showCustomPreset.set(!showCustomPreset())">
                     {{ showCustomPreset() ? 'Close Custom' : '+ Custom Preset' }}
@@ -175,7 +189,7 @@ import { StudioApiService } from '../../core/studio-api.service';
                               @if (a.thumbUrl) { <img [src]="a.thumbUrl" [alt]="a.originalFileName" /> }
                               <span>{{ a.originalFileName }}</span>
                             }
-                            <button type="button" class="btn sm" (click)="removeAssetFromSlot(mb.name, aid)">×</button>
+                            <button type="button" class="btn sm" aria-label="Remove asset from slot" (click)="removeAssetFromSlot(mb.name, aid)">×</button>
                           </div>
                         }
                       </div>
@@ -195,8 +209,11 @@ import { StudioApiService } from '../../core/studio-api.service';
                     <span class="badge warn">{{ w }}</span>
                   }
                 }
+                @if (estimatedMatrixCount() > 20) {
+                  <span class="badge warn" data-testid="batch-large-warn">Large batch (~{{ estimatedMinutes() }}m GPU time)</span>
+                }
                 <button type="button" class="btn primary" data-testid="enqueue-batch-btn" [disabled]="submitting()" (click)="enqueueBatch()">
-                  Queue Batch
+                  Queue Batch ({{ estimatedMatrixCount() }} jobs · ~{{ estimatedMinutes() }}m)
                 </button>
               } @else {
                 <button type="button" class="btn primary" data-testid="enqueue-job-btn" [disabled]="submitting()" (click)="enqueueSingle()">
@@ -239,7 +256,12 @@ import { StudioApiService } from '../../core/studio-api.service';
                 <div class="name" [title]="a.originalFileName">{{ a.originalFileName }}</div>
                 <div class="slot-btns">
                   @for (mb of mediaBindings(); track mb.name) {
-                    <button type="button" class="btn sm" (click)="toggleAssetInSlot(mb.name, a.id)">
+                    <button
+                      type="button"
+                      class="btn sm"
+                      [disabled]="!isAssetCompatibleWithSlot(a, mb)"
+                      [title]="isAssetCompatibleWithSlot(a, mb) ? 'Bind to ' + mb.name : 'Requires ' + (mb.media?.accepts?.join('/') || 'compatible media')"
+                      (click)="toggleAssetInSlot(mb.name, a.id)">
                       {{ isAssetInSlot(mb.name, a.id) ? '✓ ' : '+ ' }}{{ mb.name }}
                     </button>
                   }
@@ -300,25 +322,27 @@ import { StudioApiService } from '../../core/studio-api.service';
 })
 export class ComposePage implements OnInit {
   private readonly api = inject(StudioApiService);
-  private readonly router = inject(Router);
+  private readonly fb = inject(StudioFeedbackService);
+  private readonly draft = inject(ComposeDraftService);
   private readonly route = inject(ActivatedRoute);
 
-  readonly mode = signal<'batch' | 'single'>('batch');
+  readonly mode = this.draft.mode;
   readonly templates = signal<WorkflowTemplate[]>([]);
-  readonly selectedTemplateId = signal('');
+  readonly selectedTemplateId = this.draft.selectedTemplateId;
   readonly assets = signal<Asset[]>([]);
-  readonly promptText = signal('cinematic neon street at night');
-  readonly seedMode = signal<'random' | 'fixed'>('random');
-  readonly randomSeedCount = signal(3);
-  readonly fixedSeedsText = signal('42, 101');
-  readonly paramValues = signal<Record<string, unknown>>({});
-  readonly selectedAssets = signal<Record<string, string[]>>({});
+  readonly promptText = this.draft.promptText;
+  readonly previousPromptBeforeExpand = this.draft.previousPromptBeforeExpand;
+  readonly seedMode = this.draft.seedMode;
+  readonly randomSeedCount = this.draft.randomSeedCount;
+  readonly fixedSeedsText = this.draft.fixedSeedsText;
+  readonly paramValues = this.draft.paramValues;
+  readonly selectedAssets = this.draft.selectedAssets;
   readonly previewResult = signal<{ count: number; warnings: string[] } | null>(null);
   readonly submitting = signal(false);
   readonly feedback = signal('');
   readonly errorMsg = signal('');
   readonly presets = signal<PromptPreset[]>([]);
-  readonly selectedPresetKeys = signal<string[]>([]);
+  readonly selectedPresetKeys = this.draft.selectedPresetKeys;
   readonly showCustomPreset = signal(false);
   readonly customCategory = signal<PresetCategory>('LightingStock');
   readonly customLabel = signal('');
@@ -350,12 +374,51 @@ export class ComposePage implements OnInit {
       .filter(b => b.type === 'media')
   );
 
+  readonly estimatedMatrixCount = computed(() => {
+    const promptCount = Math.max(
+      1,
+      this.promptText().split(/\r?\n/).map(s => s.trim()).filter(Boolean).length
+    );
+    const seedCount = this.seedMode() === 'random'
+      ? Math.max(1, this.randomSeedCount() || 1)
+      : Math.max(
+          1,
+          this.fixedSeedsText().split(/[,\s]+/).map(Number).filter(n => Number.isFinite(n)).length
+        );
+    let assetFactor = 1;
+    const bound = this.selectedAssets();
+    for (const mb of this.mediaBindings()) {
+      const count = (bound[mb.name] ?? []).length;
+      if (count > 0) assetFactor *= count;
+    }
+    return promptCount * seedCount * assetFactor;
+  });
+
+  readonly estimatedMinutes = computed(() => Math.max(1, Math.round(this.estimatedMatrixCount() * 2.4)));
+
   ngOnInit(): void {
     const startAssetId = this.route.snapshot.queryParamMap.get('startAssetId');
-    this.api.getTemplates(true).subscribe(list => {
-      this.templates.set(list);
-      if (list.length > 0) this.selectTemplate(list[0].id);
-      if (startAssetId) this.selectedAssets.set({ start_image: [startAssetId] });
+    this.api.getTemplates(true).subscribe({
+      next: list => {
+        this.templates.set(list);
+        if (list.length === 0) return;
+
+        if (startAssetId) {
+          const i2vTpl =
+            list.find(t => t.kind === 'i2v' && t.descriptor.bindings.some(b => b.type === 'media'))
+            ?? list.find(t => t.descriptor.bindings.some(b => b.type === 'media'))
+            ?? list[0];
+          this.selectTemplate(i2vTpl.id);
+          const mediaSlots = i2vTpl.descriptor.bindings.filter(b => b.type === 'media');
+          const targetSlot = mediaSlots.find(b => b.name === 'start_image') ?? mediaSlots[0];
+          if (targetSlot) {
+            this.selectedAssets.set({ [targetSlot.name]: [startAssetId] });
+          }
+        } else if (!this.selectedTemplateId() || !list.some(t => t.id === this.selectedTemplateId())) {
+          this.selectTemplate(list[0].id);
+        }
+      },
+      error: err => this.fb.error(this.fb.extractError(err, 'Failed to load templates')),
     });
     this.loadAssets();
     this.loadPresets();
@@ -378,6 +441,7 @@ export class ComposePage implements OnInit {
   applyPresetsToPrompt(): void {
     const selected = this.presets().filter(p => this.selectedPresetKeys().includes(p.key));
     if (selected.length === 0) return;
+    this.previousPromptBeforeExpand.set(this.promptText());
 
     const baseLines = this.promptText()
       .split(/\r?\n/)
@@ -418,6 +482,13 @@ export class ComposePage implements OnInit {
       }
     }
     this.promptText.set(expanded.join('\n'));
+  }
+
+  undoPresetExpansion(): void {
+    const prev = this.previousPromptBeforeExpand();
+    if (prev === null) return;
+    this.promptText.set(prev);
+    this.previousPromptBeforeExpand.set(null);
   }
 
   saveCustomPreset(): void {
@@ -465,6 +536,12 @@ export class ComposePage implements OnInit {
     return this.assets().find(a => a.id === id);
   }
 
+  isAssetCompatibleWithSlot(asset: Asset, mb: DescriptorBinding): boolean {
+    const accepts = mb.media?.accepts;
+    if (!accepts || accepts.length === 0) return true;
+    return accepts.includes(asset.mediaType);
+  }
+
   isAssetInSlot(role: string, assetId: string): boolean {
     return (this.selectedAssets()[role] ?? []).includes(assetId);
   }
@@ -498,9 +575,12 @@ export class ComposePage implements OnInit {
     const files = ev.dataTransfer?.files;
     if (files && files.length > 0) {
       for (const f of Array.from(files)) {
-        this.api.uploadAsset(f).subscribe(asset => {
-          this.assets.update(list => [asset, ...list]);
-          this.toggleAssetInSlot(role, asset.id);
+        this.api.uploadAsset(f).subscribe({
+          next: asset => {
+            this.assets.update(list => [asset, ...list]);
+            this.toggleAssetInSlot(role, asset.id);
+          },
+          error: err => this.fb.error(this.fb.extractError(err, `Failed to upload ${f.name}`)),
         });
       }
     }
@@ -510,8 +590,9 @@ export class ComposePage implements OnInit {
     const input = ev.target as HTMLInputElement;
     if (!input.files) return;
     for (const f of Array.from(input.files)) {
-      this.api.uploadAsset(f).subscribe(asset => {
-        this.assets.update(list => [asset, ...list]);
+      this.api.uploadAsset(f).subscribe({
+        next: asset => this.assets.update(list => [asset, ...list]),
+        error: err => this.fb.error(this.fb.extractError(err, `Failed to upload ${f.name}`)),
       });
     }
   }

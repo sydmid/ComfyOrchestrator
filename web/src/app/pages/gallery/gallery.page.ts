@@ -18,6 +18,7 @@ import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
@@ -86,7 +87,22 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             <option value="auto">Auto Aspect</option>
             <option value="16:9">16:9 Widescreen</option>
           </select>
-          <button type="button" class="btn sm" (click)="createCollection()">+ Collection</button>
+          @if (showCollectionForm()) {
+            <div class="inline-collection-form" data-testid="collection-popover">
+              <input
+                class="input sm-w"
+                aria-label="New collection name"
+                data-testid="new-collection-input"
+                [ngModel]="newCollectionName()"
+                (ngModelChange)="newCollectionName.set($event)"
+                (keydown.enter)="submitCollection()"
+                placeholder="Collection name..." />
+              <button type="button" class="btn sm primary" data-testid="save-collection-btn" (click)="submitCollection()">Create</button>
+              <button type="button" class="btn sm" (click)="cancelCollection()">Cancel</button>
+            </div>
+          } @else {
+            <button type="button" class="btn sm" data-testid="new-collection-btn" (click)="openCollectionForm()">+ Collection</button>
+          }
         </div>
 
         @if (selectedIds().length > 0) {
@@ -129,7 +145,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                 }
                 <span class="status-pill badge">{{ c.status }}</span>
                 <label class="select-box" (click)="$event.stopPropagation()">
-                  <input type="checkbox" [checked]="isSelected(c.id)" (change)="toggleSelect(c.id, $event)" />
+                  <input type="checkbox" aria-label="Select clip" [checked]="isSelected(c.id)" (change)="toggleSelect(c.id, $event)" />
                 </label>
               </div>
               <div class="clip-meta">
@@ -191,7 +207,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <div class="side-head">
                 <span class="badge accent" data-testid="theatre-status">{{ clip.status }}</span>
                 <div class="head-actions">
-                  <button type="button" class="btn sm" (click)="showHelp.set(!showHelp())" title="Keyboard shortcuts">?</button>
+                  <button type="button" class="btn sm" aria-label="Keyboard shortcuts" (click)="showHelp.set(!showHelp())" title="Keyboard shortcuts">?</button>
                   <button type="button" class="btn sm" data-testid="theatre-close-btn" (click)="closeTheatre()">Close (Esc)</button>
                 </div>
               </div>
@@ -302,6 +318,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .count { opacity: 0.75; font-size: 11px; }
     .toolbar { display: flex; justify-content: space-between; align-items: center; gap: 10px; flex-wrap: wrap; }
     .filters, .bulk-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .inline-collection-form { display: inline-flex; align-items: center; gap: 6px; }
     .sm-w { width: 180px; }
     .clip-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(230px, 1fr)); gap: 12px; }
     .clip-card { padding: 8px; display: flex; flex-direction: column; gap: 8px; }
@@ -349,6 +366,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly router = inject(Router);
 
   @ViewChildren('clipVideo') videoEls!: QueryList<ElementRef<HTMLVideoElement>>;
@@ -407,6 +425,8 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   readonly actionMsg = signal('');
   readonly promotedAssetId = signal<string | null>(null);
   readonly showHelp = signal(false);
+  readonly showCollectionForm = signal(false);
+  readonly newCollectionName = signal('');
   readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
 
   ngOnInit(): void {
@@ -539,10 +559,27 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     return '9 / 16';
   }
 
-  createCollection(): void {
-    const name = window.prompt('Collection name:');
-    if (!name?.trim()) return;
-    this.api.createCollection(name.trim()).subscribe(() => this.loadMeta());
+  openCollectionForm(): void {
+    this.newCollectionName.set('');
+    this.showCollectionForm.set(true);
+  }
+
+  cancelCollection(): void {
+    this.showCollectionForm.set(false);
+    this.newCollectionName.set('');
+  }
+
+  submitCollection(): void {
+    const name = this.newCollectionName().trim();
+    if (!name) return;
+    this.api.createCollection(name).subscribe({
+      next: () => {
+        this.fb.ok(`Created collection "${name}"`);
+        this.cancelCollection();
+        this.loadMeta();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to create collection')),
+    });
   }
 
   isSelected(id: string): boolean {
@@ -567,9 +604,12 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   }
 
   bulkStatus(status: OutputClip['status']): void {
-    this.api.bulkClips({ ids: this.selectedIds(), status }).subscribe(() => {
-      this.clearSelection();
-      this.loadClips();
+    this.api.bulkClips({ ids: this.selectedIds(), status }).subscribe({
+      next: () => {
+        this.clearSelection();
+        this.loadClips();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to update selected clips')),
     });
   }
 
@@ -616,9 +656,15 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
   setClipStatus(clip: OutputClip, status: OutputClip['status']): void {
     const prevStatus = clip.status;
     this.undoStack.update(s => [...s, { clipId: clip.id, prevStatus }]);
-    this.api.patchClip(clip.id, { status }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.api.getClips({ status: this.statusFilter() || undefined }).subscribe(res => this.statusCounts.set(res.statusCounts ?? {}));
+    this.api.patchClip(clip.id, { status }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+        this.api.getClips({ status: this.statusFilter() || undefined }).subscribe(res => this.statusCounts.set(res.statusCounts ?? {}));
+      },
+      error: e => {
+        this.undoStack.update(s => s.slice(0, -1));
+        this.fb.error(this.fb.extractError(e, 'Failed to update clip status'));
+      },
     });
   }
 
@@ -627,25 +673,34 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     if (stack.length === 0) return;
     const last = stack[stack.length - 1];
     this.undoStack.set(stack.slice(0, -1));
-    this.api.patchClip(last.clipId, { status: last.prevStatus }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.loadClips();
+    this.api.patchClip(last.clipId, { status: last.prevStatus }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+        this.loadClips();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to undo status')),
     });
   }
 
   saveTags(clip: OutputClip): void {
     const tags = this.tagsDraft().split(',').map(s => s.trim()).filter(Boolean);
-    this.api.patchClip(clip.id, { tags }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.loadMeta();
-      this.actionMsg.set('Tags saved');
+    this.api.patchClip(clip.id, { tags }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+        this.loadMeta();
+        this.actionMsg.set('Tags saved');
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save tags')),
     });
   }
 
   saveNote(clip: OutputClip): void {
-    this.api.patchClip(clip.id, { note: this.noteDraft() }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.actionMsg.set('Note saved');
+    this.api.patchClip(clip.id, { note: this.noteDraft() }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+        this.actionMsg.set('Note saved');
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save note')),
     });
   }
 
@@ -656,9 +711,12 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
       shotArchetype: this.archetypeDraft() || undefined,
       clearShotArchetype: !this.archetypeDraft(),
       visualCueSummary: this.cueDraft(),
-    }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.actionMsg.set('Reel tag saved');
+    }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+        this.actionMsg.set('Reel tag saved');
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save reel tag')),
     });
   }
 
@@ -667,15 +725,19 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
       sceneBoardId: this.sceneBoardDraft() || undefined,
       clearSceneBoard: !this.sceneBoardDraft(),
       shotCode: this.shotCodeDraft(),
-    }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      this.actionMsg.set('Scene tag saved');
+    }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+        this.actionMsg.set('Scene tag saved');
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save scene tag')),
     });
   }
 
   rerun(clip: OutputClip): void {
-    this.api.rerunClip(clip.id, 'new').subscribe(() => {
-      this.actionMsg.set('Re-run queued with new seed');
+    this.api.rerunClip(clip.id, 'new').subscribe({
+      next: () => this.actionMsg.set('Re-run queued with new seed'),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to queue re-run')),
     });
   }
 
@@ -683,16 +745,22 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy {
     if (clip.mediaType === 'Image') return;
     const vid = this.theatreVideoEls?.first?.nativeElement;
     const atMs = vid ? Math.round(vid.currentTime * 1000) : 0;
-    this.api.extractFrame(clip.id, atMs).subscribe(asset => {
-      this.promotedAssetId.set(asset.id);
-      this.actionMsg.set(`Extracted frame ${asset.originalFileName}`);
+    this.api.extractFrame(clip.id, atMs).subscribe({
+      next: asset => {
+        this.promotedAssetId.set(asset.id);
+        this.actionMsg.set(`Extracted frame ${asset.originalFileName}`);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to extract frame')),
     });
   }
 
   promoteToAsset(clip: OutputClip): void {
-    this.api.promoteClipToAsset(clip.id).subscribe(asset => {
-      this.promotedAssetId.set(asset.id);
-      this.actionMsg.set(`Promoted to asset ${asset.originalFileName}`);
+    this.api.promoteClipToAsset(clip.id).subscribe({
+      next: asset => {
+        this.promotedAssetId.set(asset.id);
+        this.actionMsg.set(`Promoted to asset ${asset.originalFileName}`);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to promote clip to asset')),
     });
   }
 

@@ -12,6 +12,7 @@ import {
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
@@ -140,7 +141,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                     <div class="lb-body">
                       <div class="b-top">
                         <span class="badge accent">{{ lb.kind }}</span>
-                        <button type="button" class="btn sm danger" (click)="removeLookbook(lb.id)">×</button>
+                        <button type="button" class="btn sm danger" aria-label="Remove lookbook subject" (click)="removeLookbook(lb.id)">×</button>
                       </div>
                       <strong>{{ lb.name }}</strong>
                       <div class="muted">{{ lb.promptAnchorText }}</div>
@@ -308,6 +309,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 export class SceneBoardsPage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -414,13 +416,25 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
     });
   }
 
-  deleteBoard(id: string): void {
-    this.api.deleteSceneBoard(id).subscribe(() => {
-      this.activeBoard.set(null);
-      this.lookbooks.set([]);
-      this.clips.set([]);
-      this.loadBoards();
-      this.router.navigate(['/scene-boards']);
+  async deleteBoard(id: string): Promise<void> {
+    const board = this.activeBoard();
+    const ok = await this.fb.confirm({
+      title: 'Delete Scene Board?',
+      message: `Delete "${board?.sceneNumber ?? ''} ${board?.title ?? 'this scene board'}"? Existing takes will remain in Gallery.`,
+      confirmLabel: 'Delete Scene',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteSceneBoard(id).subscribe({
+      next: () => {
+        this.fb.ok('Scene board deleted');
+        this.activeBoard.set(null);
+        this.lookbooks.set([]);
+        this.clips.set([]);
+        this.loadBoards();
+        this.router.navigate(['/scene-boards']);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete scene board')),
     });
   }
 
@@ -468,8 +482,13 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
 
   removeLookbook(subjectId: string): void {
     const board = this.activeBoard();
-    this.api.deleteLookbookSubject(subjectId).subscribe(() => {
-      if (board) this.loadBoardDetail(board.id);
+    const lb = this.lookbooks().find(x => x.id === subjectId);
+    this.api.deleteLookbookSubject(subjectId).subscribe({
+      next: () => {
+        this.fb.ok(`Removed lookbook "${lb?.name ?? 'subject'}"`);
+        if (board) this.loadBoardDetail(board.id);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to remove lookbook subject')),
     });
   }
 
@@ -507,8 +526,11 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   }
 
   setStatus(clip: OutputClip, status: OutputClip['status']): void {
-    this.api.patchClip(clip.id, { status }).subscribe(updated => {
-      this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+    this.api.patchClip(clip.id, { status }).subscribe({
+      next: updated => {
+        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to update clip status')),
     });
   }
 }

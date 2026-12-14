@@ -193,6 +193,7 @@ test.describe('Audit Suite B: Layer B2 — Film Pre-Viz Studio Scope', () => {
 
     // Edge case: Delete SceneBoard that has linked clips -> graceful SetNull, no 500
     await page.getByRole('button', { name: 'Delete Scene' }).click();
+    await page.getByTestId('confirm-dialog-confirm').click();
     await expect
       .poll(async () => (await request.get(`${API_BASE}/api/scene-boards`)).json(), { timeout: 10_000 })
       .toEqual([]);

@@ -3,6 +3,7 @@ import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject
 import { Subscription } from 'rxjs';
 import { QueueJob } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
@@ -131,6 +132,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 export class QueuePage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private sub?: Subscription;
 
   readonly paused = signal(false);
@@ -169,27 +171,67 @@ export class QueuePage implements OnInit, OnDestroy {
   }
 
   pause(): void {
-    this.api.pauseQueue().subscribe(() => this.load());
+    this.api.pauseQueue().subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to pause queue')),
+    });
   }
 
   resume(): void {
-    this.api.resumeQueue().subscribe(() => this.load());
+    this.api.resumeQueue().subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to resume queue')),
+    });
   }
 
-  clearPending(): void {
-    this.api.clearPending().subscribe(() => this.load());
+  async clearPending(): Promise<void> {
+    const count = this.pendingJobs().length;
+    if (count === 0) return;
+    const ok = await this.fb.confirm({
+      title: 'Clear Pending Queue?',
+      message: `Cancel all ${count} pending job(s) in the queue? This cannot be undone.`,
+      confirmLabel: 'Clear Pending',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.clearPending().subscribe({
+      next: res => {
+        this.fb.ok(`Cleared ${res.cancelled} pending job(s)`);
+        this.load();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to clear pending queue')),
+    });
   }
 
   cancel(id: string): void {
-    this.api.cancelJob(id).subscribe(() => this.load());
+    this.api.cancelJob(id).subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to cancel job')),
+    });
   }
 
   retry(id: string): void {
-    this.api.retryJob(id).subscribe(() => this.load());
+    this.api.retryJob(id).subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to retry job')),
+    });
   }
 
-  remove(id: string): void {
-    this.api.deleteJob(id).subscribe({ next: () => this.load(), error: () => { /* ignore */ } });
+  async remove(id: string): Promise<void> {
+    const ok = await this.fb.confirm({
+      title: 'Delete Job?',
+      message: 'Remove this job from queue history? This cannot be undone.',
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteJob(id).subscribe({
+      next: () => {
+        this.fb.ok('Job deleted');
+        this.load();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete job')),
+    });
   }
 
   onDrop(ev: CdkDragDrop<QueueJob[]>): void {
@@ -200,6 +242,9 @@ export class QueuePage implements OnInit, OnDestroy {
 
     const beforeJobId = ev.currentIndex + 1 < list.length ? list[ev.currentIndex + 1].id : null;
     const afterJobId = ev.currentIndex > 0 ? list[ev.currentIndex - 1].id : null;
-    this.api.reorderQueue(moved.id, beforeJobId, afterJobId).subscribe(() => this.load());
+    this.api.reorderQueue(moved.id, beforeJobId, afterJobId).subscribe({
+      next: () => this.load(),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to reorder queue')),
+    });
   }
 }

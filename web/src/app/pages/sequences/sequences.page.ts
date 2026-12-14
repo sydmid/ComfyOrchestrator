@@ -12,6 +12,7 @@ import {
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 @Component({
@@ -161,9 +162,9 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                         </span>
                       </div>
                       <div class="move-btns">
-                        <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveShot(idx, -1)">◀</button>
-                        <button type="button" class="btn sm" [disabled]="idx === editableShots().length - 1" (click)="moveShot(idx, 1)">▶</button>
-                        <button type="button" class="btn sm danger" (click)="removeShot(idx)">×</button>
+                        <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveShot(idx, -1)" aria-label="Move shot left ◀" title="Move left">◀</button>
+                        <button type="button" class="btn sm" [disabled]="idx === editableShots().length - 1" (click)="moveShot(idx, 1)" aria-label="Move shot right ▶" title="Move right">▶</button>
+                        <button type="button" class="btn sm danger" (click)="removeShot(idx)" aria-label="Remove shot" title="Remove shot">×</button>
                       </div>
                     </div>
 
@@ -272,6 +273,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 export class SequencesPage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -448,7 +450,21 @@ export class SequencesPage implements OnInit, OnDestroy {
   }
 
   removeShot(idx: number): void {
+    const current = this.editableShots();
+    const removed = current[idx];
+    if (!removed) return;
     this.editableShots.update(arr => arr.filter((_, i) => i !== idx));
+    this.fb.showToast(`Removed shot ${removed.shotCode || '#' + (idx + 1)}`, 'info', {
+      durationMs: 5000,
+      undoLabel: 'Undo',
+      onUndo: () => {
+        this.editableShots.update(arr => {
+          const copy = [...arr];
+          copy.splice(Math.min(idx, copy.length), 0, removed);
+          return copy;
+        });
+      },
+    });
   }
 
   updateShotField(idx: number, field: 'shotCode' | 'directorNote', val: string): void {
@@ -566,14 +582,25 @@ export class SequencesPage implements OnInit, OnDestroy {
     });
   }
 
-  deleteActive(): void {
+  async deleteActive(): Promise<void> {
     const seq = this.activeSeq();
     if (!seq) return;
-    this.api.deleteFilmSequence(seq.id).subscribe(() => {
-      this.activeSeq.set(null);
-      this.editableShots.set([]);
-      this.loadSequences();
-      this.router.navigate(['/sequences']);
+    const ok = await this.fb.confirm({
+      title: 'Delete Film Sequence?',
+      message: `Permanently delete "${seq.title}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteFilmSequence(seq.id).subscribe({
+      next: () => {
+        this.fb.ok('Film sequence deleted');
+        this.activeSeq.set(null);
+        this.editableShots.set([]);
+        this.loadSequences();
+        this.router.navigate(['/sequences']);
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete sequence')),
     });
   }
 }

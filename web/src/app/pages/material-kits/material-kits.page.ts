@@ -12,6 +12,7 @@ import {
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
+import { StudioFeedbackService } from '../../core/studio-feedback.service';
 
 @Component({
   selector: 'app-material-kits-page',
@@ -31,7 +32,7 @@ import { StudioApiService } from '../../core/studio-api.service';
 
         <div class="field">
           <label for="kit-name-fa">Material Name (FA)</label>
-          <input id="kit-name-fa" class="input rtl-input" dir="rtl" data-testid="kit-name-fa" [ngModel]="nameFa()" (ngModelChange)="nameFa.set($event)" placeholder="کوارتز کالاکاتا گلد" />
+          <input id="kit-name-fa" class="input rtl-input" dir="auto" data-testid="kit-name-fa" [ngModel]="nameFa()" (ngModelChange)="nameFa.set($event)" placeholder="کوارتز کالاکاتا گلد" />
         </div>
 
         <div class="two-col">
@@ -59,35 +60,35 @@ import { StudioApiService } from '../../core/studio-api.service';
           <div class="claims-fields">
             <div class="field">
               <label for="claim-hook">Hook Claim (HookMacro / Reveal)</label>
-              <input id="claim-hook" class="input rtl-input" dir="rtl" [ngModel]="hookClaimFa()" (ngModelChange)="hookClaimFa.set($event)" placeholder="این متریال با بقیه فرق داره..." />
+              <input id="claim-hook" class="input rtl-input" dir="auto" [ngModel]="hookClaimFa()" (ngModelChange)="hookClaimFa.set($event)" placeholder="این متریال با بقیه فرق داره..." />
             </div>
             <div class="field">
               <label for="claim-durability">Durability Claim (Edge / Torture)</label>
-              <input id="claim-durability" class="input rtl-input" dir="rtl" [ngModel]="durabilityClaimFa()" (ngModelChange)="durabilityClaimFa.set($event)" placeholder="ضد خش، مقاوم در برابر حرارت..." />
+              <input id="claim-durability" class="input rtl-input" dir="auto" [ngModel]="durabilityClaimFa()" (ngModelChange)="durabilityClaimFa.set($event)" placeholder="ضد خش، مقاوم در برابر حرارت..." />
             </div>
             <div class="field">
               <label for="claim-usecase">Use-Case Claim (POV / DetailInstall)</label>
-              <input id="claim-usecase" class="input rtl-input" dir="rtl" [ngModel]="useCaseClaimFa()" (ngModelChange)="useCaseClaimFa.set($event)" placeholder="ایده‌آل برای کابینت، کمد و پارتیشن..." />
+              <input id="claim-usecase" class="input rtl-input" dir="auto" [ngModel]="useCaseClaimFa()" (ngModelChange)="useCaseClaimFa.set($event)" placeholder="ایده‌آل برای کابینت، کمد و پارتیشن..." />
             </div>
             <div class="field">
               <label for="claim-luxury">Luxury Claim (HeroLuxury / BeforeAfter)</label>
-              <input id="claim-luxury" class="input rtl-input" dir="rtl" [ngModel]="luxuryClaimFa()" (ngModelChange)="luxuryClaimFa.set($event)" placeholder="جلوه لوکس برای لابی و فضاهای مدرن..." />
+              <input id="claim-luxury" class="input rtl-input" dir="auto" [ngModel]="luxuryClaimFa()" (ngModelChange)="luxuryClaimFa.set($event)" placeholder="جلوه لوکس برای لابی و فضاهای مدرن..." />
             </div>
             <div class="field">
               <label for="claim-compare">Comparison Claim (Compare / SwatchGrid)</label>
-              <input id="claim-compare" class="input rtl-input" dir="rtl" [ngModel]="comparisonClaimFa()" (ngModelChange)="comparisonClaimFa.set($event)" placeholder="تفاوت شفافیت و ضخامت با نمونه معمولی..." />
+              <input id="claim-compare" class="input rtl-input" dir="auto" [ngModel]="comparisonClaimFa()" (ngModelChange)="comparisonClaimFa.set($event)" placeholder="تفاوت شفافیت و ضخامت با نمونه معمولی..." />
             </div>
           </div>
         </details>
 
         <div class="field">
           <label for="kit-selling-points">Fallback Selling Points (one per line)</label>
-          <textarea id="kit-selling-points" class="input rtl-input" dir="rtl" rows="3" data-testid="kit-selling-points" [ngModel]="sellingPointsText()" (ngModelChange)="sellingPointsText.set($event)" placeholder="ضد خش و ضد لک&#10;مقاوم در برابر حرارت&#10;نصب بدون درز"></textarea>
+          <textarea id="kit-selling-points" class="input rtl-input" dir="auto" rows="3" data-testid="kit-selling-points" [ngModel]="sellingPointsText()" (ngModelChange)="sellingPointsText.set($event)" placeholder="ضد خش و ضد لک&#10;مقاوم در برابر حرارت&#10;نصب بدون درز"></textarea>
         </div>
 
         <div class="field">
           <label for="kit-cta-fa">CTA Text (FA)</label>
-          <input id="kit-cta-fa" class="input rtl-input" dir="rtl" data-testid="kit-cta-fa" [ngModel]="ctaTextFa()" (ngModelChange)="ctaTextFa.set($event)" placeholder="برای استعلام قیمت پیام بدید" />
+          <input id="kit-cta-fa" class="input rtl-input" dir="auto" data-testid="kit-cta-fa" [ngModel]="ctaTextFa()" (ngModelChange)="ctaTextFa.set($event)" placeholder="برای استعلام قیمت پیام بدید" />
         </div>
 
         <div class="form-actions">
@@ -255,7 +256,7 @@ import { StudioApiService } from '../../core/studio-api.service';
         <div class="card modal-dialog" data-testid="csv-import-modal" (click)="$event.stopPropagation()">
           <div class="modal-head">
             <h3>Bulk Import Material Kits (UTF-8 CSV)</h3>
-            <button type="button" class="btn sm" (click)="showCsvModal.set(false)">✕</button>
+            <button type="button" class="btn sm" aria-label="Close CSV import modal ✕" (click)="showCsvModal.set(false)">✕</button>
           </div>
           <p class="muted">
             Upserts up to 300+ products idempotently by slug with Persian Farsi claims, category, and preferred Reel recipe.
@@ -335,6 +336,7 @@ import { StudioApiService } from '../../core/studio-api.service';
 })
 export class MaterialKitsPage implements OnInit {
   private readonly api = inject(StudioApiService);
+  private readonly fb = inject(StudioFeedbackService);
   private readonly router = inject(Router);
 
   readonly archetypes = SHOT_ARCHETYPES;
@@ -491,8 +493,22 @@ export class MaterialKitsPage implements OnInit {
     }
   }
 
-  deleteKit(id: string): void {
-    this.api.deleteMaterialKit(id).subscribe(() => this.loadKits());
+  async deleteKit(id: string): Promise<void> {
+    const kit = this.kits().find(k => k.id === id);
+    const ok = await this.fb.confirm({
+      title: 'Delete Material Kit?',
+      message: `Permanently delete "${kit?.nameEn ?? 'this Material Kit'}"? Existing generated clips will remain in Gallery.`,
+      confirmLabel: 'Delete',
+      danger: true,
+    });
+    if (!ok) return;
+    this.api.deleteMaterialKit(id).subscribe({
+      next: () => {
+        this.fb.ok('Material Kit deleted');
+        this.loadKits();
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to delete Material Kit')),
+    });
   }
 
   getUploadArchetype(kitId: string): ShotArchetype {

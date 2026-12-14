@@ -1,6 +1,7 @@
-import { ChangeDetectionStrategy, Component, OnInit, computed, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, inject } from '@angular/core';
 import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { StudioApiService } from './core/studio-api.service';
+import { StudioFeedbackService } from './core/studio-feedback.service';
 import { StudioRealtimeService } from './core/studio-realtime.service';
 
 @Component({
@@ -45,6 +46,15 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
           @if (vramText()) {
             <span class="meta">{{ vramText() }}</span>
           }
+          @if (activeProgress(); as prog) {
+            <a
+              routerLink="/queue"
+              class="badge accent job-pill"
+              data-testid="topbar-job-pill"
+              title="View active job in Queue">
+              Running · {{ prog.overallPct }}%@if (prog.etaSec !== null && prog.etaSec !== undefined) { · ETA {{ formatEta(prog.etaSec) }} }
+            </a>
+          }
           @if (status().queuePaused) {
             <span class="badge warn">Paused</span>
           }
@@ -57,7 +67,7 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
           @for (al of rt.alerts(); track al.seq) {
             <div class="alert-item" [class.err]="al.level === 'error'" [class.warn]="al.level === 'warning'">
               <strong>[{{ al.code }}]</strong> {{ al.message }}
-              <button type="button" class="btn sm" (click)="rt.dismissAlert(al.seq)">×</button>
+              <button type="button" class="btn sm" aria-label="Dismiss alert" (click)="rt.dismissAlert(al.seq)">×</button>
             </div>
           }
         </div>
@@ -66,6 +76,35 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
       <main class="content">
         <router-outlet />
       </main>
+
+      @if (fb.toasts().length > 0) {
+        <div class="toast-stack" role="status" aria-live="polite" data-testid="toast-stack">
+          @for (t of fb.toasts(); track t.id) {
+            <div class="toast-item" [class.ok]="t.level === 'ok'" [class.warn]="t.level === 'warn'" [class.err]="t.level === 'err'">
+              <span class="toast-msg">{{ t.message }}</span>
+              <div class="toast-actions">
+                @if (t.onUndo) {
+                  <button type="button" class="btn sm primary" data-testid="toast-undo-btn" (click)="fb.triggerUndo(t.id)">{{ t.undoLabel || 'Undo' }}</button>
+                }
+                <button type="button" class="btn sm" aria-label="Dismiss notification" (click)="fb.dismissToast(t.id)">×</button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+
+      @if (fb.confirmState(); as c) {
+        <div class="confirm-backdrop" (click)="fb.resolveConfirm(false)">
+          <div class="card confirm-dialog" role="alertdialog" aria-modal="true" aria-labelledby="confirm-title" data-testid="confirm-dialog" (click)="$event.stopPropagation()">
+            <h3 id="confirm-title">{{ c.title }}</h3>
+            <p class="confirm-msg">{{ c.message }}</p>
+            <div class="confirm-actions">
+              <button type="button" class="btn sm" data-testid="confirm-dialog-cancel" (click)="fb.resolveConfirm(false)">{{ c.cancelLabel || 'Cancel' }}</button>
+              <button type="button" class="btn sm" [class.danger]="c.danger" [class.primary]="!c.danger" data-testid="confirm-dialog-confirm" (click)="fb.resolveConfirm(true)">{{ c.confirmLabel || 'Confirm' }}</button>
+            </div>
+          </div>
+        </div>
+      }
     </div>
   `,
   styles: [`
@@ -94,13 +133,40 @@ import { StudioRealtimeService } from './core/studio-realtime.service';
       &.err { border-color: rgba(239, 68, 68, 0.5); color: #fecaca; }
     }
     .content { flex: 1; padding: 18px; max-width: 1520px; width: 100%; margin: 0 auto; }
+    .job-pill { text-decoration: none; }
+    .toast-stack {
+      position: fixed; bottom: 18px; right: 18px; z-index: 120;
+      display: flex; flex-direction: column; gap: 8px; max-width: 420px;
+    }
+    .toast-item {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 10px 12px; border-radius: 8px; background: var(--surface); border: 1px solid var(--border);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); font-size: 13px;
+      &.ok { border-color: rgba(34, 197, 94, 0.55); color: #86efac; }
+      &.warn { border-color: rgba(245, 158, 11, 0.55); color: #fcd34d; }
+      &.err { border-color: rgba(239, 68, 68, 0.55); color: #fecaca; }
+    }
+    .toast-actions { display: flex; gap: 6px; flex-shrink: 0; }
+    .confirm-backdrop {
+      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.72); z-index: 130;
+      display: grid; place-items: center; padding: 16px;
+    }
+    .confirm-dialog { width: min(440px, 100%); display: flex; flex-direction: column; gap: 12px; }
+    .confirm-dialog h3 { margin: 0; font-size: 16px; }
+    .confirm-msg { margin: 0; color: var(--muted); font-size: 13px; }
+    .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
   `],
 })
 export class App implements OnInit {
   protected readonly rt = inject(StudioRealtimeService);
+  protected readonly fb = inject(StudioFeedbackService);
   private readonly api = inject(StudioApiService);
 
   readonly status = this.rt.serverStatus;
+  readonly activeProgress = computed(() => {
+    const entries = Object.values(this.rt.progressByJob());
+    return entries.length > 0 ? entries[0] : null;
+  });
   readonly vramText = computed(() => {
     const s = this.status();
     if (!s.vramTotal || s.vramFree == null) return '';
@@ -112,7 +178,22 @@ export class App implements OnInit {
     this.rt.start();
   }
 
+  formatEta(sec: number): string {
+    const s = Math.max(0, Math.round(sec));
+    const m = Math.floor(s / 60);
+    const rem = s % 60;
+    return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+  }
+
   freeVram(): void {
-    this.api.freeVram().subscribe();
+    this.api.freeVram().subscribe({
+      next: () => this.fb.ok('Requested VRAM unload on ComfyUI server'),
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to free VRAM')),
+    });
+  }
+
+  @HostListener('window:keydown.escape')
+  onEscape(): void {
+    if (this.fb.confirmState()) this.fb.resolveConfirm(false);
   }
 }
