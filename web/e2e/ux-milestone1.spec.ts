@@ -78,10 +78,9 @@ test.describe('UX Milestone 1+ Verification (1440px & 1024px)', () => {
       await page.getByTestId('new-seq-btn').click();
       await page.getByTestId('seq-title-input').fill(`Seq-${vp.width}`);
       await page.getByTestId('seq-create-btn').click();
-      await expect(page.getByTestId('seq-add-clip-select')).toBeVisible();
-      const firstVal = await page.getByTestId('seq-add-clip-select').locator('option').nth(1).getAttribute('value');
-      await page.getByTestId('seq-add-clip-select').selectOption(firstVal!);
       await page.getByTestId('seq-add-shot-btn').click();
+      await expect(page.getByTestId('clip-picker-modal')).toBeVisible();
+      await page.locator('[data-testid^="clip-picker-item-"]').first().click();
       await expect(page.locator('[data-testid^="seq-shot-"]')).toHaveCount(1);
 
       // Instant local shot removal + 5s Undo toast

@@ -136,8 +136,9 @@ test.describe('Film Pre-Viz Studio End-to-End (Presets → T2I Gallery → Scene
     await expect(page.locator('[data-testid^="seq-shot-"]')).toHaveCount(1);
 
     // Append the T2I concept still as shot #2
-    await page.getByTestId('seq-add-clip-select').selectOption({ index: 1 });
     await page.getByTestId('seq-add-shot-btn').click();
+    await expect(page.getByTestId('clip-picker-modal')).toBeVisible();
+    await page.locator('[data-testid^="clip-picker-item-"]').filter({ hasText: 'Still' }).first().click();
     await expect(page.locator('[data-testid^="seq-shot-"]')).toHaveCount(2);
 
     await page.getByTestId('seq-settings-toggle').click();

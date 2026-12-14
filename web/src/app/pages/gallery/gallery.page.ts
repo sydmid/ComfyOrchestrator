@@ -1,10 +1,8 @@
-import { JsonPipe } from '@angular/common';
 import {
   AfterViewInit,
   ChangeDetectionStrategy,
   Component,
   ElementRef,
-  HostListener,
   OnDestroy,
   OnInit,
   QueryList,
@@ -14,18 +12,18 @@ import {
   signal,
 } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { HasDirtyState } from '../../core/dirty-guard';
-import { MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
+import { FilmSequenceSummary, MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
 
 @Component({
   selector: 'app-gallery-page',
   standalone: true,
-  imports: [FormsModule, JsonPipe],
+  imports: [FormsModule, ClipTheatreComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="gallery-page">
@@ -225,145 +223,18 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
       }
 
       <!-- Full-screen Theatre & Triage Modal -->
-      @if (theatreClip(); as clip) {
-        <div class="theatre-backdrop" data-testid="theatre-modal" (click)="closeTheatre()">
-          <div class="theatre-dialog" (click)="$event.stopPropagation()">
-            <div class="theatre-media">
-              @if (clip.mediaType === 'Image') {
-                <img
-                  class="theatre-img"
-                  data-testid="theatre-image"
-                  [src]="clip.mediaUrl || clip.videoUrl"
-                  [alt]="clip.prompt || 'Generated concept image'" />
-              } @else {
-                <video
-                  #theatreVideo
-                  data-testid="theatre-video"
-                  [src]="clip.videoUrl"
-                  [poster]="clip.posterUrl"
-                  controls
-                  autoplay
-                  loop
-                  playsinline>
-                </video>
-              }
-              <div class="theatre-nav">
-                <button type="button" class="btn sm" (click)="stepTheatre(-1)" [disabled]="theatreIndex() <= 0">← Prev (k)</button>
-                <span class="muted">{{ theatreIndex() + 1 }} / {{ clips().length }}</span>
-                <button type="button" class="btn sm" (click)="stepTheatre(1)" [disabled]="theatreIndex() >= clips().length - 1">Next (j) →</button>
-              </div>
-            </div>
-
-            <div class="theatre-side">
-              <div class="side-head">
-                <span class="badge accent" data-testid="theatre-status">{{ clip.status }}</span>
-                <div class="head-actions">
-                  <button type="button" class="btn sm" aria-label="Keyboard shortcuts" (click)="showHelp.set(!showHelp())" title="Keyboard shortcuts">?</button>
-                  <button type="button" class="btn sm" data-testid="theatre-close-btn" (click)="closeTheatre()">Close (Esc)</button>
-                </div>
-              </div>
-
-              @if (showHelp()) {
-                <div class="help-box">
-                  <div><kbd>j</kbd>/<kbd>k</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Navigate</div>
-                  <div><kbd>Space</kbd> Play/Pause · <kbd>z</kbd> Undo status</div>
-                  <div><kbd>s</kbd> Star · <kbd>a</kbd> Approve · <kbd>p</kbd> Publish · <kbd>x</kbd> Archive · <kbd>i</kbd> Inbox</div>
-                  <div><kbd>r</kbd> Re-run new seed · <kbd>f</kbd> Extract frame</div>
-                </div>
-              }
-
-              <div class="triage-btns">
-                <button type="button" class="btn sm" (click)="setClipStatus(clip, 'Starred')">★ Star (s)</button>
-                <button type="button" class="btn sm primary" (click)="setClipStatus(clip, 'Approved')">✓ Approve (a)</button>
-                <button type="button" class="btn sm" (click)="setClipStatus(clip, 'Published')">↗ Publish (p)</button>
-                <button type="button" class="btn sm danger" (click)="setClipStatus(clip, 'Archived')">Archive (x)</button>
-                @if (undoStack().length > 0) {
-                  <button type="button" class="btn sm" (click)="undoStatus()">Undo (z)</button>
-                }
-              </div>
-
-              <div class="loop-btns">
-                <button type="button" class="btn sm" data-testid="rerun-btn" (click)="rerun(clip)">↻ Re-run New Seed (r)</button>
-                @if (clip.mediaType !== 'Image') {
-                  <button type="button" class="btn sm" data-testid="extract-frame-btn" (click)="extractFrame(clip)">⊞ Extract Frame (f)</button>
-                }
-                @if (clip.mediaType === 'Image') {
-                  <button type="button" class="btn sm primary" data-testid="promote-asset-btn" (click)="promoteToAsset(clip)">↗ Promote to I2V Asset</button>
-                }
-                @if (promotedAssetId(); as aid) {
-                  <button type="button" class="btn sm" (click)="useFrameInCompose(aid)">Use in Compose →</button>
-                }
-              </div>
-              @if (actionMsg()) {
-                <div class="badge ok" data-testid="theatre-action-msg">{{ actionMsg() }}</div>
-              }
-
-              <div class="field">
-                <label for="clip-tags">Tags (comma separated)</label>
-                <input id="clip-tags" class="input" [ngModel]="tagsDraft()" (ngModelChange)="tagsDraft.set($event)" />
-              </div>
-
-              <div class="field">
-                <label for="clip-note">Note / Published URL</label>
-                <input id="clip-note" class="input" [ngModel]="noteDraft()" (ngModelChange)="noteDraft.set($event)" placeholder="Social caption or notes..." />
-              </div>
-
-              <div class="field">
-                <label>Reel Factory Tagging (Material Kit & Archetype)</label>
-                <select class="input" aria-label="Clip Material Kit" [ngModel]="kitDraft()" (ngModelChange)="kitDraft.set($event)">
-                  <option value="">(None)</option>
-                  @for (k of materialKits(); track k.id) {
-                    <option [value]="k.id">{{ k.nameEn }}</option>
-                  }
-                </select>
-                <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
-                  <option value="">(None)</option>
-                  @for (a of archetypes; track a.value) {
-                    <option [value]="a.value">{{ a.label }}</option>
-                  }
-                </select>
-                <input class="input" dir="auto" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
-              </div>
-
-              <div class="field">
-                <label>Film Scene Board & Shot Code</label>
-                <select class="input" aria-label="Clip Scene Board" [ngModel]="sceneBoardDraft()" (ngModelChange)="sceneBoardDraft.set($event)">
-                  <option value="">(None)</option>
-                  @for (sb of sceneBoards(); track sb.id) {
-                    <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
-                  }
-                </select>
-                <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
-              </div>
-
-              <div class="sticky-save-bar">
-                @if (theatreDirty()) {
-                  <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
-                }
-                <button type="button" class="btn sm primary" data-testid="theatre-save-btn" (click)="saveAllMetadata(clip)">
-                  Save Metadata (Ctrl+S)
-                </button>
-              </div>
-
-              @if (provenance(); as prov) {
-                <div class="prov-box" data-testid="provenance-panel">
-                  <h4>Provenance</h4>
-                  <div class="prov-row"><strong>Template:</strong> {{ prov['templateKey'] }} v{{ prov['templateVersion'] }}</div>
-                  <div class="prov-row"><strong>Seed:</strong> {{ prov['seed'] }}</div>
-                  <div class="prov-row"><strong>Prompt:</strong> {{ prov['prompt'] }}</div>
-                  @if (prov['parentClipId']) {
-                    <div class="prov-row"><strong>Parent Clip:</strong> {{ prov['parentClipId'] }}</div>
-                  }
-                  <details>
-                    <summary>Frozen Workflow JSON</summary>
-                    <pre>{{ prov['resolvedWorkflow'] | json }}</pre>
-                  </details>
-                </div>
-              }
-            </div>
-          </div>
-        </div>
-      }
+      <app-clip-theatre
+        [clips]="clips()"
+        [activeClipId]="theatreClipId()"
+        [materialKits]="materialKits()"
+        [sceneBoards]="sceneBoards()"
+        [sequences]="sequences()"
+        (closed)="closeTheatre()"
+        (clipIdChange)="theatreClipId.set($event)"
+        (clipUpdated)="onTheatreClipUpdated($event)"
+        (statusChanged)="refreshStatusCounts()"
+        (metadataSaved)="loadMeta()"
+        (dirtyChange)="theatreDirty.set($event)" />
     </div>
   `,
   styles: [`
@@ -405,42 +276,14 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .tags { display: flex; flex-wrap: wrap; gap: 4px; }
     .load-more { display: flex; justify-content: center; padding: 10px; }
     .empty { color: var(--muted); text-align: center; padding: 32px; }
-
-    .theatre-backdrop {
-      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.82); z-index: 100;
-      display: grid; place-items: center; padding: 20px;
-    }
-    .theatre-dialog {
-      background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
-      width: min(1180px, 100%); max-height: 92vh; display: grid; grid-template-columns: 1fr 380px; overflow: hidden;
-    }
-    @media (max-width: 900px) { .theatre-dialog { grid-template-columns: 1fr; overflow-y: auto; } }
-    .theatre-media { background: #000; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; }
-    .theatre-media video, .theatre-media img.theatre-img { max-height: 76vh; width: 100%; object-fit: contain; }
-    .theatre-nav { display: flex; justify-content: space-between; align-items: center; padding-top: 8px; }
-    .theatre-side { padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; border-left: 1px solid var(--border); }
-    .side-head { display: flex; justify-content: space-between; align-items: center; }
-    .head-actions { display: flex; gap: 6px; }
-    .triage-btns, .loop-btns { display: flex; flex-wrap: wrap; gap: 6px; }
-    .inline-row { display: flex; gap: 6px; }
-    .field { display: flex; flex-direction: column; gap: 4px; label { font-size: 11px; color: var(--muted); font-weight: 600; } }
-    .help-box { background: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border); }
-    kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
-    .prov-box { background: var(--bg); padding: 10px; border-radius: 8px; border: 1px solid var(--border); font-size: 12px; }
-    .prov-box h4 { margin: 0 0 6px; }
-    .prov-row { margin-bottom: 4px; word-break: break-word; }
-    .prov-box pre { max-height: 200px; overflow: auto; font-size: 11px; }
-    .muted { color: var(--muted); font-size: 12px; }
   `],
 })
 export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
-  private readonly router = inject(Router);
 
   @ViewChildren('clipVideo') videoEls!: QueryList<ElementRef<HTMLVideoElement>>;
-  @ViewChildren('theatreVideo') theatreVideoEls!: QueryList<ElementRef<HTMLVideoElement>>;
 
   private observer?: IntersectionObserver;
   private subs = new Subscription();
@@ -472,33 +315,15 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
   readonly collections = signal<{ id: string; name: string }[]>([]);
   readonly materialKits = signal<MaterialKit[]>([]);
   readonly sceneBoards = signal<SceneBoard[]>([]);
+  readonly sequences = signal<FilmSequenceSummary[]>([]);
   readonly archetypes = SHOT_ARCHETYPES;
   readonly selectedIds = signal<string[]>([]);
 
   readonly theatreClipId = signal<string | null>(null);
-  readonly theatreIndex = computed(() => {
-    const id = this.theatreClipId();
-    return id ? this.clips().findIndex(c => c.id === id) : -1;
-  });
-  readonly theatreClip = computed(() => {
-    const id = this.theatreClipId();
-    return id ? (this.clips().find(c => c.id === id) ?? null) : null;
-  });
-  readonly provenance = signal<Record<string, unknown> | null>(null);
-  readonly tagsDraft = signal('');
-  readonly noteDraft = signal('');
-  readonly kitDraft = signal('');
-  readonly archetypeDraft = signal('');
-  readonly cueDraft = signal('');
-  readonly sceneBoardDraft = signal('');
-  readonly shotCodeDraft = signal('');
-  readonly actionMsg = signal('');
-  readonly promotedAssetId = signal<string | null>(null);
-  readonly showHelp = signal(false);
+  readonly theatreDirty = signal(false);
   readonly showFiltersPopover = signal(false);
   readonly showCollectionForm = signal(false);
   readonly newCollectionName = signal('');
-  readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
 
   readonly activePopoverFilterCount = computed(() =>
     [this.tagFilter(), this.collectionFilter(), this.kitFilter(), this.sceneBoardFilter(), this.archetypeFilter()]
@@ -524,20 +349,6 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
       chips.push({ key: 'archetype', label: `Archetype: ${this.archetypeFilter()}` });
     }
     return chips;
-  });
-
-  readonly theatreDirty = computed(() => {
-    const clip = this.theatreClip();
-    if (!clip) return false;
-    return (
-      this.tagsDraft().trim() !== clip.tags.join(', ').trim() ||
-      this.noteDraft() !== (clip.note ?? '') ||
-      this.kitDraft() !== (clip.materialKitId ?? '') ||
-      this.archetypeDraft() !== (clip.shotArchetype ?? '') ||
-      this.cueDraft() !== (clip.visualCueSummary ?? '') ||
-      this.sceneBoardDraft() !== (clip.sceneBoardId ?? '') ||
-      this.shotCodeDraft() !== (clip.shotCode ?? '')
-    );
   });
 
   isDirty(): boolean {
@@ -594,6 +405,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
     this.api.getCollections().subscribe(c => this.collections.set(c));
     this.api.getMaterialKits().subscribe(k => this.materialKits.set(k));
     this.api.getSceneBoards().subscribe(s => this.sceneBoards.set(s));
+    this.api.getFilmSequences().subscribe(seq => this.sequences.set(seq));
   }
 
   loadClips(cursor?: string): void {
@@ -752,183 +564,18 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
     const clip = this.clips()[index];
     if (!clip) return;
     this.theatreClipId.set(clip.id);
-    this.actionMsg.set('');
-    this.promotedAssetId.set(null);
-    this.loadTheatreDetails();
   }
 
-  async closeTheatre(): Promise<void> {
-    if (this.theatreDirty()) {
-      const ok = await this.fb.confirm({
-        title: 'Unsaved Metadata',
-        message: 'Discard unsaved metadata changes on this clip?',
-        confirmLabel: 'Discard',
-        danger: true,
-      });
-      if (!ok) return;
-    }
+  closeTheatre(): void {
     this.theatreClipId.set(null);
-    this.provenance.set(null);
-    this.promotedAssetId.set(null);
+    this.theatreDirty.set(false);
   }
 
-  async stepTheatre(delta: number): Promise<void> {
-    const cur = this.theatreIndex();
-    if (cur < 0) return;
-    const next = cur + delta;
-    if (next < 0 || next >= this.clips().length) return;
-    if (this.theatreDirty()) {
-      const ok = await this.fb.confirm({
-        title: 'Unsaved Metadata',
-        message: 'Discard unsaved metadata changes before switching clips?',
-        confirmLabel: 'Discard',
-        danger: true,
-      });
-      if (!ok) return;
-    }
-    this.theatreClipId.set(this.clips()[next].id);
-    this.actionMsg.set('');
-    this.promotedAssetId.set(null);
-    this.loadTheatreDetails();
+  onTheatreClipUpdated(updated: OutputClip): void {
+    this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
   }
 
-  private loadTheatreDetails(): void {
-    const clip = this.theatreClip();
-    if (!clip) return;
-    this.tagsDraft.set(clip.tags.join(', '));
-    this.noteDraft.set(clip.note ?? '');
-    this.kitDraft.set(clip.materialKitId ?? '');
-    this.archetypeDraft.set(clip.shotArchetype ?? '');
-    this.cueDraft.set(clip.visualCueSummary ?? '');
-    this.sceneBoardDraft.set(clip.sceneBoardId ?? '');
-    this.shotCodeDraft.set(clip.shotCode ?? '');
-    this.api.getClipProvenance(clip.id).subscribe(p => this.provenance.set(p));
-  }
-
-  setClipStatus(clip: OutputClip, status: OutputClip['status']): void {
-    const prevStatus = clip.status;
-    this.undoStack.update(s => [...s, { clipId: clip.id, prevStatus }]);
-    this.api.patchClip(clip.id, { status }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.api.getClips({ status: this.statusFilter() || undefined }).subscribe(res => this.statusCounts.set(res.statusCounts ?? {}));
-      },
-      error: e => {
-        this.undoStack.update(s => s.slice(0, -1));
-        this.fb.error(this.fb.extractError(e, 'Failed to update clip status'));
-      },
-    });
-  }
-
-  undoStatus(): void {
-    const stack = this.undoStack();
-    if (stack.length === 0) return;
-    const last = stack[stack.length - 1];
-    this.undoStack.set(stack.slice(0, -1));
-    this.api.patchClip(last.clipId, { status: last.prevStatus }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.loadClips();
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to undo status')),
-    });
-  }
-
-  saveAllMetadata(clip: OutputClip): void {
-    const tags = this.tagsDraft().split(',').map(s => s.trim()).filter(Boolean);
-    this.api.patchClip(clip.id, {
-      tags,
-      note: this.noteDraft(),
-      materialKitId: this.kitDraft() || undefined,
-      clearMaterialKit: !this.kitDraft(),
-      shotArchetype: this.archetypeDraft() || undefined,
-      clearShotArchetype: !this.archetypeDraft(),
-      visualCueSummary: this.cueDraft(),
-      sceneBoardId: this.sceneBoardDraft() || undefined,
-      clearSceneBoard: !this.sceneBoardDraft(),
-      shotCode: this.shotCodeDraft(),
-    }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-        this.loadMeta();
-        this.actionMsg.set('Metadata saved');
-        this.fb.ok('Clip metadata saved');
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to save metadata')),
-    });
-  }
-
-  rerun(clip: OutputClip): void {
-    this.api.rerunClip(clip.id, 'new').subscribe({
-      next: () => this.actionMsg.set('Re-run queued with new seed'),
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to queue re-run')),
-    });
-  }
-
-  extractFrame(clip: OutputClip): void {
-    if (clip.mediaType === 'Image') return;
-    const vid = this.theatreVideoEls?.first?.nativeElement;
-    const atMs = vid ? Math.round(vid.currentTime * 1000) : 0;
-    this.api.extractFrame(clip.id, atMs).subscribe({
-      next: asset => {
-        this.promotedAssetId.set(asset.id);
-        this.actionMsg.set(`Extracted frame ${asset.originalFileName}`);
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to extract frame')),
-    });
-  }
-
-  promoteToAsset(clip: OutputClip): void {
-    this.api.promoteClipToAsset(clip.id).subscribe({
-      next: asset => {
-        this.promotedAssetId.set(asset.id);
-        this.actionMsg.set(`Promoted to asset ${asset.originalFileName}`);
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to promote clip to asset')),
-    });
-  }
-
-  useFrameInCompose(assetId: string): void {
-    this.router.navigate(['/compose'], { queryParams: { startAssetId: assetId } });
-  }
-
-  @HostListener('window:keydown', ['$event'])
-  onKeyDown(ev: KeyboardEvent): void {
-    const clip = this.theatreClip();
-    if (!clip) return;
-    if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
-      ev.preventDefault();
-      this.saveAllMetadata(clip);
-      return;
-    }
-    const tag = (ev.target as HTMLElement)?.tagName;
-    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
-
-    const key = ev.key.length === 1 ? ev.key.toLowerCase() : ev.key;
-    switch (key) {
-      case 'Escape': this.closeTheatre(); break;
-      case 'ArrowRight':
-      case 'j': this.stepTheatre(1); break;
-      case 'ArrowLeft':
-      case 'k': this.stepTheatre(-1); break;
-      case ' ': {
-        ev.preventDefault();
-        if (document.activeElement instanceof HTMLButtonElement) {
-          document.activeElement.blur();
-        }
-        const vid = this.theatreVideoEls?.first?.nativeElement;
-        if (vid) vid.paused ? vid.play().catch(() => {}) : vid.pause();
-        break;
-      }
-      case 's': this.setClipStatus(clip, 'Starred'); break;
-      case 'a': this.setClipStatus(clip, 'Approved'); break;
-      case 'p': this.setClipStatus(clip, 'Published'); break;
-      case 'x': this.setClipStatus(clip, 'Archived'); break;
-      case 'i': this.setClipStatus(clip, 'Inbox'); break;
-      case 'z': this.undoStatus(); break;
-      case 'r': this.rerun(clip); break;
-      case 'f': this.extractFrame(clip); break;
-      case '?': this.showHelp.update(v => !v); break;
-    }
+  refreshStatusCounts(): void {
+    this.api.getClips({ status: this.statusFilter() || undefined }).subscribe(res => this.statusCounts.set(res.statusCounts ?? {}));
   }
 }

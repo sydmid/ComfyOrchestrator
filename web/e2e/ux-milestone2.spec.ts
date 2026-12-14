@@ -70,10 +70,10 @@ test.describe('UX Milestone 2 Verification (1440px & 1024px)', () => {
       await page.getByTestId('seq-create-btn').click();
       await expect(page).toHaveURL(/\/sequences\/.+/);
 
-      // Make dirty by adding a shot
-      const optVal = await page.getByTestId('seq-add-clip-select').locator('option').nth(1).getAttribute('value');
-      await page.getByTestId('seq-add-clip-select').selectOption(optVal!);
+      // Make dirty by adding a shot via visual clip picker
       await page.getByTestId('seq-add-shot-btn').click();
+      await expect(page.getByTestId('clip-picker-modal')).toBeVisible();
+      await page.locator('[data-testid^="clip-picker-item-"]').first().click();
       await expect(page.getByTestId('dirty-badge')).toBeVisible();
 
       // Try navigating away via pinned Gallery link -> blocked by CanDeactivate confirm dialog

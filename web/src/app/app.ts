@@ -1,6 +1,7 @@
 import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { NavigationEnd, Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { Subscription, filter } from 'rxjs';
+import { formatEta } from './core/format-eta';
 import { StudioApiService } from './core/studio-api.service';
 import { StudioFeedbackService } from './core/studio-feedback.service';
 import { StudioRealtimeService } from './core/studio-realtime.service';
@@ -288,10 +289,7 @@ export class App implements OnInit, OnDestroy {
   }
 
   formatEta(sec: number): string {
-    const s = Math.max(0, Math.round(sec));
-    const m = Math.floor(s / 60);
-    const rem = s % 60;
-    return m > 0 ? `${m}m ${rem}s` : `${rem}s`;
+    return formatEta(sec);
   }
 
   freeVram(): void {

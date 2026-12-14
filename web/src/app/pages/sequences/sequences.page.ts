@@ -1,9 +1,10 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, HostListener, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { HasDirtyState } from '../../core/dirty-guard';
+import { ClipPickerModalComponent } from '../../shared/clip-picker-modal.component';
 import {
   FilmSequenceDetail,
   FilmSequenceShotDto,
@@ -19,7 +20,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 @Component({
   selector: 'app-sequences-page',
   standalone: true,
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, ClipPickerModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="seq-layout">
@@ -122,21 +123,29 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
           <!-- Add Shot Bar -->
           <section class="card add-shot-bar">
-            <select class="input" aria-label="Pick clip to add" data-testid="seq-add-clip-select" [ngModel]="clipToAddId()" (ngModelChange)="clipToAddId.set($event)">
-              <option value="">Select clip or concept still to append…</option>
-              @for (c of availableClips(); track c.id) {
-                <option [value]="c.id">[{{ c.mediaType || 'Video' }}] {{ c.shotCode ? c.shotCode + ' · ' : '' }}{{ c.prompt || c.id.slice(0, 8) }} ({{ c.width }}×{{ c.height }})</option>
-              }
-            </select>
-            <button type="button" class="btn sm primary" data-testid="seq-add-shot-btn" [disabled]="!clipToAddId()" (click)="addSelectedClip()">+ Add Shot</button>
+            <span class="muted">Append clips or concept stills from your library:</span>
+            <button type="button" class="btn sm primary" data-testid="seq-add-shot-btn" (click)="openAddPicker()">+ Add Shot</button>
           </section>
 
           <!-- Timeline Strip -->
           <section class="card">
             <h3>Timeline Shots ({{ editableShots().length }})</h3>
             @if (editableShots().length === 0) {
-              <p class="muted">No shots in timeline yet. Append clips or stills above.</p>
+              <p class="muted">No shots in timeline yet. Click <strong>+ Add Shot</strong> above.</p>
             } @else {
+              @if (totalDuration() > 0) {
+                <div class="pacing-bar" data-testid="seq-pacing-bar" aria-label="Shot pacing timeline">
+                  @for (shot of editableShots(); track shot.id; let idx = $index) {
+                    <div
+                      class="pacing-seg"
+                      [class.still]="shot.clip?.mediaType === 'Image'"
+                      [style.flex-grow]="shotDuration(shot)"
+                      [title]="(shot.shotCode || '#' + (idx + 1)) + ' · ' + shotDuration(shot).toFixed(1) + 's'">
+                      <span>#{{ idx + 1 }} · {{ shotDuration(shot) | number:'1.1-1' }}s</span>
+                    </div>
+                  }
+                </div>
+              }
               <div class="timeline-strip" data-testid="seq-timeline-strip">
                 @for (shot of editableShots(); track shot.id; let idx = $index) {
                   <div class="shot-card" [attr.data-testid]="'seq-shot-' + idx">
@@ -148,14 +157,36 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                         </span>
                       </div>
                       <div class="move-btns">
+                        <button type="button" class="btn sm" (click)="openSwapPicker(idx)" [attr.data-testid]="'seq-swap-shot-' + idx" title="Swap clip">Swap</button>
                         <button type="button" class="btn sm" [disabled]="idx === 0" (click)="moveShot(idx, -1)" aria-label="Move shot left ◀" title="Move left">◀</button>
                         <button type="button" class="btn sm" [disabled]="idx === editableShots().length - 1" (click)="moveShot(idx, 1)" aria-label="Move shot right ▶" title="Move right">▶</button>
                         <button type="button" class="btn sm danger" (click)="removeShot(idx)" aria-label="Remove shot" title="Remove shot">×</button>
                       </div>
                     </div>
 
-                    @if (shot.clip?.posterUrl) {
-                      <img class="shot-poster" [src]="shot.clip!.posterUrl" [alt]="shot.shotCode || 'shot'" />
+                    @if (previewShotIndex() === idx && shot.clip?.mediaType !== 'Image' && shot.clip?.videoUrl) {
+                      <video
+                        #shotPreviewVideo
+                        class="shot-poster"
+                        [attr.data-testid]="'seq-shot-video-' + idx"
+                        [src]="shot.clip!.videoUrl"
+                        [poster]="shot.clip!.posterUrl"
+                        controls
+                        playsinline
+                        preload="metadata">
+                      </video>
+                      <div class="scrub-btns">
+                        <button type="button" class="btn sm" [attr.data-testid]="'seq-set-in-' + idx" (click)="captureInOut(idx, 'start')">Set In</button>
+                        <button type="button" class="btn sm" [attr.data-testid]="'seq-set-out-' + idx" (click)="captureInOut(idx, 'end')">Set Out</button>
+                        <button type="button" class="btn sm" (click)="previewShotIndex.set(null)">Poster</button>
+                      </div>
+                    } @else if (shot.clip?.posterUrl) {
+                      <div class="poster-wrap" (click)="shot.clip?.mediaType !== 'Image' && toggleShotPreview(idx)">
+                        <img class="shot-poster" [src]="shot.clip!.posterUrl" [alt]="shot.shotCode || 'shot'" />
+                        @if (shot.clip?.mediaType !== 'Image') {
+                          <button type="button" class="btn sm preview-overlay-btn" [attr.data-testid]="'seq-preview-btn-' + idx">Preview</button>
+                        }
+                      </div>
                     }
 
                     <div class="field">
@@ -259,6 +290,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         </aside>
       </div>
     }
+
+    <app-clip-picker-modal
+      [open]="pickerMode() !== null"
+      [title]="pickerMode() === 'add' ? 'Add Shot to Sequence' : 'Swap Shot Clip'"
+      (selected)="onPickerSelected($event)"
+      (closed)="closePicker()" />
   `,
   styles: [`
     .seq-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
@@ -294,12 +331,25 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .drawer-actions { display: flex; gap: 8px; }
     .sm-sel { width: auto; min-width: 150px; }
     .inline-check { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; cursor: pointer; }
-    .add-shot-bar { display: flex; gap: 8px; align-items: center; select { flex: 1; } }
+    .add-shot-bar { display: flex; gap: 8px; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+    .pacing-bar {
+      display: flex; gap: 3px; width: 100%; overflow-x: auto; padding: 6px; margin-top: 8px;
+      background: var(--bg); border: 1px solid var(--border); border-radius: 8px;
+    }
+    .pacing-seg {
+      min-width: 54px; padding: 4px 6px; border-radius: 5px; font-size: 11px; font-weight: 600;
+      background: rgba(124, 92, 255, 0.22); border: 1px solid rgba(124, 92, 255, 0.55);
+      white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: center;
+      &.still { background: rgba(34, 211, 238, 0.16); border-color: rgba(34, 211, 238, 0.5); }
+    }
+    .poster-wrap { position: relative; cursor: pointer; }
+    .preview-overlay-btn { position: absolute; bottom: 6px; right: 6px; background: rgba(0, 0, 0, 0.72); }
+    .scrub-btns { display: flex; gap: 4px; flex-wrap: wrap; }
     .timeline-strip { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
     .shot-card { border: 1px solid var(--border); border-radius: 8px; padding: 10px; background: var(--bg); display: flex; flex-direction: column; gap: 6px; }
     .shot-badges { display: flex; gap: 4px; align-items: center; }
     .move-btns { display: flex; gap: 4px; }
-    .shot-poster { width: 100%; aspect-ratio: 16 / 9; max-height: 125px; object-fit: cover; border-radius: 6px; background: #000; }
+    .shot-poster { width: 100%; aspect-ratio: 16 / 9; max-height: 125px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
     .export-btns { display: flex; gap: 6px; flex-wrap: wrap; }
     .animatic-wrap { background: #000; border-radius: 8px; overflow: hidden; max-height: 500px; video { width: 100%; max-height: 500px; display: block; object-fit: contain; } }
     .muted { color: var(--muted); font-size: 12px; }
@@ -334,9 +384,14 @@ export class SequencesPage implements OnInit, OnDestroy, HasDirtyState {
   readonly selectedUpscaleTplId = signal('');
   readonly clipToAddId = signal('');
 
+  @ViewChild('shotPreviewVideo') shotPreviewVideoEl?: ElementRef<HTMLVideoElement>;
+
   readonly drawerOpen = signal(false);
   readonly showSettings = signal(false);
   readonly isDirty = signal(false);
+  readonly previewShotIndex = signal<number | null>(null);
+  readonly pickerMode = signal<'add' | 'swap' | null>(null);
+  readonly swapTargetIndex = signal<number | null>(null);
   readonly busy = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
@@ -468,6 +523,119 @@ export class SequencesPage implements OnInit, OnDestroy, HasDirtyState {
       },
       error: e => this.err.set(e?.error?.error ?? 'Failed to create sequence'),
     });
+  }
+
+  shotDuration(shot: FilmSequenceShotDto): number {
+    if (shot.clip?.mediaType === 'Image') return Math.max(0.2, shot.holdDurationSec);
+    return Math.max(0.1, shot.trimEndSec - shot.trimStartSec);
+  }
+
+  toggleShotPreview(idx: number): void {
+    this.previewShotIndex.update(cur => (cur === idx ? null : idx));
+  }
+
+  captureInOut(idx: number, which: 'start' | 'end'): void {
+    const vid = this.shotPreviewVideoEl?.nativeElement;
+    if (!vid) return;
+    const t = Math.round(vid.currentTime * 10) / 10;
+    this.updateShotNumber(idx, which, t);
+  }
+
+  openAddPicker(): void {
+    this.swapTargetIndex.set(null);
+    this.pickerMode.set('add');
+  }
+
+  openSwapPicker(idx: number): void {
+    this.swapTargetIndex.set(idx);
+    this.pickerMode.set('swap');
+  }
+
+  closePicker(): void {
+    this.pickerMode.set(null);
+    this.swapTargetIndex.set(null);
+  }
+
+  onPickerSelected(clip: OutputClip): void {
+    const mode = this.pickerMode();
+    const swapIdx = this.swapTargetIndex();
+    this.closePicker();
+    if (mode === 'add') {
+      this.appendClip(clip);
+    } else if (mode === 'swap' && swapIdx !== null) {
+      this.replaceShotClip(swapIdx, clip);
+    }
+  }
+
+  private appendClip(clip: OutputClip): void {
+    const isStill = clip.mediaType === 'Image';
+    const dur = isStill ? 2.0 : Math.max(0.5, Math.round((clip.durationMs / 1000) * 1000) / 1000);
+    const nextIdx = this.editableShots().length;
+    this.editableShots.update(arr => [
+      ...arr,
+      {
+        id: `tmp-${Date.now()}-${nextIdx}`,
+        orderIndex: nextIdx,
+        outputClipId: clip.id,
+        shotCode: clip.shotCode ?? `Shot_${String(nextIdx + 1).padStart(3, '0')}`,
+        directorNote: clip.visualCueSummary ?? '',
+        trimStartSec: 0,
+        trimEndSec: isStill ? 0 : dur,
+        holdDurationSec: isStill ? 2.0 : dur,
+        clip: {
+          id: clip.id,
+          mediaType: clip.mediaType,
+          prompt: clip.prompt,
+          seed: clip.seed,
+          durationMs: clip.durationMs,
+          width: clip.width,
+          height: clip.height,
+          status: clip.status,
+          upscaleStatus: clip.upscaleStatus,
+          upscaledWidth: clip.upscaledWidth,
+          upscaledHeight: clip.upscaledHeight,
+          videoUrl: clip.videoUrl,
+          mediaUrl: clip.mediaUrl,
+          posterUrl: clip.posterUrl,
+        },
+      },
+    ]);
+    this.isDirty.set(true);
+  }
+
+  private replaceShotClip(idx: number, clip: OutputClip): void {
+    const isStill = clip.mediaType === 'Image';
+    const dur = isStill ? 2.0 : Math.max(0.5, Math.round((clip.durationMs / 1000) * 1000) / 1000);
+    this.editableShots.update(arr =>
+      arr.map((s, i) =>
+        i !== idx
+          ? s
+          : {
+              ...s,
+              outputClipId: clip.id,
+              trimStartSec: 0,
+              trimEndSec: isStill ? 0 : dur,
+              holdDurationSec: isStill ? 2.0 : s.holdDurationSec,
+              clip: {
+                id: clip.id,
+                mediaType: clip.mediaType,
+                prompt: clip.prompt,
+                seed: clip.seed,
+                durationMs: clip.durationMs,
+                width: clip.width,
+                height: clip.height,
+                status: clip.status,
+                upscaleStatus: clip.upscaleStatus,
+                upscaledWidth: clip.upscaledWidth,
+                upscaledHeight: clip.upscaledHeight,
+                videoUrl: clip.videoUrl,
+                mediaUrl: clip.mediaUrl,
+                posterUrl: clip.posterUrl,
+              },
+            }
+      )
+    );
+    this.isDirty.set(true);
   }
 
   addSelectedClip(): void {

@@ -1,9 +1,10 @@
 import { DecimalPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, ElementRef, OnDestroy, OnInit, ViewChild, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import { HasDirtyState } from '../../core/dirty-guard';
+import { ClipPickerModalComponent } from '../../shared/clip-picker-modal.component';
 import {
   OutputClip,
   ReelCueSheetResponse,
@@ -21,7 +22,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
 @Component({
   selector: 'app-reels-page',
   standalone: true,
-  imports: [FormsModule, DecimalPipe, RouterLink],
+  imports: [FormsModule, DecimalPipe, RouterLink, ClipPickerModalComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="reels-layout">
@@ -159,17 +160,35 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
                     </div>
                   </div>
 
-                  @if (slot.clip?.posterUrl) {
-                    <img class="slot-poster" [src]="slot.clip!.posterUrl" [alt]="slot.shotArchetype" />
+                  @if (previewSlotIndex() === idx && slot.clip?.videoUrl) {
+                    <video
+                      #slotPreviewVideo
+                      class="slot-poster"
+                      [attr.data-testid]="'reel-slot-video-' + idx"
+                      [src]="slot.clip!.videoUrl"
+                      [poster]="slot.clip!.posterUrl"
+                      controls
+                      playsinline
+                      preload="metadata">
+                    </video>
+                    <div class="scrub-btns">
+                      <button type="button" class="btn sm" [attr.data-testid]="'reel-set-in-' + idx" (click)="captureInOut(idx, 'start')">Set In</button>
+                      <button type="button" class="btn sm" [attr.data-testid]="'reel-set-out-' + idx" (click)="captureInOut(idx, 'end')">Set Out</button>
+                      <button type="button" class="btn sm" (click)="previewSlotIndex.set(null)">Poster</button>
+                    </div>
+                  } @else if (slot.clip?.posterUrl) {
+                    <div class="poster-wrap" (click)="toggleSlotPreview(idx)">
+                      <img class="slot-poster" [src]="slot.clip!.posterUrl" [alt]="slot.shotArchetype" />
+                      <button type="button" class="btn sm preview-overlay-btn" [attr.data-testid]="'reel-preview-btn-' + idx">Preview</button>
+                    </div>
                   }
 
                   <div class="field">
                     <label>Clip</label>
-                    <select class="input" [ngModel]="slot.outputClipId" (ngModelChange)="swapClip(idx, $event)">
-                      @for (c of candidateClipsForSlot(slot); track c.id) {
-                        <option [value]="c.id">{{ c.prompt || c.id.slice(0, 8) }} ({{ (c.durationMs / 1000) | number:'1.1-1' }}s)</option>
-                      }
-                    </select>
+                    <div class="clip-swap-row">
+                      <span class="clip-label" [title]="slot.clip?.prompt || ''">{{ slot.clip?.prompt || slot.outputClipId.slice(0, 8) }}</span>
+                      <button type="button" class="btn sm" [attr.data-testid]="'reel-swap-clip-' + idx" (click)="openClipPicker(idx)">Swap</button>
+                    </div>
                   </div>
 
                   <div class="trim-row">
@@ -285,6 +304,14 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         }
       </section>
     </div>
+
+    <app-clip-picker-modal
+      [open]="pickerSlotIndex() !== null"
+      [title]="'Swap Slot Clip'"
+      [materialKitId]="activeReel()?.materialKitId"
+      [shotArchetype]="pickerArchetype()"
+      (selected)="onPickerClipSelected($event)"
+      (closed)="pickerSlotIndex.set(null)" />
   `,
   styles: [`
     .reels-layout { display: grid; grid-template-columns: 280px 1fr; gap: 16px; align-items: start; }
@@ -320,7 +347,12 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     }
     .slot-top { display: flex; justify-content: space-between; align-items: center; }
     .move-btns { display: flex; gap: 4px; }
-    .slot-poster { width: 100%; aspect-ratio: 9 / 16; max-height: 150px; object-fit: cover; border-radius: 6px; background: #000; }
+    .poster-wrap { position: relative; cursor: pointer; }
+    .preview-overlay-btn { position: absolute; bottom: 6px; right: 6px; background: rgba(0, 0, 0, 0.72); }
+    .scrub-btns { display: flex; gap: 4px; flex-wrap: wrap; }
+    .clip-swap-row { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
+    .clip-label { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1; min-width: 0; }
+    .slot-poster { width: 100%; aspect-ratio: 9 / 16; max-height: 150px; object-fit: cover; border-radius: 6px; background: #000; display: block; }
     .trim-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
     .field { display: flex; flex-direction: column; gap: 3px; }
     label { font-size: 11px; color: var(--muted); font-weight: 600; }
@@ -360,11 +392,21 @@ export class ReelsPage implements OnInit, OnDestroy, HasDirtyState {
   readonly kitClips = signal<OutputClip[]>([]);
   readonly cueSheet = signal<ReelCueSheetResponse | null>(null);
 
+  @ViewChild('slotPreviewVideo') slotPreviewVideoEl?: ElementRef<HTMLVideoElement>;
+
   readonly showSettings = signal(false);
   readonly isDirty = signal(false);
+  readonly previewSlotIndex = signal<number | null>(null);
+  readonly pickerSlotIndex = signal<number | null>(null);
   readonly busy = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
+
+  readonly pickerArchetype = computed(() => {
+    const idx = this.pickerSlotIndex();
+    if (idx === null) return undefined;
+    return this.editableSlots()[idx]?.shotArchetype;
+  });
 
   readonly totalPlannedDuration = computed(() =>
     this.editableSlots().reduce((acc, s) => acc + Math.max(0, s.trimEndSec - s.trimStartSec), 0)
@@ -504,6 +546,53 @@ export class ReelsPage implements OnInit, OnDestroy, HasDirtyState {
       ];
     }
     return list;
+  }
+
+  toggleSlotPreview(idx: number): void {
+    this.previewSlotIndex.update(cur => (cur === idx ? null : idx));
+  }
+
+  captureInOut(idx: number, which: 'start' | 'end'): void {
+    const vid = this.slotPreviewVideoEl?.nativeElement;
+    if (!vid) return;
+    const t = Math.round(vid.currentTime * 10) / 10;
+    this.updateTrim(idx, which, t);
+  }
+
+  openClipPicker(idx: number): void {
+    this.pickerSlotIndex.set(idx);
+  }
+
+  onPickerClipSelected(clip: OutputClip): void {
+    const idx = this.pickerSlotIndex();
+    if (idx === null) return;
+    this.pickerSlotIndex.set(null);
+    this.isDirty.set(true);
+    this.editableSlots.update(arr =>
+      arr.map((s, i) =>
+        i !== idx
+          ? s
+          : {
+              ...s,
+              outputClipId: clip.id,
+              trimStartSec: 0,
+              trimEndSec: Math.min(Math.max(0.5, s.trimEndSec - s.trimStartSec), clip.durationMs / 1000),
+              clip: {
+                id: clip.id,
+                prompt: clip.prompt,
+                durationMs: clip.durationMs,
+                width: clip.width,
+                height: clip.height,
+                status: clip.status,
+                upscaleStatus: clip.upscaleStatus,
+                upscaledWidth: clip.upscaledWidth,
+                upscaledHeight: clip.upscaledHeight,
+                videoUrl: clip.videoUrl,
+                posterUrl: clip.posterUrl,
+              },
+            }
+      )
+    );
   }
 
   moveSlot(idx: number, delta: -1 | 1): void {

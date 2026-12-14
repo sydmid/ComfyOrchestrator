@@ -1,11 +1,12 @@
-import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ActivatedRoute, Router } from '@angular/router';
 import { Subscription } from 'rxjs';
 import {
-  Asset,
+  FilmSequenceSummary,
   LookbookKind,
   LookbookSubject,
+  MaterialKit,
   OutputClip,
   PromptPreset,
   SceneBoard,
@@ -14,11 +15,12 @@ import {
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
 
 @Component({
   selector: 'app-scene-boards-page',
   standalone: true,
-  imports: [FormsModule],
+  imports: [FormsModule, ClipTheatreComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sb-layout">
@@ -163,13 +165,22 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
             </div>
 
             <div class="preset-row">
-              @for (p of presets().slice(0, 12); track p.id) {
+              @for (p of displayedPresets(); track p.id) {
                 <button
                   type="button"
                   class="btn sm"
                   [class.primary]="expPresetKeys().includes(p.key)"
                   (click)="toggleExpPreset(p.key)">
                   {{ p.label }}
+                </button>
+              }
+              @if (presets().length > 12) {
+                <button
+                  type="button"
+                  class="btn sm"
+                  data-testid="sb-toggle-presets-btn"
+                  (click)="showAllPresets.set(!showAllPresets())">
+                  {{ showAllPresets() ? 'Show fewer' : 'Show all (' + presets().length + ')' }}
                 </button>
               }
             </div>
@@ -200,11 +211,11 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
               <div class="mood-grid" data-testid="sb-mood-grid">
                 @for (c of clips(); track c.id) {
                   <article class="mood-card" [attr.data-testid]="'sb-clip-' + c.id">
-                    <div class="mood-media">
+                    <div class="mood-media clickable" (click)="openTheatre(c.id)">
                       @if (c.mediaType === 'Image') {
                         <img [src]="c.mediaUrl || c.videoUrl" [alt]="c.prompt" />
                       } @else {
-                        <video [src]="c.videoUrl" [poster]="c.posterUrl" controls muted loop playsinline preload="metadata"></video>
+                        <video [src]="c.videoUrl" [poster]="c.posterUrl" muted loop playsinline preload="metadata"></video>
                       }
                       <span class="badge status-tag">{{ c.status }}</span>
                     </div>
@@ -269,6 +280,15 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
         </aside>
       </div>
     }
+    <app-clip-theatre
+      [clips]="clips()"
+      [activeClipId]="theatreClipId()"
+      [materialKits]="materialKits()"
+      [sceneBoards]="boards()"
+      [sequences]="sequences()"
+      (closed)="theatreClipId.set(null)"
+      (clipIdChange)="theatreClipId.set($event)"
+      (clipUpdated)="onTheatreClipUpdated($event)" />
   `,
   styles: [`
     .sb-layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
@@ -307,6 +327,7 @@ import { StudioRealtimeService } from '../../core/studio-realtime.service';
     .mood-card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
     .mood-media {
       position: relative; aspect-ratio: 16 / 9; background: #000;
+      &.clickable { cursor: pointer; }
       img, video { width: 100%; height: 100%; object-fit: cover; display: block; }
     }
     .status-tag { position: absolute; top: 6px; left: 6px; }
@@ -340,6 +361,13 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   readonly clips = signal<OutputClip[]>([]);
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly presets = signal<PromptPreset[]>([]);
+  readonly materialKits = signal<MaterialKit[]>([]);
+  readonly sequences = signal<FilmSequenceSummary[]>([]);
+  readonly showAllPresets = signal(false);
+  readonly theatreClipId = signal<string | null>(null);
+  readonly displayedPresets = computed(() =>
+    this.showAllPresets() ? this.presets() : this.presets().slice(0, 12)
+  );
 
   // New board form
   readonly sceneNumber = signal('SC01');
@@ -388,6 +416,8 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
       if (list.length > 0 && !this.expTplId()) this.expTplId.set(list[0].id);
     });
     this.api.getPresets().subscribe(list => this.presets.set(list));
+    this.api.getMaterialKits().subscribe(list => this.materialKits.set(list));
+    this.api.getFilmSequences().subscribe(list => this.sequences.set(list));
     this.subs.push(
       this.route.paramMap.subscribe(pm => {
         const id = pm.get('id');
@@ -558,6 +588,14 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
       },
       error: e => this.err.set(e?.error?.error ?? 'Failed to queue exploration'),
     });
+  }
+
+  openTheatre(clipId: string): void {
+    this.theatreClipId.set(clipId);
+  }
+
+  onTheatreClipUpdated(updated: OutputClip): void {
+    this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
   }
 
   setStatus(clip: OutputClip, status: OutputClip['status']): void {
