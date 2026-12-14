@@ -33,15 +33,33 @@ public sealed record SequenceOutputProfile(
         AcademyFlat185
     ];
 
-    public static SequenceOutputProfile Resolve(string? id, double? fpsOverride = null)
+    public static bool TryResolve(string? id, out SequenceOutputProfile? profile, double? fpsOverride = null)
     {
-        var baseProfile = id?.Trim() switch
+        SequenceOutputProfile? baseProfile = id?.Trim() switch
         {
+            "9:16" => InstagramVerticalReel,
             "16:9" => CinemaFlat16x9,
             "2.39:1" => Anamorphic239,
             "1.85:1" => AcademyFlat185,
-            _ => InstagramVerticalReel
+            _ => null
         };
+        if (baseProfile is null)
+        {
+            profile = null;
+            return false;
+        }
+
+        profile = fpsOverride.HasValue && fpsOverride.Value > 0
+            ? baseProfile with { Fps = fpsOverride.Value }
+            : baseProfile;
+        return true;
+    }
+
+    public static SequenceOutputProfile Resolve(string? id, double? fpsOverride = null)
+    {
+        if (TryResolve(id, out var resolved, fpsOverride) && resolved is not null)
+            return resolved;
+        var baseProfile = InstagramVerticalReel;
         if (fpsOverride.HasValue && fpsOverride.Value > 0)
             return baseProfile with { Fps = fpsOverride.Value };
         return baseProfile;
@@ -178,7 +196,7 @@ public sealed class SequenceAssemblerService(
 
                 var slateText = EscapeDrawtextText(string.Join(" | ", slateParts));
                 filterSb.Append(
-                    $",drawtext=fontfile='{escapedFontPath}':text='{slateText}':" +
+                    $",drawtext=fontfile='{escapedFontPath}':expansion=none:text='{slateText}':" +
                     "x=24:y=h-th-24:fontsize=24:fontcolor=white:box=1:boxcolor=black@0.6:boxborderw=8");
             }
 
@@ -249,6 +267,5 @@ public sealed class SequenceAssemblerService(
         => text
             .Replace("\\", "\\\\", StringComparison.Ordinal)
             .Replace(":", "\\:", StringComparison.Ordinal)
-            .Replace("'", "\\'", StringComparison.Ordinal)
-            .Replace("%", "\\%", StringComparison.Ordinal);
+            .Replace("'", "'\\''", StringComparison.Ordinal);
 }

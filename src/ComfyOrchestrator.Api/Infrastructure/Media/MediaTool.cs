@@ -150,22 +150,50 @@ public sealed class FfmpegMediaTool(
         Directory.CreateDirectory(Path.GetDirectoryName(outputPath)!);
         var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
 
-        var inputArgs = string.Join(" ", inputs.Select(spec =>
+        var argList = new List<string> { "-y" };
+        foreach (var spec in inputs)
         {
             if (spec.IsStillImage)
             {
                 var dur = Math.Max(0.1, spec.StillDurationSec ?? 2.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
                 var fps = Math.Max(1.0, spec.Fps).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
-                return $"-loop 1 -framerate {fps} -t {dur} -i \"{spec.FilePath}\"";
+                argList.Add("-loop");
+                argList.Add("1");
+                argList.Add("-framerate");
+                argList.Add(fps);
+                argList.Add("-t");
+                argList.Add(dur);
+                argList.Add("-i");
+                argList.Add(spec.FilePath);
             }
-            return $"-i \"{spec.FilePath}\"";
-        }));
-        var args = $"-y {inputArgs} -filter_complex \"{filterComplex}\" -map \"[outv]\" -an -c:v libx264 -preset fast -crf 18 -pix_fmt yuv420p -movflags +faststart \"{outputPath}\"";
+            else
+            {
+                argList.Add("-i");
+                argList.Add(spec.FilePath);
+            }
+        }
+
+        argList.Add("-filter_complex");
+        argList.Add(filterComplex);
+        argList.Add("-map");
+        argList.Add("[outv]");
+        argList.Add("-an");
+        argList.Add("-c:v");
+        argList.Add("libx264");
+        argList.Add("-preset");
+        argList.Add("fast");
+        argList.Add("-crf");
+        argList.Add("18");
+        argList.Add("-pix_fmt");
+        argList.Add("yuv420p");
+        argList.Add("-movflags");
+        argList.Add("+faststart");
+        argList.Add(outputPath);
 
         using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeoutCts.CancelAfter(timeout);
 
-        var (code, _, stderr) = await RunProcessAsync(ffmpeg, args, timeoutCts.Token);
+        var (code, _, stderr) = await RunProcessAsync(ffmpeg, argList, timeoutCts.Token);
         if (code != 0 || !File.Exists(outputPath))
             throw new InvalidOperationException($"ffmpeg sequence assembly failed ({code}): {stderr}");
     }
@@ -207,23 +235,46 @@ public sealed class FfmpegMediaTool(
         return double.TryParse(frac, System.Globalization.CultureInfo.InvariantCulture, out var v) ? v : 0;
     }
 
-    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunProcessAsync(
+    private static Task<(int ExitCode, string StdOut, string StdErr)> RunProcessAsync(
         string fileName,
         string arguments,
         CancellationToken ct)
     {
-        using var proc = new Process
+        var psi = new ProcessStartInfo
         {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                UseShellExecute = false,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                CreateNoWindow = true
-            }
+            FileName = fileName,
+            Arguments = arguments,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
         };
+        return RunProcessCoreAsync(psi, ct);
+    }
+
+    private static Task<(int ExitCode, string StdOut, string StdErr)> RunProcessAsync(
+        string fileName,
+        IReadOnlyList<string> argumentList,
+        CancellationToken ct)
+    {
+        var psi = new ProcessStartInfo
+        {
+            FileName = fileName,
+            UseShellExecute = false,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            CreateNoWindow = true
+        };
+        foreach (var arg in argumentList)
+            psi.ArgumentList.Add(arg);
+        return RunProcessCoreAsync(psi, ct);
+    }
+
+    private static async Task<(int ExitCode, string StdOut, string StdErr)> RunProcessCoreAsync(
+        ProcessStartInfo psi,
+        CancellationToken ct)
+    {
+        using var proc = new Process { StartInfo = psi };
 
         proc.Start();
         var stdoutTask = proc.StandardOutput.ReadToEndAsync(ct);
