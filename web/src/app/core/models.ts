@@ -161,6 +161,41 @@ export interface ClipsResponse {
   statusCounts: Record<string, number>;
 }
 
+export interface ClipPageResponse {
+  items: OutputClip[];
+  nextCursor?: string | null;
+  hasMore: boolean;
+}
+
+export interface SetTemplateActiveResponse {
+  id: string;
+  isActive: boolean;
+  updatedAtUtc: string;
+}
+
+export interface RetryFailedJobsRequest {
+  batchId?: string | null;
+  jobIds?: string[] | null;
+  limit?: number;
+}
+
+export interface RetriedJobPair {
+  originalJobId: string;
+  newJobId: string;
+}
+
+export interface SkippedRetryItem {
+  jobId: string;
+  reason: string;
+}
+
+export interface RetryFailedJobsResponse {
+  retriedCount: number;
+  skippedCount: number;
+  retriedJobs: RetriedJobPair[];
+  skipped: SkippedRetryItem[];
+}
+
 export interface JobProgressEvent {
   seq: number;
   jobId: string;

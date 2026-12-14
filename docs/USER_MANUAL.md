@@ -114,7 +114,8 @@ Manage declarative ComfyUI workflow templates without hardcoding node IDs:
   - **Import & Activate:** Saves the template version and marks it active for **Compose**, **Material Kits**, and **Reels**.
   - **Dry-Run Diff:** Previews the exact node parameter writes produced by default bindings.
   - **Check Server:** Verifies that the connected ComfyUI server has the nodes/models required by the template.
-  - **Bindings Summary & Use in Compose →:** Expand **Bindings Summary** to inspect `prompt`, `seed`, `media`, and parameter bindings, or click **Use in Compose →** to jump to `/compose` with that template preselected.
+  - **Activate / Deactivate:** Toggle `IsActive` per template without affecting queued jobs; inactive templates show an `Inactive` badge and are hidden from **Compose** and **Material Kits** until reactivated.
+  - **Bindings Summary & Use in Compose →:** Expand **Bindings Summary** to inspect `prompt`, `seed`, `media`, and parameter bindings, or click **Use in Compose →** (when active) to jump to `/compose` with that template preselected.
 
 ### 3.2 Asset Library (`/library`)
 Central store for reusable input images, videos, and extracted frames:
@@ -135,7 +136,7 @@ Live execution control backed by SignalR:
 - **Toolbar:** Displays queue state (`Running` or `Paused` + pause reason), **Pause Queue** / **Resume Queue**, and **Clear Pending** (confirmation-gated).
 - **Active Job Card:** Shows the currently executing job, attempt count (`Attempt X/Y`), seed, live step progress bar (`Step X / Y (%) · ETA ~Xm Ys`), and **Cancel**.
 - **Pending List:** Consecutive jobs sharing a `batchId` are grouped under collapsible **Batch · N remaining** headers while preserving drag-and-drop (`⋮⋮`) reordering across the queue.
-- **History List:** Shows `Completed`, `Failed` (with `failureKind` and error details), and `Cancelled` jobs, with a **Failed only** filter toggle, **Retry All Failed** (confirmation-gated sequential retry), and per-job **Retry** / **Delete**.
+- **History List:** Shows `Completed`, `Failed` (with `failureKind` and error details), and `Cancelled` jobs, with a **Failed only** filter toggle, **Retry All Failed** (confirmation-gated server-side batch retry via `POST /api/jobs/retry-failed`), and per-job **Retry** / **Delete**.
 
 ### 3.5 Gallery & Shared Theatre Triage (`/gallery`)
 - **Status Tabs:** 1-click triage tabs for `All`, `Inbox`, `Starred`, `Approved`, `Published`, or `Archived` (with live counts).
@@ -175,7 +176,7 @@ Live execution control backed by SignalR:
 ### 3.7 Reels Storyboard & Cue Sheets (`/reels` & `/reels/:id`)
 - **Left Sidebar (Reel Drafts):** Lists all Reel drafts with title, status (`Draft`, `Assembling`, `Ready`, `Failed`), slot count, and duration. Switching drafts prompts if there are **Unsaved changes**.
 - **Header & Settings Bar:** Primary actions (**Save Slots**, **Assemble Silent MP4**, **Delete**) stay visible; click **Settings** to access **New Draft w/ Recipe**, **Upscale template**, **Upscale Shortlisted Clips**, and **Prefer Upscaled**.
-- **Storyboard Strip (6 Slots):** Reorder with `◀` / `▶`, click **Swap** for the visual **Clip Picker** modal, click **Preview** on a slot poster for inline `<video>` playback with **Set In** / **Set Out** trim capture, or edit trims and **Visual Cue Override** (`dir="auto"`).
+- **Storyboard Strip (6 Slots):** Reorder with `◀` / `▶`, click **Swap** for the cursor-paged visual **Clip Picker** modal (`Load more` for large catalogs), click **Preview** on a slot poster for inline `<video>` playback with **Set In** / **Set Out** trim capture, or edit trims and **Visual Cue Override** (`dir="auto"`).
 - **Output Grid (when Ready):** Silent `1080×1920` MP4 player + **Download Silent MP4**, and `dir="auto"` **ElevenLabs Farsi Cue Sheet** with **Copy ElevenLabs Prompt**.
 
 ### 3.8 Scene Boards (`/scene-boards` & `/scene-boards/:id`)

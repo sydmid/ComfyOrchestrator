@@ -3,6 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { Observable } from 'rxjs';
 import {
   Asset,
+  ClipPageResponse,
   ClipsResponse,
   FilmSequenceDetail,
   FilmSequenceSummary,
@@ -16,8 +17,12 @@ import {
   ReelDraftDetail,
   ReelDraftSummary,
   ReelRecipe,
+  RetriedJobPair,
+  RetryFailedJobsRequest,
+  RetryFailedJobsResponse,
   SceneBoard,
   ServerStatus,
+  SetTemplateActiveResponse,
   ShotArchetype,
   WorkflowTemplate,
 } from './models';
@@ -35,9 +40,15 @@ export class StudioApiService {
   }
 
   // Templates
-  getTemplates(activeOnly = false): Observable<WorkflowTemplate[]> {
-    const params = activeOnly ? new HttpParams().set('activeOnly', 'true') : undefined;
+  getTemplates(activeOnly = false, includeInactive = false): Observable<WorkflowTemplate[]> {
+    let params = new HttpParams();
+    if (activeOnly) params = params.set('activeOnly', 'true');
+    if (includeInactive) params = params.set('includeInactive', 'true');
     return this.http.get<WorkflowTemplate[]>('/api/templates', { params });
+  }
+
+  setTemplateActive(id: string, isActive: boolean): Observable<SetTemplateActiveResponse> {
+    return this.http.patch<SetTemplateActiveResponse>(`/api/templates/${id}/active`, { isActive });
   }
 
   validateTemplate(workflowJson: string, descriptorJson: string): Observable<{ isValid: boolean; errors: string[]; warnings: string[] }> {
@@ -183,6 +194,10 @@ export class StudioApiService {
     return this.http.post(`/api/jobs/${id}/retry`, {});
   }
 
+  retryFailedJobs(req: RetryFailedJobsRequest): Observable<RetryFailedJobsResponse> {
+    return this.http.post<RetryFailedJobsResponse>('/api/jobs/retry-failed', req);
+  }
+
   deleteJob(id: string): Observable<void> {
     return this.http.delete<void>(`/api/jobs/${id}`);
   }
@@ -214,6 +229,34 @@ export class StudioApiService {
     if (opts.cursor) params = params.set('cursor', opts.cursor);
     if (opts.limit) params = params.set('limit', String(opts.limit));
     return this.http.get<ClipsResponse>('/api/clips', { params });
+  }
+
+  getClipsPaged(opts: {
+    status?: string;
+    mediaType?: string;
+    tag?: string;
+    collection?: string;
+    collectionId?: string;
+    materialKitId?: string;
+    sceneBoardId?: string;
+    shotArchetype?: string;
+    q?: string;
+    cursor?: string;
+    limit?: number;
+  } = {}): Observable<ClipPageResponse> {
+    let params = new HttpParams();
+    if (opts.status) params = params.set('status', opts.status);
+    if (opts.mediaType) params = params.set('mediaType', opts.mediaType);
+    if (opts.tag) params = params.set('tag', opts.tag);
+    if (opts.collection) params = params.set('collection', opts.collection);
+    if (opts.collectionId) params = params.set('collectionId', opts.collectionId);
+    if (opts.materialKitId) params = params.set('materialKitId', opts.materialKitId);
+    if (opts.sceneBoardId) params = params.set('sceneBoardId', opts.sceneBoardId);
+    if (opts.shotArchetype) params = params.set('shotArchetype', opts.shotArchetype);
+    if (opts.q) params = params.set('q', opts.q);
+    if (opts.cursor) params = params.set('cursor', opts.cursor);
+    if (opts.limit) params = params.set('limit', String(opts.limit));
+    return this.http.get<ClipPageResponse>('/api/clips/paged', { params });
   }
 
   getClipDetail(id: string): Observable<{ clip: OutputClip; children: { id: string; seed?: number; posterUrl: string }[] }> {

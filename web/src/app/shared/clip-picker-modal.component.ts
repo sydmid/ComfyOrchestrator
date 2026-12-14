@@ -46,7 +46,7 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
               placeholder="Search prompts, shot codes, or notes..." />
           </div>
 
-          @if (loading()) {
+          @if (loading() && clips().length === 0) {
             <div class="muted pad">Loading clips…</div>
           } @else if (clips().length === 0) {
             <div class="muted pad">No clips match your search.</div>
@@ -81,6 +81,18 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
                 </button>
               }
             </div>
+            @if (hasMore()) {
+              <div class="load-more-row">
+                <button
+                  type="button"
+                  class="btn sm"
+                  data-testid="clip-picker-load-more"
+                  [disabled]="loading()"
+                  (click)="loadMore()">
+                  {{ loading() ? 'Loading…' : 'Load more' }}
+                </button>
+              </div>
+            }
           }
         </div>
       </div>
@@ -120,31 +132,36 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
     }
     .muted { color: var(--muted); font-size: 11px; }
     .pad { padding: 24px; text-align: center; }
+    .load-more-row { display: flex; justify-content: center; padding-top: 4px; }
   `],
 })
 export class ClipPickerModalComponent implements OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly fb = inject(StudioFeedbackService);
   private searchTimer?: ReturnType<typeof setTimeout>;
+  private requestSeq = 0;
 
   readonly open = input<boolean>(false);
   readonly title = input<string>('Select Clip');
   readonly materialKitId = input<string | undefined>(undefined);
   readonly shotArchetype = input<string | undefined>(undefined);
   readonly mediaType = input<string | undefined>(undefined);
+  readonly limit = input<number>(48);
 
   readonly selected = output<OutputClip>();
   readonly closed = output<void>();
 
   readonly search = signal('');
   readonly clips = signal<OutputClip[]>([]);
+  readonly nextCursor = signal<string | null>(null);
+  readonly hasMore = signal(false);
   readonly loading = signal(false);
 
   constructor() {
     effect(() => {
       if (this.open()) {
         this.search.set('');
-        this.load();
+        this.resetAndLoad();
       }
     });
   }
@@ -156,23 +173,49 @@ export class ClipPickerModalComponent implements OnDestroy {
   onSearch(q: string): void {
     this.search.set(q);
     if (this.searchTimer) clearTimeout(this.searchTimer);
-    this.searchTimer = setTimeout(() => this.load(), 250);
+    this.searchTimer = setTimeout(() => this.resetAndLoad(), 250);
   }
 
-  load(): void {
+  private resetAndLoad(): void {
+    this.clips.set([]);
+    this.nextCursor.set(null);
+    this.hasMore.set(false);
+    this.fetchPage(false);
+  }
+
+  loadMore(): void {
+    const cur = this.nextCursor();
+    if (!cur || this.loading()) return;
+    this.fetchPage(true, cur);
+  }
+
+  private fetchPage(append: boolean, cursor?: string): void {
+    const seq = ++this.requestSeq;
     this.loading.set(true);
-    this.api.getClips({
+    this.api.getClipsPaged({
       q: this.search().trim() || undefined,
       materialKitId: this.materialKitId() || undefined,
       shotArchetype: this.shotArchetype() || undefined,
       mediaType: this.mediaType() || undefined,
-      limit: 200,
+      cursor,
+      limit: this.limit(),
     }).subscribe({
       next: res => {
-        this.clips.set(res.items);
+        if (seq !== this.requestSeq) return;
+        if (append) {
+          this.clips.update(prev => {
+            const seen = new Set(prev.map(x => x.id));
+            return [...prev, ...res.items.filter(x => !seen.has(x.id))];
+          });
+        } else {
+          this.clips.set(res.items);
+        }
+        this.nextCursor.set(res.nextCursor ?? null);
+        this.hasMore.set(res.hasMore);
         this.loading.set(false);
       },
       error: e => {
+        if (seq !== this.requestSeq) return;
         this.loading.set(false);
         this.fb.error(this.fb.extractError(e, 'Failed to load clips'));
       },

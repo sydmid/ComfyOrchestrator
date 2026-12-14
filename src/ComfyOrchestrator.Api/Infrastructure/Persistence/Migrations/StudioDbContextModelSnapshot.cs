@@ -945,6 +945,9 @@ namespace ComfyOrchestrator.Api.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("SceneBoardId");
 
+                    b.HasIndex("IngestedAt", "Id")
+                        .IsDescending();
+
                     b.HasIndex("MaterialKitId", "ShotArchetype");
 
                     b.HasIndex("ProjectId", "IngestedAt");

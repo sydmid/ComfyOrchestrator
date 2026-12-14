@@ -27,6 +27,21 @@ public sealed record CreateJobRequest(
     Guid? LookbookSubjectId = null,
     string? ShotCode = null);
 
+public sealed record RetryFailedJobsRequest(
+    string? BatchId = null,
+    IReadOnlyList<string>? JobIds = null,
+    int Limit = 50);
+
+public sealed record RetriedJobPair(Guid OriginalJobId, Guid NewJobId);
+
+public sealed record SkippedRetryItem(string JobId, string Reason);
+
+public sealed record RetryFailedJobsResponse(
+    int RetriedCount,
+    int SkippedCount,
+    IReadOnlyList<RetriedJobPair> RetriedJobs,
+    IReadOnlyList<SkippedRetryItem> Skipped);
+
 public static class JobEndpoints
 {
     public static IEndpointRouteBuilder MapJobEndpoints(this IEndpointRouteBuilder app)
@@ -245,22 +260,8 @@ public static class JobEndpoints
             if (job.State != JobState.Failed && job.State != JobState.Cancelled)
                 return Results.Conflict(new { error = $"Cannot retry job in state {job.State}." });
 
-            // Allow retry even from Cancelled by resetting or from Failed via StateMachine
-            if (job.State == JobState.Cancelled)
-            {
-                job.State = JobState.Pending;
-                job.UpdatedAt = timeProvider.GetUtcNow();
-                job.CompletedAt = null;
-                job.CancelRequested = false;
-            }
-            else
-            {
-                JobStateMachine.Transition(job, JobState.Pending, timeProvider);
-            }
-
-            job.MaxAttempts = Math.Max(job.MaxAttempts, job.AttemptCount + 1);
             var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
-            job.QueueOrder = maxOrder + 1024L;
+            RequeueJob(job, maxOrder + 1024L, timeProvider);
             await db.SaveChangesAsync(ct);
 
             wakeup.Wake();
@@ -268,6 +269,112 @@ public static class JobEndpoints
                 bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
 
             return Results.Ok(new { id = job.Id, state = job.State.ToString() });
+        });
+
+        group.MapPost("/retry-failed", async (
+            RetryFailedJobsRequest req,
+            StudioDbContext db,
+            QueueWakeupSignal wakeup,
+            TimeProvider timeProvider,
+            IStudioEventBus bus,
+            CancellationToken ct) =>
+        {
+            var limit = Math.Clamp(req.Limit, 1, 100);
+            var retried = new List<RetriedJobPair>();
+            var skipped = new List<SkippedRetryItem>();
+
+            await using var tx = await db.Database.BeginTransactionAsync(ct);
+            var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
+
+            if (req.JobIds is { Count: > 0 })
+            {
+                var distinctIds = req.JobIds
+                    .Where(s => !string.IsNullOrWhiteSpace(s))
+                    .Select(s => s.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
+
+                var parsedMap = new Dictionary<string, Guid>(StringComparer.OrdinalIgnoreCase);
+                foreach (var rawId in distinctIds)
+                {
+                    if (Guid.TryParse(rawId, out var g))
+                        parsedMap[rawId] = g;
+                    else
+                        skipped.Add(new SkippedRetryItem(rawId, "Invalid job ID format."));
+                }
+
+                var guidList = parsedMap.Values.Distinct().ToList();
+                var jobsById = await db.Jobs
+                    .Where(j => guidList.Contains(j.Id))
+                    .ToDictionaryAsync(j => j.Id, ct);
+
+                foreach (var rawId in distinctIds)
+                {
+                    if (!parsedMap.TryGetValue(rawId, out var gid)) continue;
+                    if (!jobsById.TryGetValue(gid, out var job))
+                    {
+                        skipped.Add(new SkippedRetryItem(rawId, "Job not found."));
+                        continue;
+                    }
+                    if (job.State != JobState.Failed)
+                    {
+                        skipped.Add(new SkippedRetryItem(rawId, $"Job is in state {job.State}, not Failed."));
+                        continue;
+                    }
+
+                    maxOrder += 1024L;
+                    RequeueJob(job, maxOrder, timeProvider);
+                    retried.Add(new RetriedJobPair(job.Id, job.Id));
+                }
+            }
+            else if (!string.IsNullOrWhiteSpace(req.BatchId))
+            {
+                if (!Guid.TryParse(req.BatchId.Trim(), out var batchGuid))
+                    return Results.BadRequest(new { error = "Invalid BatchId format." });
+
+                var batchJobs = await db.Jobs
+                    .Where(j => j.State == JobState.Failed && j.BatchId == batchGuid)
+                    .OrderBy(j => j.QueueOrder)
+                    .ThenBy(j => j.CreatedAt)
+                    .Take(limit)
+                    .ToListAsync(ct);
+
+                foreach (var job in batchJobs)
+                {
+                    maxOrder += 1024L;
+                    RequeueJob(job, maxOrder, timeProvider);
+                    retried.Add(new RetriedJobPair(job.Id, job.Id));
+                }
+            }
+            else
+            {
+                var recentFailed = await db.Jobs
+                    .Where(j => j.State == JobState.Failed)
+                    .OrderByDescending(j => j.CompletedAt ?? j.UpdatedAt)
+                    .ThenByDescending(j => j.CreatedAt)
+                    .Take(limit)
+                    .ToListAsync(ct);
+
+                foreach (var job in recentFailed)
+                {
+                    maxOrder += 1024L;
+                    RequeueJob(job, maxOrder, timeProvider);
+                    retried.Add(new RetriedJobPair(job.Id, job.Id));
+                }
+            }
+
+            if (retried.Count > 0)
+                await db.SaveChangesAsync(ct);
+
+            await tx.CommitAsync(ct);
+
+            if (retried.Count > 0)
+            {
+                await bus.PublishQueueReorderedAsync(new QueueReorderedEvent(bus.NextSeq(), []), ct);
+                wakeup.Wake();
+            }
+
+            return Results.Ok(new RetryFailedJobsResponse(retried.Count, skipped.Count, retried, skipped));
         });
 
         group.MapDelete("/{id:guid}", async (Guid id, StudioDbContext db, CancellationToken ct) =>
@@ -287,6 +394,24 @@ public static class JobEndpoints
         });
 
         return app;
+    }
+
+    internal static void RequeueJob(Job job, long queueOrder, TimeProvider timeProvider)
+    {
+        if (job.State == JobState.Cancelled)
+        {
+            job.State = JobState.Pending;
+            job.UpdatedAt = timeProvider.GetUtcNow();
+            job.CompletedAt = null;
+            job.CancelRequested = false;
+        }
+        else
+        {
+            JobStateMachine.Transition(job, JobState.Pending, timeProvider);
+        }
+
+        job.MaxAttempts = Math.Max(job.MaxAttempts, job.AttemptCount + 1);
+        job.QueueOrder = queueOrder;
     }
 
     internal static async Task ResetCancelledUpscaleAsync(
