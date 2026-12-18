@@ -28,6 +28,7 @@ export interface DescriptorBinding {
     accepts: ('Image' | 'Video' | 'Audio')[];
     cardinality?: { min: number; max: number };
   };
+  targets?: { ref?: string; jsonPath?: string }[];
   ui?: {
     group?: string;
     order?: number;
@@ -53,6 +54,20 @@ export interface WorkflowTemplate {
     bindings: DescriptorBinding[];
   };
   warnings?: string[];
+}
+
+export interface TemplateDetail {
+  id: string;
+  key: string;
+  version: number;
+  kind: 't2v' | 'i2v' | 'r2v' | 'other';
+  displayName: string;
+  isActive: boolean;
+  notes?: string | null;
+  createdAt: string;
+  workflowSha256: string;
+  workflow: Record<string, unknown> | null;
+  descriptor: Record<string, unknown> | null;
 }
 
 export interface Asset {

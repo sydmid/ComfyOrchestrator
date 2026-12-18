@@ -27,6 +27,7 @@ import {
   ShotArchetype,
   TaxonomyItemDto,
   TaxonomyPackDto,
+  TemplateDetail,
   UpsertTaxonomyItemRequest,
   WorkflowTemplate,
 } from './models';
@@ -62,12 +63,21 @@ export class StudioApiService {
     });
   }
 
-  importTemplate(workflowJson: string, descriptorJson: string, activate = true): Observable<WorkflowTemplate> {
+  importTemplate(workflowJson: string, descriptorJson: string, activate = true, notes?: string | null): Observable<WorkflowTemplate> {
     return this.http.post<WorkflowTemplate>('/api/templates/import', {
       workflowJson,
       descriptorJson,
       activate,
+      notes: notes?.trim() ? notes.trim() : undefined,
     });
+  }
+
+  getTemplateSchema(): Observable<Record<string, unknown>> {
+    return this.http.get<Record<string, unknown>>('/api/templates/schema');
+  }
+
+  getTemplateDetail(id: string): Observable<TemplateDetail> {
+    return this.http.get<TemplateDetail>(`/api/templates/${id}`);
   }
 
   dryRunTemplate(id: string, parameters: Record<string, unknown>, assets?: Record<string, string[]>): Observable<{
@@ -80,8 +90,8 @@ export class StudioApiService {
     }>(`/api/templates/${id}/dry-run`, { parameters, assets });
   }
 
-  checkTemplateServer(id: string): Observable<{ compatible: boolean; missingClasses: string[] }> {
-    return this.http.post<{ compatible: boolean; missingClasses: string[] }>(`/api/templates/${id}/check-server`, {});
+  checkTemplateServer(id: string): Observable<{ compatible: boolean; requiredClasses: string[]; missingClasses: string[] }> {
+    return this.http.post<{ compatible: boolean; requiredClasses: string[]; missingClasses: string[] }>(`/api/templates/${id}/check-server`, {});
   }
 
   // Assets
