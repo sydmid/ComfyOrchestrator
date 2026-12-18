@@ -73,8 +73,8 @@ public sealed class ReelFactoryScaleIntegrationTests : IAsyncLifetime
     public async Task S1_S2_S3_All12Archetypes_5Recipes_SemanticClaims_CsvUpsert_And_BulkCap_Work()
     {
         // 1. Verify all 12 archetypes generate distinct category-aware prompts
-        var sampleKit = new MaterialKit { NameEn = "Fluted Oak", Category = MaterialCategory.WoodAndFluted };
-        var prompts = MaterialKitService.AllArchetypes
+        var sampleKit = new MaterialKit { NameEn = "Fluted Oak", Category = "WoodAndFluted" };
+        var prompts = Enum.GetValues<ShotArchetype>()
             .Select(a => ArchetypePromptLibrary.Generate(sampleKit, a))
             .ToList();
         prompts.Count.ShouldBe(12);
@@ -163,7 +163,7 @@ public sealed class ReelFactoryScaleIntegrationTests : IAsyncLifetime
 
             for (var i = 0; i < durabilityArchetypes.Length; i++)
             {
-                var arch = durabilityArchetypes[i];
+                var arch = durabilityArchetypes[i].ToString();
                 var clipId = Guid.CreateVersion7();
                 var relPath = $"clips/s2/{clipId:N}.mp4";
                 var absPath = Path.Combine(_tempRoot, relPath);
@@ -272,7 +272,7 @@ public sealed class ReelFactoryScaleIntegrationTests : IAsyncLifetime
             var now2 = DateTimeOffset.UtcNow;
             for (var i = 0; i < transArchetypes.Length; i++)
             {
-                var arch = transArchetypes[i];
+                var arch = transArchetypes[i].ToString();
                 var clipId = Guid.CreateVersion7();
                 var relPath = $"clips/s2t/{clipId:N}.mp4";
                 var absPath = Path.Combine(_tempRoot, relPath);

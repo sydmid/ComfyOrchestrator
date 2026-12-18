@@ -21,7 +21,7 @@ public sealed class JobConfiguration : IEntityTypeConfiguration<Job>
         e.HasKey(x => x.Id);
         e.Property(x => x.State).HasConversion<string>();
         e.Property(x => x.FailureKind).HasConversion<string?>();
-        e.Property(x => x.ShotArchetype).HasConversion<string?>();
+        e.Property(x => x.ShotArchetype).HasMaxLength(64);
         e.HasIndex(x => new { x.State, x.QueueOrder });
         e.HasIndex(x => x.BatchId);
         e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);

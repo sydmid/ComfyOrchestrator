@@ -133,7 +133,7 @@ public sealed class ReelAssemblyIntegrationTests : IAsyncLifetime
                     State = JobState.Completed,
                     QueueOrder = (i + 1) * 1024L,
                     MaterialKitId = kitId,
-                    ShotArchetype = spec.Arch,
+                    ShotArchetype = spec.Arch.ToString(),
                     VisualCueSummary = spec.Prompt,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -172,7 +172,7 @@ public sealed class ReelAssemblyIntegrationTests : IAsyncLifetime
                     TemplateVersion = 1,
                     SourceFile = "synth.mp4",
                     MaterialKitId = kitId,
-                    ShotArchetype = spec.Arch,
+                    ShotArchetype = spec.Arch.ToString(),
                     VisualCueSummary = spec.Prompt,
                     IngestedAt = now
                 };
@@ -283,11 +283,11 @@ public sealed class ReelAssemblyIntegrationTests : IAsyncLifetime
             Directory.CreateDirectory(Path.GetDirectoryName(absPath)!);
             await GenerateSyntheticMp4Async(absPath, "320x240", 3.0, false);
 
-            var job = new Job { Id = Guid.CreateVersion7(), ProjectId = StorageInitializer.DefaultProjectId, TemplateId = upscaleTplId, ParamsJson = "{}", State = JobState.Completed, QueueOrder = 1024, MaterialKitId = kitId, ShotArchetype = ShotArchetype.HookMacro, CreatedAt = now, UpdatedAt = now };
+            var job = new Job { Id = Guid.CreateVersion7(), ProjectId = StorageInitializer.DefaultProjectId, TemplateId = upscaleTplId, ParamsJson = "{}", State = JobState.Completed, QueueOrder = 1024, MaterialKitId = kitId, ShotArchetype = "HookMacro", CreatedAt = now, UpdatedAt = now };
             var run = new JobRun { Id = Guid.CreateVersion7(), JobId = job.Id, AttemptNo = 1, ServerKey = "mock", ClientId = "mock", PromptId = Guid.NewGuid().ToString("N"), State = JobRunState.Succeeded, ResolvedWorkflowJson = "{}" };
             db.Jobs.Add(job);
             db.JobRuns.Add(run);
-            db.OutputClips.Add(new OutputClip { Id = clipId, JobId = job.Id, JobRunId = run.Id, ProjectId = StorageInitializer.DefaultProjectId, Status = ClipStatus.Approved, StatusChangedAt = now, StoragePath = relPath, PosterPath = relPath, Sha256 = Guid.NewGuid().ToString("N"), SizeBytes = new FileInfo(absPath).Length, DurationMs = 3000, Width = 320, Height = 240, Fps = 24, VideoCodec = "h264", HasAudio = false, Prompt = "Hook test", TemplateKey = "mock-i2v", TemplateVersion = 1, SourceFile = "u3.mp4", MaterialKitId = kitId, ShotArchetype = ShotArchetype.HookMacro, IngestedAt = now });
+            db.OutputClips.Add(new OutputClip { Id = clipId, JobId = job.Id, JobRunId = run.Id, ProjectId = StorageInitializer.DefaultProjectId, Status = ClipStatus.Approved, StatusChangedAt = now, StoragePath = relPath, PosterPath = relPath, Sha256 = Guid.NewGuid().ToString("N"), SizeBytes = new FileInfo(absPath).Length, DurationMs = 3000, Width = 320, Height = 240, Fps = 24, VideoCodec = "h264", HasAudio = false, Prompt = "Hook test", TemplateKey = "mock-i2v", TemplateVersion = 1, SourceFile = "u3.mp4", MaterialKitId = kitId, ShotArchetype = "HookMacro", IngestedAt = now });
             await db.SaveChangesAsync();
         }
 

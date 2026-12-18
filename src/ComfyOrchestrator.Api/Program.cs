@@ -12,6 +12,7 @@ using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Reels;
 using ComfyOrchestrator.Api.Features.SceneBoards;
 using ComfyOrchestrator.Api.Features.Server;
+using ComfyOrchestrator.Api.Features.Taxonomies;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Security;
 using ComfyOrchestrator.Application;
@@ -102,6 +103,7 @@ app.MapReelEndpoints();
 app.MapPresetEndpoints();
 app.MapSceneBoardEndpoints();
 app.MapFilmSequenceEndpoints();
+app.MapTaxonomyEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {

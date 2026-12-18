@@ -13,7 +13,7 @@ public sealed class OutputClipConfiguration : IEntityTypeConfiguration<OutputCli
         e.Property(x => x.Status).HasConversion<string>();
         e.Property(x => x.MediaType).HasConversion<string>().HasDefaultValue(MediaType.Video).HasSentinel((MediaType)(-1));
         e.Property(x => x.MimeType).HasDefaultValue("video/mp4");
-        e.Property(x => x.ShotArchetype).HasConversion<string?>();
+        e.Property(x => x.ShotArchetype).HasMaxLength(64);
         e.Property(x => x.UpscaleStatus).HasConversion<string>().HasDefaultValue(ClipUpscaleStatus.None);
         e.HasIndex(x => x.JobRunId).IsUnique();
         e.HasIndex(x => new { x.Status, x.IngestedAt });

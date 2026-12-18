@@ -11,7 +11,7 @@ public sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
         e.HasKey(x => x.Id);
         e.Property(x => x.MediaType).HasConversion<string>();
         e.Property(x => x.Origin).HasConversion<string>();
-        e.Property(x => x.SuggestedArchetype).HasConversion<string?>();
+        e.Property(x => x.SuggestedArchetype).HasMaxLength(64);
         e.Property(x => x.IsReusableMotionRef).HasDefaultValue(false);
         e.HasIndex(x => x.Sha256).IsUnique();
         e.HasIndex(x => new { x.MediaType, x.CreatedAt });

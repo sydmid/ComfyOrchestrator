@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Queue;
 using ComfyOrchestrator.Application.Features.Templates;
@@ -21,6 +22,7 @@ public sealed class JobService(
     IStudioEventBus bus,
     IOptions<QueueOptions> queueOpts,
     IOptions<StorageOptions> storageOptions,
+    ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
     public async Task<Result<JobSummaryDto>> CreateAsync(CreateJobRequest req, CancellationToken ct = default)
@@ -73,10 +75,11 @@ public sealed class JobService(
             return Result<JobSummaryDto>.Validation(ex.Message);
         }
 
-        ShotArchetype? parsedArchetype = null;
+        string? parsedArchetype = null;
         if (!string.IsNullOrWhiteSpace(req.ShotArchetype))
         {
-            if (!Enum.TryParse<ShotArchetype>(req.ShotArchetype, true, out var arch))
+            var arch = taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, req.ShotArchetype);
+            if (arch is null)
                 return Result<JobSummaryDto>.Validation($"Invalid ShotArchetype '{req.ShotArchetype}'.");
             parsedArchetype = arch;
         }

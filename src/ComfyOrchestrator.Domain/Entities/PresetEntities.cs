@@ -7,7 +7,7 @@ public sealed class PromptPreset
     public Guid Id { get; set; }
     public Guid? ProjectId { get; set; }
     public string PackKey { get; set; } = "custom";
-    public PresetCategory Category { get; set; } = PresetCategory.Custom;
+    public string Category { get; set; } = "Custom";
     public string Key { get; set; } = "";
     public string Label { get; set; } = "";
     public string PromptFragment { get; set; } = "";

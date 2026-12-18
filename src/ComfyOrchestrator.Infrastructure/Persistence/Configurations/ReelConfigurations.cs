@@ -20,7 +20,7 @@ public sealed class ReelSlotConfiguration : IEntityTypeConfiguration<ReelSlot>
     public void Configure(EntityTypeBuilder<ReelSlot> e)
     {
         e.HasKey(x => x.Id);
-        e.Property(x => x.ShotArchetype).HasConversion<string>();
+        e.Property(x => x.ShotArchetype).HasMaxLength(64);
         e.HasIndex(x => new { x.ReelDraftId, x.OrderIndex });
         e.HasOne(x => x.ReelDraft).WithMany(d => d.Slots).HasForeignKey(x => x.ReelDraftId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.OutputClip).WithMany().HasForeignKey(x => x.OutputClipId).OnDelete(DeleteBehavior.Restrict);

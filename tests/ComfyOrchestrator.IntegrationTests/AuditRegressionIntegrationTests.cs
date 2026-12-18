@@ -126,7 +126,7 @@ public sealed class AuditRegressionIntegrationTests : IAsyncLifetime
             TemplateKey = "mock_t2v",
             TemplateVersion = 1,
             MaterialKitId = kitId,
-            ShotArchetype = ShotArchetype.HookMacro,
+            ShotArchetype = "HookMacro",
             IngestedAt = now
         });
         await db.SaveChangesAsync();

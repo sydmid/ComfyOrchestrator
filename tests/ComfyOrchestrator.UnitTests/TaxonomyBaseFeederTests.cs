@@ -139,7 +139,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
                 NameEn = "Calacatta Gold",
                 NameFa = "سنگ کالاکاتا",
                 Slug = "calacatta-gold",
-                Category = MaterialCategory.StoneAndMarble,
+                Category = "StoneAndMarble",
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -151,7 +151,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
                 State = JobState.Completed,
                 QueueOrder = 1024,
                 MaterialKitId = kitId,
-                ShotArchetype = ShotArchetype.HookMacro,
+                ShotArchetype = "HookMacro",
                 CreatedAt = now,
                 UpdatedAt = now
             };
@@ -188,7 +188,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
                 TemplateVersion = 1,
                 SourceFile = "legacy.mp4",
                 MaterialKitId = kitId,
-                ShotArchetype = ShotArchetype.HookMacro,
+                ShotArchetype = "HookMacro",
                 IngestedAt = now
             };
             var reel = new ReelDraft
@@ -206,7 +206,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
                         ReelDraftId = reelId,
                         OrderIndex = 0,
                         OutputClipId = clipId,
-                        ShotArchetype = ShotArchetype.HookMacro,
+                        ShotArchetype = "HookMacro",
                         TrimStartSec = 0,
                         TrimEndSec = 2.5
                     }
@@ -216,7 +216,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
             {
                 Id = presetId,
                 PackKey = "film-framing",
-                Category = PresetCategory.Framing,
+                Category = "Framing",
                 Key = "legacy-wide",
                 Label = "Legacy Wide",
                 PromptFragment = "wide shot",
@@ -228,7 +228,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
             {
                 Id = lookbookId,
                 ProjectId = proj.Id,
-                Kind = LookbookKind.LightingRig,
+                Kind = "LightingRig",
                 Name = "Neon Rig",
                 Slug = "neon-rig",
                 PromptAnchorText = "neon rim light",
@@ -254,11 +254,11 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
             await dbUpgraded.Database.MigrateAsync(ct);
             await TaxonomyBaseFeeder.EnsureSeededAsync(dbUpgraded, TimeProvider.System, ct);
 
-            (await dbUpgraded.MaterialKits.AsNoTracking().SingleAsync(k => k.Id == kitId, ct)).Category.ShouldBe(MaterialCategory.StoneAndMarble);
-            (await dbUpgraded.OutputClips.AsNoTracking().SingleAsync(c => c.Id == clipId, ct)).ShotArchetype.ShouldBe(ShotArchetype.HookMacro);
-            (await dbUpgraded.ReelSlots.AsNoTracking().SingleAsync(s => s.ReelDraftId == reelId, ct)).ShotArchetype.ShouldBe(ShotArchetype.HookMacro);
-            (await dbUpgraded.PromptPresets.AsNoTracking().SingleAsync(p => p.Id == presetId, ct)).Category.ShouldBe(PresetCategory.Framing);
-            (await dbUpgraded.LookbookSubjects.AsNoTracking().SingleAsync(l => l.Id == lookbookId, ct)).Kind.ShouldBe(LookbookKind.LightingRig);
+            (await dbUpgraded.MaterialKits.AsNoTracking().SingleAsync(k => k.Id == kitId, ct)).Category.ShouldBe("StoneAndMarble");
+            (await dbUpgraded.OutputClips.AsNoTracking().SingleAsync(c => c.Id == clipId, ct)).ShotArchetype.ShouldBe("HookMacro");
+            (await dbUpgraded.ReelSlots.AsNoTracking().SingleAsync(s => s.ReelDraftId == reelId, ct)).ShotArchetype.ShouldBe("HookMacro");
+            (await dbUpgraded.PromptPresets.AsNoTracking().SingleAsync(p => p.Id == presetId, ct)).Category.ShouldBe("Framing");
+            (await dbUpgraded.LookbookSubjects.AsNoTracking().SingleAsync(l => l.Id == lookbookId, ct)).Kind.ShouldBe("LightingRig");
             (await dbUpgraded.TaxonomyItems.AsNoTracking().CountAsync(ct)).ShouldBe(TaxonomyBaseDefaults.All.Count);
         }
     }

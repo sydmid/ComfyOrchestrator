@@ -1,20 +1,24 @@
 using System.Text.RegularExpressions;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Domain.Entities;
-using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComfyOrchestrator.Application.Features.Presets;
 
-public sealed partial class PresetService(IStudioDbContext db, TimeProvider timeProvider)
+public sealed partial class PresetService(
+    IStudioDbContext db,
+    ITaxonomyRegistry taxonomy,
+    TimeProvider timeProvider)
 {
     public async Task<Result<IReadOnlyList<PresetDto>>> GetPresetsAsync(string? category, CancellationToken ct = default)
     {
         var q = db.PromptPresets.AsNoTracking().AsQueryable();
         if (!string.IsNullOrWhiteSpace(category))
         {
-            if (!Enum.TryParse<PresetCategory>(category, true, out var cat))
+            var cat = taxonomy.ResolveCode(TaxonomyGroups.PresetCategory, category);
+            if (cat is null)
                 return Result<IReadOnlyList<PresetDto>>.Validation($"Invalid PresetCategory '{category}'.");
             q = q.Where(p => p.Category == cat);
         }
@@ -28,10 +32,11 @@ public sealed partial class PresetService(IStudioDbContext db, TimeProvider time
         if (string.IsNullOrWhiteSpace(req.Label) || string.IsNullOrWhiteSpace(req.PromptFragment))
             return Result<PresetDto>.Validation("Label and PromptFragment are required.");
 
-        var cat = PresetCategory.Custom;
+        var cat = "Custom";
         if (!string.IsNullOrWhiteSpace(req.Category))
         {
-            if (!Enum.TryParse<PresetCategory>(req.Category, true, out var parsed))
+            var parsed = taxonomy.ResolveCode(TaxonomyGroups.PresetCategory, req.Category);
+            if (parsed is null)
                 return Result<PresetDto>.Validation($"Invalid PresetCategory '{req.Category}'.");
             cat = parsed;
         }
@@ -71,7 +76,8 @@ public sealed partial class PresetService(IStudioDbContext db, TimeProvider time
 
         if (!string.IsNullOrWhiteSpace(req.Category))
         {
-            if (!Enum.TryParse<PresetCategory>(req.Category, true, out var parsed))
+            var parsed = taxonomy.ResolveCode(TaxonomyGroups.PresetCategory, req.Category);
+            if (parsed is null)
                 return Result<PresetDto>.Validation($"Invalid PresetCategory '{req.Category}'.");
             entity.Category = parsed;
         }
@@ -125,10 +131,11 @@ public sealed partial class PresetService(IStudioDbContext db, TimeProvider time
             if (string.IsNullOrWhiteSpace(item.Label) || string.IsNullOrWhiteSpace(item.PromptFragment))
                 return Result<ImportPresetsResultDto>.Validation("Every preset requires Label and PromptFragment.");
 
-            var cat = PresetCategory.Custom;
+            var cat = "Custom";
             if (!string.IsNullOrWhiteSpace(item.Category))
             {
-                if (!Enum.TryParse<PresetCategory>(item.Category, true, out var parsed))
+                var parsed = taxonomy.ResolveCode(TaxonomyGroups.PresetCategory, item.Category);
+                if (parsed is null)
                     return Result<ImportPresetsResultDto>.Validation($"Invalid PresetCategory '{item.Category}'.");
                 cat = parsed;
             }

@@ -19,7 +19,7 @@ public sealed class LookbookSubjectConfiguration : IEntityTypeConfiguration<Look
     public void Configure(EntityTypeBuilder<LookbookSubject> e)
     {
         e.HasKey(x => x.Id);
-        e.Property(x => x.Kind).HasConversion<string>();
+        e.Property(x => x.Kind).HasMaxLength(64);
         e.HasIndex(x => new { x.ProjectId, x.Slug });
         e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Cascade);
         e.HasOne(x => x.SceneBoard).WithMany(s => s.Lookbooks).HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);

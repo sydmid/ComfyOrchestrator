@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
 using ComfyOrchestrator.Application.Features.Clips;
@@ -21,6 +22,7 @@ public sealed partial class SceneBoardService(
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
     IOptions<QueueOptions> queueOpts,
+    ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
     public async Task<IReadOnlyList<SceneBoardDto>> ListAsync(CancellationToken ct = default)
@@ -178,10 +180,11 @@ public sealed partial class SceneBoardService(
         if (string.IsNullOrWhiteSpace(req.Name))
             return Result<LookbookSubjectDto>.Validation("Lookbook subject Name is required.");
 
-        var kind = LookbookKind.Character;
+        var kind = "Character";
         if (!string.IsNullOrWhiteSpace(req.Kind))
         {
-            if (!Enum.TryParse<LookbookKind>(req.Kind, true, out var parsed))
+            var parsed = taxonomy.ResolveCode(TaxonomyGroups.LookbookKind, req.Kind);
+            if (parsed is null)
                 return Result<LookbookSubjectDto>.Validation($"Invalid LookbookKind '{req.Kind}'.");
             kind = parsed;
         }
@@ -227,7 +230,8 @@ public sealed partial class SceneBoardService(
 
         if (!string.IsNullOrWhiteSpace(req.Kind))
         {
-            if (!Enum.TryParse<LookbookKind>(req.Kind, true, out var parsed))
+            var parsed = taxonomy.ResolveCode(TaxonomyGroups.LookbookKind, req.Kind);
+            if (parsed is null)
                 return Result<LookbookSubjectDto>.Validation($"Invalid LookbookKind '{req.Kind}'.");
             subject.Kind = parsed;
         }

@@ -37,7 +37,7 @@ public sealed class OutputClip
     public DateTimeOffset IngestedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public Guid? MaterialKitId { get; set; }
-    public ShotArchetype? ShotArchetype { get; set; }
+    public string? ShotArchetype { get; set; }
     public string? VisualCueSummary { get; set; }
     public string? UpscaledFilePath { get; set; }
     public int? UpscaledWidth { get; set; }

@@ -1,6 +1,7 @@
 using ComfyOrchestrator.Api.Common;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Features.Assets;
-using ComfyOrchestrator.Domain.Enums;
+using ComfyOrchestrator.Domain.Entities;
 using Microsoft.AspNetCore.Http.Features;
 
 namespace ComfyOrchestrator.Api.Features.Assets;
@@ -14,6 +15,7 @@ public static class AssetEndpoints
         group.MapPost("/", async (
             HttpRequest req,
             AssetService svc,
+            ITaxonomyRegistry taxonomy,
             CancellationToken ct) =>
         {
             var maxFeature = req.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
@@ -30,7 +32,7 @@ public static class AssetEndpoints
 
             Guid? projectId = Guid.TryParse(form["projectId"].FirstOrDefault(), out var pid) ? pid : null;
             Guid? materialKitId = Guid.TryParse(form["materialKitId"].FirstOrDefault(), out var mkid) ? mkid : null;
-            ShotArchetype? suggestedArchetype = Enum.TryParse<ShotArchetype>(form["suggestedArchetype"].FirstOrDefault(), true, out var arch) ? arch : null;
+            var suggestedArchetype = taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, form["suggestedArchetype"].FirstOrDefault());
             var isReusableMotionRef = string.Equals(form["isReusableMotionRef"].FirstOrDefault(), "true", StringComparison.OrdinalIgnoreCase);
             Guid? sceneBoardId = Guid.TryParse(form["sceneBoardId"].FirstOrDefault(), out var sbid) ? sbid : null;
             Guid? lookbookSubjectId = Guid.TryParse(form["lookbookSubjectId"].FirstOrDefault(), out var lbid) ? lbid : null;

@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.MaterialKits;
 using ComfyOrchestrator.Application.Features.Templates;
@@ -23,6 +24,7 @@ public sealed class ReelService(
     IStudioEventBus bus,
     IOptions<StorageOptions> storage,
     IOptions<QueueOptions> queueOpts,
+    ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
     public IReadOnlyList<ReelRecipeDto> GetRecipes() =>
@@ -43,13 +45,13 @@ public sealed class ReelService(
             .ToListAsync(ct);
 
         var recipe = ReelRecipeCatalog.GetOrDefault(req.RecipeId ?? kit.PreferredRecipeId);
-        var selected = new List<(ShotArchetype Arch, OutputClip Clip, double DesiredSec)>();
+        var selected = new List<(string Arch, OutputClip Clip, double DesiredSec)>();
         var usedClipIds = new HashSet<Guid>();
 
         foreach (var step in recipe.Steps)
         {
             var candidates = clips
-                .Where(c => c.ShotArchetype == step.Archetype)
+                .Where(c => string.Equals(c.ShotArchetype, step.Archetype, StringComparison.OrdinalIgnoreCase))
                 .OrderByDescending(c => StatusRank(c.Status))
                 .ThenByDescending(c => c.Id)
                 .ToList();
@@ -64,15 +66,15 @@ public sealed class ReelService(
 
         if (selected.Count == 0)
         {
-            foreach (var arch in MaterialKitService.AllArchetypes)
+            foreach (var item in taxonomy.GetGroup(TaxonomyGroups.ShotArchetype))
             {
                 var best = clips
-                    .Where(c => c.ShotArchetype == arch)
+                    .Where(c => string.Equals(c.ShotArchetype, item.Code, StringComparison.OrdinalIgnoreCase))
                     .OrderByDescending(c => StatusRank(c.Status))
                     .ThenByDescending(c => c.Id)
                     .FirstOrDefault();
                 if (best is not null)
-                    selected.Add((arch, best, 2.5));
+                    selected.Add((item.Code, best, 2.5));
             }
         }
 
@@ -210,7 +212,8 @@ public sealed class ReelService(
             for (var i = 0; i < req.Slots.Count; i++)
             {
                 var s = req.Slots[i];
-                if (!Enum.TryParse<ShotArchetype>(s.ShotArchetype, true, out var arch))
+                var arch = taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, s.ShotArchetype);
+                if (arch is null)
                     return Result<ReelDetailDto>.Validation($"Invalid ShotArchetype '{s.ShotArchetype}' on slot {i}.");
 
                 var slot = new ReelSlot

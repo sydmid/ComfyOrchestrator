@@ -6,6 +6,7 @@ using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Media;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
 using ComfyOrchestrator.Application.Features.Queue;
@@ -25,6 +26,7 @@ public sealed class ClipService(
     IStudioEventBus bus,
     IOptions<StorageOptions> storage,
     IOptions<QueueOptions> queueOpts,
+    ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
     public async Task<ClipListResponse> ListAsync(
@@ -193,7 +195,7 @@ public sealed class ClipService(
         if (req.ClearMaterialKit) c.MaterialKitId = null;
         else if (req.MaterialKitId.HasValue) c.MaterialKitId = req.MaterialKitId.Value;
         if (req.ClearShotArchetype) c.ShotArchetype = null;
-        else if (!string.IsNullOrWhiteSpace(req.ShotArchetype) && Enum.TryParse<ShotArchetype>(req.ShotArchetype, true, out var arch)) c.ShotArchetype = arch;
+        else if (!string.IsNullOrWhiteSpace(req.ShotArchetype) && taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, req.ShotArchetype) is { } arch) c.ShotArchetype = arch;
         if (req.VisualCueSummary is not null) c.VisualCueSummary = req.VisualCueSummary;
         if (req.ClearSceneBoard) c.SceneBoardId = null;
         else if (req.SceneBoardId.HasValue) c.SceneBoardId = req.SceneBoardId.Value;
@@ -471,7 +473,7 @@ public sealed class ClipService(
         return Result<AssetDto>.Ok(AssetService.ToDto(asset, []));
     }
 
-    private static IQueryable<OutputClip> ApplyClipFilters(
+    private IQueryable<OutputClip> ApplyClipFilters(
         IQueryable<OutputClip> query,
         IStudioDbContext db,
         string? status,
@@ -503,7 +505,7 @@ public sealed class ClipService(
         if (sceneBoardId.HasValue)
             query = query.Where(c => c.SceneBoardId == sceneBoardId.Value);
 
-        if (!string.IsNullOrWhiteSpace(shotArchetype) && Enum.TryParse<ShotArchetype>(shotArchetype, true, out var sa))
+        if (!string.IsNullOrWhiteSpace(shotArchetype) && taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, shotArchetype) is { } sa)
             query = query.Where(c => c.ShotArchetype == sa);
 
         if (!string.IsNullOrWhiteSpace(q))

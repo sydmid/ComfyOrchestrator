@@ -28,7 +28,7 @@ public sealed class ReelSlot
     public Guid ReelDraftId { get; set; }
     public int OrderIndex { get; set; }
     public Guid OutputClipId { get; set; }
-    public ShotArchetype ShotArchetype { get; set; }
+    public string ShotArchetype { get; set; } = "";
     public double TrimStartSec { get; set; }
     public double TrimEndSec { get; set; }
     public string? VisualCueOverride { get; set; }

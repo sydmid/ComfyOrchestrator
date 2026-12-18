@@ -27,7 +27,7 @@ public sealed class Asset
     public DateTimeOffset CreatedAt { get; set; }
     public DateTimeOffset? DeletedAt { get; set; }
     public Guid? MaterialKitId { get; set; }
-    public ShotArchetype? SuggestedArchetype { get; set; }
+    public string? SuggestedArchetype { get; set; }
     public bool IsReusableMotionRef { get; set; }
     public Guid? SceneBoardId { get; set; }
     public Guid? LookbookSubjectId { get; set; }

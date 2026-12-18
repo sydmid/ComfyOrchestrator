@@ -21,7 +21,7 @@ public sealed record ExtractFrameRequest(Guid ClipId, int AtMs = 0);
 public sealed record UploadAssetMetadata(
     Guid? ProjectId,
     Guid? MaterialKitId,
-    ShotArchetype? SuggestedArchetype,
+    string? SuggestedArchetype,
     bool IsReusableMotionRef,
     Guid? SceneBoardId,
     Guid? LookbookSubjectId,

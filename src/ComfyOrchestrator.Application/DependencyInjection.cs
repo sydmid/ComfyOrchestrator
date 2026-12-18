@@ -12,6 +12,7 @@ using ComfyOrchestrator.Application.Features.Reels;
 using ComfyOrchestrator.Application.Features.SceneBoards;
 using ComfyOrchestrator.Application.Features.SequenceAssembly;
 using ComfyOrchestrator.Application.Features.Server;
+using ComfyOrchestrator.Application.Features.Taxonomies;
 using ComfyOrchestrator.Application.Features.Templates;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -38,6 +39,7 @@ public static class DependencyInjection
         services.AddScoped<ReelService>();
         services.AddScoped<SceneBoardService>();
         services.AddScoped<FilmSequenceService>();
+        services.AddScoped<TaxonomyService>();
         return services;
     }
 }

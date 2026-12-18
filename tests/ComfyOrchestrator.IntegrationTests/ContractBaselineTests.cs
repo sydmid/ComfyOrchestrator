@@ -70,6 +70,7 @@ public sealed class ContractBaselineTests : IAsyncLifetime
             "DELETE /api/reels/{id}",
             "DELETE /api/scene-boards/lookbooks/{subjectId}",
             "DELETE /api/scene-boards/{id}",
+            "DELETE /api/taxonomies/{groupKey}/{id}",
             "GET /api/assets",
             "GET /api/assets/{id}",
             "GET /api/assets/{id}/content",
@@ -110,11 +111,15 @@ public sealed class ContractBaselineTests : IAsyncLifetime
             "GET /api/scene-boards/{id}",
             "GET /api/server/status",
             "GET /api/tags",
+            "GET /api/taxonomies",
+            "GET /api/taxonomies/export",
+            "GET /api/taxonomies/{groupKey}",
             "GET /api/templates",
             "GET /api/templates/schema",
             "GET /api/templates/{id}",
             "PATCH /api/assets/{id}",
             "PATCH /api/clips/{id}",
+            "PATCH /api/taxonomies/{groupKey}/{id}/active",
             "PATCH /api/templates/{id}/active",
             "POST /api/__test/reset",
             "POST /api/assets",
@@ -153,6 +158,9 @@ public sealed class ContractBaselineTests : IAsyncLifetime
             "POST /api/scene-boards/{id}/lookbooks",
             "POST /api/server/free",
             "POST /api/tags",
+            "POST /api/taxonomies/import",
+            "POST /api/taxonomies/seed-defaults",
+            "POST /api/taxonomies/{groupKey}",
             "POST /api/templates/import",
             "POST /api/templates/validate",
             "POST /api/templates/{id}/activate",
@@ -163,7 +171,8 @@ public sealed class ContractBaselineTests : IAsyncLifetime
             "PUT /api/presets/{id}",
             "PUT /api/reels/{id}/slots",
             "PUT /api/scene-boards/lookbooks/{subjectId}",
-            "PUT /api/scene-boards/{id}"
+            "PUT /api/scene-boards/{id}",
+            "PUT /api/taxonomies/{groupKey}/{id}"
         ];
 
         actualRoutes.ShouldBe(expectedRoutes);

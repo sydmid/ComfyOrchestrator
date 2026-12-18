@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
 using ComfyOrchestrator.Application.Features.Clips;
@@ -23,24 +24,9 @@ public sealed partial class MaterialKitService(
     IStudioEventBus bus,
     IOptions<QueueOptions> queueOpts,
     IOptions<StorageOptions> storage,
+    ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
-    public static readonly ShotArchetype[] AllArchetypes =
-    [
-        ShotArchetype.HookMacro,
-        ShotArchetype.HeroLuxury,
-        ShotArchetype.PovDemo,
-        ShotArchetype.EdgeStrength,
-        ShotArchetype.SwatchGrid,
-        ShotArchetype.AmbientCloser,
-        ShotArchetype.DramaticReveal,
-        ShotArchetype.TortureTest,
-        ShotArchetype.MaterialCompare,
-        ShotArchetype.BeforeAfterSpace,
-        ShotArchetype.HandPickSwatch,
-        ShotArchetype.DetailInstall
-    ];
-
     public const string I2vAnchorPrefix =
         "Preserve the exact material texture, color, and pattern from the input reference image without altering surface details. ";
 
@@ -90,7 +76,7 @@ public sealed partial class MaterialKitService(
 
         var clipCounts = await db.OutputClips.AsNoTracking()
             .Where(c => c.DeletedAt == null && c.MaterialKitId != null && c.ShotArchetype != null && kitIds.Contains(c.MaterialKitId.Value))
-            .GroupBy(c => new { KitId = c.MaterialKitId!.Value, Archetype = c.ShotArchetype!.Value })
+            .GroupBy(c => new { KitId = c.MaterialKitId!.Value, Archetype = c.ShotArchetype! })
             .Select(g => new { g.Key.KitId, g.Key.Archetype, Count = g.Count() })
             .ToListAsync(ct);
 
@@ -103,12 +89,12 @@ public sealed partial class MaterialKitService(
         {
             var cov = CreateEmptyCoverage();
             foreach (var cc in clipCounts.Where(x => x.KitId == k.Id))
-                cov[cc.Archetype.ToString()] = cc.Count;
+                cov[cc.Archetype] = cc.Count;
             var kitAssetRows = assetGroups.Where(a => a.KitId == k.Id).ToList();
             var i2vReady = kitAssetRows
-                .Where(a => a.MediaType == MediaType.Image && a.SuggestedArchetype.HasValue)
-                .Select(a => a.SuggestedArchetype!.Value.ToString())
-                .Distinct()
+                .Where(a => a.MediaType == MediaType.Image && !string.IsNullOrWhiteSpace(a.SuggestedArchetype))
+                .Select(a => a.SuggestedArchetype!)
+                .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             return ToDto(k, cov, kitAssetRows.Count, i2vReady);
         }).ToList();
@@ -132,8 +118,8 @@ public sealed partial class MaterialKitService(
         var cov = CreateEmptyCoverage();
         foreach (var c in clips)
         {
-            if (c.ShotArchetype.HasValue)
-                cov[c.ShotArchetype.Value.ToString()] = cov.GetValueOrDefault(c.ShotArchetype.Value.ToString()) + 1;
+            if (!string.IsNullOrWhiteSpace(c.ShotArchetype))
+                cov[c.ShotArchetype] = cov.GetValueOrDefault(c.ShotArchetype) + 1;
         }
 
         return Result<MaterialKitDetailResponse>.Ok(new MaterialKitDetailResponse(
@@ -176,11 +162,11 @@ public sealed partial class MaterialKitService(
 
         var clips = await db.OutputClips.AsNoTracking()
             .Where(c => c.DeletedAt == null && c.MaterialKitId == id && c.ShotArchetype != null)
-            .GroupBy(c => c.ShotArchetype!.Value)
+            .GroupBy(c => c.ShotArchetype!)
             .Select(g => new { Archetype = g.Key, Count = g.Count() })
             .ToListAsync(ct);
         var cov = CreateEmptyCoverage();
-        foreach (var c in clips) cov[c.Archetype.ToString()] = c.Count;
+        foreach (var c in clips) cov[c.Archetype] = c.Count;
         var assetCount = await db.Assets.AsNoTracking().CountAsync(a => a.DeletedAt == null && a.MaterialKitId == id, ct);
 
         return Result<MaterialKitDto>.Ok(ToDto(kit, cov, assetCount));
@@ -236,7 +222,7 @@ public sealed partial class MaterialKitService(
 
         var existingClipArchetypes = await db.OutputClips.AsNoTracking()
             .Where(c => c.DeletedAt == null && c.MaterialKitId == id && c.ShotArchetype != null)
-            .Select(c => c.ShotArchetype!.Value)
+            .Select(c => c.ShotArchetype!)
             .Distinct()
             .ToHashSetAsync(ct);
 
@@ -281,8 +267,12 @@ public sealed partial class MaterialKitService(
                 }
             }
 
-            var generated = ArchetypePromptLibrary.Generate(kit, arch);
-            var customPrompt = req.ArchetypePrompts?.GetValueOrDefault(arch.ToString());
+            var generated = ArchetypePromptLibrary.Generate(
+                kit,
+                arch,
+                taxonomy.GetShotArchetypeMeta(arch),
+                taxonomy.GetMaterialCategoryMeta(kit.Category));
+            var customPrompt = req.ArchetypePrompts?.GetValueOrDefault(arch);
             var basePrompt = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.Prompt;
             var prompt = useI2v ? $"{I2vAnchorPrefix}{basePrompt}" : basePrompt;
             var visualCue = !string.IsNullOrWhiteSpace(customPrompt) ? customPrompt.Trim() : generated.VisualCueSummary;
@@ -505,7 +495,7 @@ public sealed partial class MaterialKitService(
 
         var existingClipCov = await db.OutputClips.AsNoTracking()
             .Where(c => c.DeletedAt == null && c.MaterialKitId != null && c.ShotArchetype != null && req.KitIds.Contains(c.MaterialKitId.Value))
-            .Select(c => new { KitId = c.MaterialKitId!.Value, Arch = c.ShotArchetype!.Value })
+            .Select(c => new { KitId = c.MaterialKitId!.Value, Arch = c.ShotArchetype! })
             .ToListAsync(ct);
 
         var cap = Math.Clamp(req.MaxTotalJobs, 1, 500);
@@ -557,7 +547,11 @@ public sealed partial class MaterialKitService(
                     if (t2vRequiresMedia && boundAsset is null) continue;
                 }
 
-                var generated = ArchetypePromptLibrary.Generate(kit, arch);
+                var generated = ArchetypePromptLibrary.Generate(
+                    kit,
+                    arch,
+                    taxonomy.GetShotArchetypeMeta(arch),
+                    taxonomy.GetMaterialCategoryMeta(kit.Category));
                 var prompt = useI2v ? $"{I2vAnchorPrefix}{generated.Prompt}" : generated.Prompt;
 
                 for (var s = 0; s < seedsCount; s++)
@@ -633,24 +627,25 @@ public sealed partial class MaterialKitService(
             perKitSummary));
     }
 
-    public static Dictionary<string, int> CreateEmptyCoverage()
+    public Dictionary<string, int> CreateEmptyCoverage()
     {
-        var dict = new Dictionary<string, int>(StringComparer.Ordinal);
-        foreach (var arch in AllArchetypes)
-            dict[arch.ToString()] = 0;
+        var dict = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var item in taxonomy.GetGroup(TaxonomyGroups.ShotArchetype))
+            dict[item.Code] = 0;
         return dict;
     }
 
-    public static MaterialKitDto ToDto(MaterialKit k, Dictionary<string, int> coverage, int assetCount, IReadOnlyList<string>? i2vReadyArchetypes = null)
+    public MaterialKitDto ToDto(MaterialKit k, Dictionary<string, int> coverage, int assetCount, IReadOnlyList<string>? i2vReadyArchetypes = null)
     {
         var sellingPoints = JsonSerializer.Deserialize<List<string>>(k.SellingPointsJson) ?? [];
+        var activeArchetypes = taxonomy.GetGroup(TaxonomyGroups.ShotArchetype);
         var coveredArchetypes = coverage.Values.Count(v => v > 0);
         return new MaterialKitDto(
             k.Id,
             k.NameEn,
             k.NameFa,
             k.Slug,
-            k.Category.ToString(),
+            k.Category,
             k.PreferredRecipeId,
             sellingPoints,
             k.HookClaimFa,
@@ -664,7 +659,7 @@ public sealed partial class MaterialKitService(
             k.UpdatedAt,
             coverage,
             coveredArchetypes,
-            AllArchetypes.Length,
+            activeArchetypes.Count,
             coverage.Values.Sum(),
             assetCount,
             i2vReadyArchetypes ?? []);
@@ -672,45 +667,46 @@ public sealed partial class MaterialKitService(
 
     public static Asset? ResolveShowroomImageForArchetype(
         IReadOnlyList<Asset> kitAssets,
-        ShotArchetype targetArchetype,
+        string targetArchetype,
         bool fallbackToAnyKitImage)
     {
         var images = kitAssets.Where(a => a.MediaType == MediaType.Image).ToList();
         if (images.Count == 0) return null;
 
-        var exact = images.FirstOrDefault(a => a.SuggestedArchetype == targetArchetype);
+        var exact = images.FirstOrDefault(a => string.Equals(a.SuggestedArchetype, targetArchetype, StringComparison.OrdinalIgnoreCase));
         if (exact is not null) return exact;
 
         if (!fallbackToAnyKitImage) return null;
 
-        return images.FirstOrDefault(a => a.SuggestedArchetype == null || a.SuggestedArchetype == ShotArchetype.HookMacro);
+        return images.FirstOrDefault(a => string.IsNullOrWhiteSpace(a.SuggestedArchetype) || string.Equals(a.SuggestedArchetype, "HookMacro", StringComparison.OrdinalIgnoreCase));
     }
 
-    public static IReadOnlyList<ShotArchetype> ResolveTargetArchetypes(
+    public IReadOnlyList<string> ResolveTargetArchetypes(
         MaterialKit kit,
         string? recipeId,
         IReadOnlyList<string>? explicitArchetypes)
     {
         if (explicitArchetypes is { Count: > 0 })
         {
-            var parsed = new List<ShotArchetype>();
+            var parsed = new List<string>();
             foreach (var item in explicitArchetypes)
             {
-                if (Enum.TryParse<ShotArchetype>(item, true, out var arch) && !parsed.Contains(arch))
-                    parsed.Add(arch);
+                var resolved = taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, item);
+                if (resolved is not null && !parsed.Contains(resolved, StringComparer.OrdinalIgnoreCase))
+                    parsed.Add(resolved);
             }
             if (parsed.Count > 0) return parsed;
         }
 
         var recipe = ReelRecipeCatalog.GetOrDefault(recipeId ?? kit.PreferredRecipeId);
-        return recipe.Steps.Select(s => s.Archetype).Distinct().ToList();
+        return recipe.Steps.Select(s => s.Archetype).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
     }
 
-    private static MaterialCategory ParseCategory(string? value)
+    private string ParseCategory(string? value)
     {
-        if (!string.IsNullOrWhiteSpace(value) && Enum.TryParse<MaterialCategory>(value.Trim(), true, out var cat))
-            return cat;
-        return MaterialCategory.Other;
+        if (!string.IsNullOrWhiteSpace(value))
+            return taxonomy.ResolveCode(TaxonomyGroups.MaterialCategory, value) ?? "Other";
+        return "Other";
     }
 
     private static string? NullIfBlank(string? value) =>

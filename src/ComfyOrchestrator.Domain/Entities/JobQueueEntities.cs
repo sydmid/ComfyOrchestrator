@@ -37,7 +37,7 @@ public sealed class Job
     public DateTimeOffset? StartedAt { get; set; }
     public DateTimeOffset? CompletedAt { get; set; }
     public Guid? MaterialKitId { get; set; }
-    public ShotArchetype? ShotArchetype { get; set; }
+    public string? ShotArchetype { get; set; }
     public string? VisualCueSummary { get; set; }
     public string? UpscaledFilePath { get; set; }
     public int? UpscaledWidth { get; set; }

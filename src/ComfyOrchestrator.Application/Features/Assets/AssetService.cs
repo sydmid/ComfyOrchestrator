@@ -4,6 +4,7 @@ using ComfyOrchestrator.Application.Abstractions.Comfy;
 using ComfyOrchestrator.Application.Abstractions.Media;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Storage;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
@@ -20,6 +21,7 @@ public sealed class AssetService(
     IOptions<StorageOptions> storageOptions,
     IComfyGateway comfyGateway,
     IEnumerable<IAssetTransferStrategy> transferStrategies,
+    ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider,
     ILogger<AssetService> logger) : IAssetRemoteSyncService
 {
@@ -40,7 +42,7 @@ public sealed class AssetService(
             AssetOrigin.Upload,
             ct: ct);
 
-        if (meta.MaterialKitId.HasValue || meta.SuggestedArchetype.HasValue || meta.IsReusableMotionRef ||
+        if (meta.MaterialKitId.HasValue || meta.SuggestedArchetype is not null || meta.IsReusableMotionRef ||
             meta.SceneBoardId.HasValue || meta.LookbookSubjectId.HasValue || meta.ShotCode is not null)
         {
             await db.Assets
@@ -138,7 +140,7 @@ public sealed class AssetService(
         if (req.ClearMaterialKit) a.MaterialKitId = null;
         else if (req.MaterialKitId.HasValue) a.MaterialKitId = req.MaterialKitId.Value;
         if (req.ClearSuggestedArchetype) a.SuggestedArchetype = null;
-        else if (!string.IsNullOrWhiteSpace(req.SuggestedArchetype) && Enum.TryParse<ShotArchetype>(req.SuggestedArchetype, true, out var arch)) a.SuggestedArchetype = arch;
+        else if (!string.IsNullOrWhiteSpace(req.SuggestedArchetype) && taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, req.SuggestedArchetype) is { } arch) a.SuggestedArchetype = arch;
         if (req.IsReusableMotionRef.HasValue) a.IsReusableMotionRef = req.IsReusableMotionRef.Value;
         if (req.ClearSceneBoard) a.SceneBoardId = null;
         else if (req.SceneBoardId.HasValue) a.SceneBoardId = req.SceneBoardId.Value;

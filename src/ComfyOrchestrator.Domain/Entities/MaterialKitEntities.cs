@@ -8,7 +8,7 @@ public sealed class MaterialKit
     public string NameEn { get; set; } = "";
     public string NameFa { get; set; } = "";
     public string Slug { get; set; } = "";
-    public MaterialCategory Category { get; set; } = MaterialCategory.Other;
+    public string Category { get; set; } = "Other";
     public string? PreferredRecipeId { get; set; }
     public string SellingPointsJson { get; set; } = "[]";
     public string? HookClaimFa { get; set; }

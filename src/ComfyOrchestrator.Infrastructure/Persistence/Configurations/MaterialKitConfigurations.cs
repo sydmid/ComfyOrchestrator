@@ -1,5 +1,4 @@
 using ComfyOrchestrator.Domain.Entities;
-using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
 
@@ -10,7 +9,7 @@ public sealed class MaterialKitConfiguration : IEntityTypeConfiguration<Material
     public void Configure(EntityTypeBuilder<MaterialKit> e)
     {
         e.HasKey(x => x.Id);
-        e.Property(x => x.Category).HasConversion<string>().HasDefaultValue(MaterialCategory.Other);
+        e.Property(x => x.Category).HasMaxLength(64).HasDefaultValue("Other");
         e.HasIndex(x => x.Slug).IsUnique();
     }
 }

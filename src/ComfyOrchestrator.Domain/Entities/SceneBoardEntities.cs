@@ -27,7 +27,7 @@ public sealed class LookbookSubject
     public Guid Id { get; set; }
     public Guid ProjectId { get; set; }
     public Guid? SceneBoardId { get; set; }
-    public LookbookKind Kind { get; set; } = LookbookKind.Character;
+    public string Kind { get; set; } = "Character";
     public string Name { get; set; } = "";
     public string Slug { get; set; } = "";
     public string PromptAnchorText { get; set; } = "";

@@ -22,10 +22,51 @@ public static class ArchetypePromptLibrary
         _ => "authentic architectural surface detail, balanced studio and daylight reflections"
     };
 
+    public static ArchetypePromptResult Generate(
+        MaterialKit kit,
+        string archetypeCode,
+        ShotArchetypeMeta? archMeta,
+        MaterialCategoryMeta? categoryMeta)
+    {
+        var name = string.IsNullOrWhiteSpace(kit.NameEn) ? "architectural material" : kit.NameEn.Trim();
+        var cue = !string.IsNullOrWhiteSpace(categoryMeta?.CategoryPromptCue)
+            ? categoryMeta.CategoryPromptCue.Trim()
+            : "authentic architectural surface detail, balanced studio and daylight reflections";
+
+        var promptTemplate = archMeta?.PromptTemplate?.Trim();
+        var visualCueTemplate = archMeta?.VisualCueTemplate?.Trim();
+
+        if (string.IsNullOrWhiteSpace(promptTemplate))
+        {
+            return new(
+                $"Photorealistic vertical 9:16 architectural showcase ({archetypeCode}) of {name}, {cue}, {AntiArtifactSuffix}.",
+                string.IsNullOrWhiteSpace(visualCueTemplate)
+                    ? $"{name} ({archetypeCode}) architectural showcase"
+                    : visualCueTemplate.Replace("{name}", name, StringComparison.OrdinalIgnoreCase));
+        }
+
+        var body = promptTemplate
+            .Replace("{name}", name, StringComparison.OrdinalIgnoreCase)
+            .Replace("{cue}", cue, StringComparison.OrdinalIgnoreCase)
+            .TrimEnd('.', ' ');
+
+        var prompt = body.Contains("zero shimmer", StringComparison.OrdinalIgnoreCase)
+            ? $"{body}."
+            : $"{body}, {AntiArtifactSuffix}.";
+
+        var visualCue = string.IsNullOrWhiteSpace(visualCueTemplate)
+            ? $"{name} ({archetypeCode}) architectural showcase"
+            : visualCueTemplate.Replace("{name}", name, StringComparison.OrdinalIgnoreCase);
+
+        return new(prompt, visualCue);
+    }
+
     public static ArchetypePromptResult Generate(MaterialKit kit, ShotArchetype archetype)
     {
         var name = string.IsNullOrWhiteSpace(kit.NameEn) ? "architectural material" : kit.NameEn.Trim();
-        var cue = GetCategoryCue(kit.Category);
+        var cue = Enum.TryParse<MaterialCategory>(kit.Category, true, out var matCat)
+            ? GetCategoryCue(matCat)
+            : GetCategoryCue(MaterialCategory.Other);
 
         return archetype switch
         {
