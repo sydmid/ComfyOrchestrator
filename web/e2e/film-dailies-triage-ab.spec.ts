@@ -50,8 +50,25 @@ test.describe('Phase E4: Fast Dailies Triage, Bulk Actions, 2-Up A/B Compare & S
       )
       .toBe(4);
 
+    await page.setViewportSize({ width: 1440, height: 900 });
     await page.goto(`/scene-boards/${board.id}`);
     await expect(page.getByTestId('sb-shot-lane-SC15_010')).toBeVisible();
+
+    // Verify By Shot renders multiple 9:16 shot cells on the same horizontal row (multi-column grid)
+    const box010 = await page.getByTestId('sb-shot-lane-SC15_010').boundingBox();
+    const box020 = await page.getByTestId('sb-shot-lane-SC15_020').boundingBox();
+    const box030 = await page.getByTestId('sb-shot-lane-SC15_030').boundingBox();
+    expect(box010 && box020 && box030).toBeTruthy();
+    expect(Math.abs(box010!.y - box020!.y)).toBeLessThan(8);
+    expect(Math.abs(box020!.y - box030!.y)).toBeLessThan(8);
+    expect(box020!.x).toBeGreaterThan(box010!.x);
+
+    // Verify SC15_010 (2 takes) renders collapsed as a Version Stack (1 hero card) and expands inline when clicking "2 takes ▾"
+    await expect(page.getByTestId('sb-shot-lane-SC15_010').locator('[data-testid^="sb-clip-"]')).toHaveCount(1);
+    await page.getByTestId('sb-stack-toggle-SC15_010').click();
+    await expect(page.getByTestId('sb-shot-lane-SC15_010').locator('[data-testid^="sb-clip-"]')).toHaveCount(2);
+    await page.getByTestId('sb-stack-toggle-SC15_010').click();
+    await expect(page.getByTestId('sb-shot-lane-SC15_010').locator('[data-testid^="sb-clip-"]')).toHaveCount(1);
 
     // 1. Open Theatre on SC15_010 -> verify Version Stack Strip & Shuttle Bar -> launch 2-up A/B Compare
     await page

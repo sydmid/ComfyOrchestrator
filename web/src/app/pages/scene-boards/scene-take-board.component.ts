@@ -25,7 +25,7 @@ import {
 import { SceneBulkToolbarComponent } from './scene-bulk-toolbar.component';
 
 type TakeFilter = 'all' | 'Image' | 'Video' | 'Approved';
-type ViewMode = 'grouped' | 'flat';
+type ViewMode = 'grouped' | 'lanes' | 'flat';
 type SortOrder = 'story' | 'newest';
 
 const SHOT_COLLATOR = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
@@ -115,6 +115,9 @@ export interface ShotLaneGroup {
           <button type="button" class="btn sm" [class.primary]="viewMode() === 'grouped'" data-testid="sb-view-grouped" (click)="viewMode.set('grouped')">
             By Shot
           </button>
+          <button type="button" class="btn sm" [class.primary]="viewMode() === 'lanes'" data-testid="sb-view-lanes" (click)="viewMode.set('lanes')">
+            Lanes
+          </button>
           <button type="button" class="btn sm" [class.primary]="viewMode() === 'flat'" data-testid="sb-view-flat" (click)="viewMode.set('flat')">
             Flat Grid
           </button>
@@ -140,8 +143,155 @@ export interface ShotLaneGroup {
         <div
           data-testid="sb-mood-grid"
           [attr.data-aspect]="effectiveAspect()"
-          [style.--grid-min.px]="gridMinCol()">
+          [style.--grid-min.px]="gridMinCol()"
+          [style.--shot-min.px]="shotStackMinCol()">
           @if (viewMode() === 'grouped') {
+            <div class="shot-stack-grid" data-testid="sb-shot-stack-grid">
+              @for (grp of groupedClips(); track grp.shotCode) {
+                @let expanded = isShotExpanded(grp);
+                @let multi = grp.items.length > 1;
+                @let visibleItems = visibleShotItems(grp, expanded);
+                <div
+                  class="shot-group shot-cell"
+                  [class.expanded]="expanded"
+                  [class.is-stack]="multi && !expanded"
+                  [attr.data-testid]="'sb-shot-lane-' + grp.shotCode">
+                  <div class="shot-cell-head">
+                    <div class="lane-left">
+                      <span class="badge accent" data-testid="sb-shot-lane-code">{{ grp.shotCode }}</span>
+                      @if (multi) {
+                        <button
+                          type="button"
+                          class="btn sm stack-pill"
+                          [class.primary]="expanded"
+                          [attr.data-testid]="'sb-stack-toggle-' + grp.shotCode"
+                          (click)="toggleShotExpanded(grp.shotCode)">
+                          {{ expanded ? 'Collapse ▴ (' + grp.items.length + ')' : grp.items.length + ' takes ▾' }}
+                        </button>
+                      }
+                      @if (grp.jobs.length > 0) {
+                        <span class="badge">{{ grp.jobs.length }} in flight</span>
+                      }
+                    </div>
+                    <div class="lane-actions">
+                      @if (grp.items.length >= 2) {
+                        <button
+                          type="button"
+                          class="btn sm"
+                          [attr.data-testid]="'sb-compare-lane-' + grp.shotCode"
+                          title="Compare takes A/B"
+                          (click)="compareTakes.emit(grp.items)">
+                          ⊞ A/B
+                        </button>
+                        @if (expanded) {
+                          <button
+                            type="button"
+                            class="btn sm"
+                            [attr.data-testid]="'sb-approve-lane-' + grp.shotCode"
+                            (click)="approveAllInLane(grp.items)">
+                            Approve Shot ({{ grp.items.length }})
+                          </button>
+                        }
+                      }
+                    </div>
+                  </div>
+
+                  <div [class]="expanded ? 'mood-grid' : 'shot-single-slot'">
+                    @for (j of grp.jobs; track j.id) {
+                      <article class="mood-card rendering-card" [attr.data-testid]="'sb-rendering-card-' + j.id">
+                        <div class="mood-media rendering-frame">
+                          <div class="rendering-center">
+                            <span class="badge accent">{{ jobStatusLabel(j) }}</span>
+                            @if (jobProgress(j.id); as prog) {
+                              <div class="prog-bar">
+                                <div class="prog-fill" [style.width.%]="prog.overallPct || 10"></div>
+                              </div>
+                              <span class="prog-meta">
+                                Step {{ prog.step }}/{{ prog.maxStep }}
+                                @if (prog.etaSec != null) { · ETA ~{{ prog.etaSec }}s }
+                              </span>
+                            } @else {
+                              <span class="prog-meta">Waiting for GPU slot…</span>
+                            }
+                          </div>
+                        </div>
+                        <div class="mood-meta">
+                          <div class="b-top">
+                            @if (j.shotCode) { <span class="badge accent">{{ j.shotCode }}</span> }
+                            <span class="muted">{{ j.templateName || j.templateKey || 'Workflow' }}</span>
+                          </div>
+                          <div class="clip-prompt" [title]="j.prompt || j.label || ''">{{ j.prompt || j.label || 'Generating take…' }}</div>
+                        </div>
+                      </article>
+                    }
+
+                    @for (c of visibleItems; track c.id) {
+                      @if (c) {
+                        <article class="mood-card" [class.selected-card]="isSelected(c.id)" [attr.data-testid]="'sb-clip-' + c.id">
+                          <div class="mood-media clickable" [class.contain-media]="shouldContain(c)" (click)="openTheatre.emit(c.id)">
+                            @if (c.mediaType === 'Image') {
+                              <img [src]="c.mediaUrl || c.videoUrl" [alt]="c.prompt" />
+                            } @else {
+                              <video [src]="c.videoUrl" [poster]="c.posterUrl" muted loop playsinline preload="metadata"></video>
+                            }
+                            @if (showSafeGuides()) {
+                              <div class="safe-guides-overlay" data-testid="safe-guides-overlay"></div>
+                            }
+                            <button
+                              type="button"
+                              class="sel-check"
+                              [class.checked]="isSelected(c.id)"
+                              [attr.data-testid]="'sb-select-' + c.id"
+                              aria-label="Select take"
+                              (click)="toggleSelect(c.id, $event)">
+                              {{ isSelected(c.id) ? '✓' : '' }}
+                            </button>
+                            <span class="badge status-tag" [class.ok]="c.status === 'Approved'">{{ c.status }}</span>
+                            <span class="badge type-tag">
+                              {{ c.templateKey === '__external-import' ? 'Imported ' : '' }}{{ c.mediaType === 'Image' ? 'Still' : 'Video' }}
+                            </span>
+                          </div>
+                          <div class="mood-meta">
+                            <div class="b-top">
+                              @if (c.shotCode) { <span class="badge accent">{{ c.shotCode }}</span> }
+                              <span class="muted">{{ c.width }}×{{ c.height }}</span>
+                            </div>
+                            <div class="clip-prompt" [title]="c.prompt">{{ c.prompt }}</div>
+                            <div class="mood-btns">
+                              <button type="button" class="btn sm" [class.primary]="c.status === 'Starred'" title="Star" (click)="setStatus(c, 'Starred')">★</button>
+                              <button type="button" class="btn sm primary" (click)="setStatus(c, 'Approved')">✓ Approve</button>
+                              @if (c.mediaType === 'Image') {
+                                <button
+                                  type="button"
+                                  class="btn sm"
+                                  [attr.data-testid]="'sb-animate-' + c.id"
+                                  title="Promote still and animate with I2V"
+                                  (click)="animateStill.emit(c)">
+                                  Animate (I2V)
+                                </button>
+                              }
+                              @if (sequences().length > 0) {
+                                <select
+                                  class="input seq-quick-add"
+                                  aria-label="Add take to sequence"
+                                  [ngModel]="''"
+                                  (ngModelChange)="onQuickAddToSeq(c, $event)">
+                                  <option value="">+ Seq…</option>
+                                  @for (seq of sequences(); track seq.id) {
+                                    <option [value]="seq.id">{{ seq.title }}</option>
+                                  }
+                                </select>
+                              }
+                            </div>
+                          </div>
+                        </article>
+                      }
+                    }
+                  </div>
+                </div>
+              }
+            </div>
+          } @else if (viewMode() === 'lanes') {
             <div class="shot-groups">
               @for (grp of groupedClips(); track grp.shotCode) {
                 <div class="shot-group" [attr.data-testid]="'sb-shot-lane-' + grp.shotCode">
@@ -385,6 +535,22 @@ export interface ShotLaneGroup {
     .title-row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; h3 { margin: 0; font-size: 15px; } }
     .pill-group, .view-toggle { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
     .sm-aspect-sel { width: auto; padding: 3px 7px; font-size: 12px; }
+    .shot-stack-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(var(--shot-min, 290px), 1fr));
+      gap: 14px;
+      align-items: start;
+    }
+    .shot-cell {
+      display: flex; flex-direction: column; gap: 6px; min-width: 0;
+      &.expanded { grid-column: 1 / -1; }
+      &.is-stack .mood-card {
+        box-shadow: 4px 4px 0 -1px var(--bg), 4px 4px 0 0 var(--border), 8px 8px 0 -1px var(--bg), 8px 8px 0 0 rgba(99, 102, 241, 0.45);
+      }
+    }
+    .shot-cell-head { display: flex; justify-content: space-between; align-items: center; gap: 6px; flex-wrap: wrap; min-height: 26px; }
+    .shot-single-slot { display: flex; flex-direction: column; }
+    .stack-pill { font-size: 11px; padding: 2px 7px; }
     .shot-groups { display: flex; flex-direction: column; gap: 16px; }
     .shot-group { display: flex; flex-direction: column; gap: 8px; }
     .shot-group-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding-bottom: 4px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
@@ -459,6 +625,7 @@ export class SceneTakeBoardComponent {
   readonly aspectOverride = signal<string>('');
   readonly showSafeGuides = signal(false);
   readonly selectedIds = signal<string[]>([]);
+  readonly expandedShots = signal<Record<string, boolean>>({});
   private lastSelectedId: string | null = null;
 
   readonly normalizedBoardAspect = computed(() => normalizeAspectProfile(this.aspectProfile()));
@@ -466,6 +633,36 @@ export class SceneTakeBoardComponent {
     normalizeAspectProfile(this.aspectOverride() || this.aspectProfile())
   );
   readonly gridMinCol = computed(() => gridMinColumnPx(this.effectiveAspect()));
+  readonly shotStackMinCol = computed(() => {
+    const a = this.effectiveAspect();
+    if (a === '9:16') return 215;
+    if (a === '1:1') return 240;
+    return 290;
+  });
+
+  isShotExpanded(grp: ShotLaneGroup): boolean {
+    if (grp.jobs.length > 0 && (grp.items.length > 0 || grp.jobs.length > 1)) return true;
+    return !!this.expandedShots()[grp.shotCode];
+  }
+
+  toggleShotExpanded(shotCode: string): void {
+    this.expandedShots.update(map => ({ ...map, [shotCode]: !map[shotCode] }));
+  }
+
+  heroTake(items: OutputClip[]): OutputClip | undefined {
+    if (items.length === 0) return undefined;
+    return (
+      items.find(c => c.status === 'Approved') ??
+      items.find(c => c.status === 'Starred') ??
+      items[0]
+    );
+  }
+
+  visibleShotItems(grp: ShotLaneGroup, expanded: boolean): OutputClip[] {
+    if (expanded) return grp.items;
+    const hero = this.heroTake(grp.items);
+    return hero ? [hero] : [];
+  }
 
   shouldContain(clip: OutputClip): boolean {
     return shouldContainInFrame(clip.width, clip.height, this.effectiveAspect());
@@ -564,6 +761,13 @@ export class SceneTakeBoardComponent {
 
   readonly visibleOrderedClipIds = computed(() => {
     if (this.viewMode() === 'grouped') {
+      return this.groupedClips().flatMap(g => {
+        if (this.isShotExpanded(g)) return g.items.map(c => c.id);
+        const hero = this.heroTake(g.items);
+        return hero ? [hero.id] : [];
+      });
+    }
+    if (this.viewMode() === 'lanes') {
       return this.groupedClips().flatMap(g => g.items.map(c => c.id));
     }
     return this.sortedFlatClips().map(c => c.id);
