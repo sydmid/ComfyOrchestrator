@@ -3,6 +3,11 @@
     <ProjectReference Include="..\ComfyOrchestrator.Domain\ComfyOrchestrator.Domain.csproj" />
   </ItemGroup>
   <ItemGroup>
+    <PackageReference Include="JsonPath.Net" />
+    <PackageReference Include="JsonSchema.Net" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
   </ItemGroup>
 </Project>

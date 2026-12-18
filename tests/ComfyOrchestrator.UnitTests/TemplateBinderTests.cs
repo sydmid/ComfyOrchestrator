@@ -1,6 +1,6 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ComfyOrchestrator.Api.Features.Templates;
+using ComfyOrchestrator.Application.Features.Templates;
 using Shouldly;
 using Xunit;
 

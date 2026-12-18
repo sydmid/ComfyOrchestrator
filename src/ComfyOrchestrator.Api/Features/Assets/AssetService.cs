@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
-using ComfyOrchestrator.Api.Infrastructure.Media;
-using ComfyOrchestrator.Api.Infrastructure.Options;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
+using ComfyOrchestrator.Application.Abstractions.Comfy;
+using ComfyOrchestrator.Application.Abstractions.Media;
+using ComfyOrchestrator.Application.Abstractions.Storage;
+using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Comfy;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
@@ -11,41 +13,6 @@ using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Api.Features.Assets;
 
-public interface IAssetTransferStrategy
-{
-    string Name { get; }
-    Task<UploadResult> TransferAsync(string localFilePath, string remoteFileName, CancellationToken ct = default);
-}
-
-public sealed class HttpUploadStrategy(IComfyUiClient comfyClient) : IAssetTransferStrategy
-{
-    public string Name => "Http";
-
-    public async Task<UploadResult> TransferAsync(string localFilePath, string remoteFileName, CancellationToken ct = default)
-    {
-        await using var fs = new FileStream(localFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
-        return await comfyClient.UploadAsync(fs, remoteFileName, type: "input", subfolder: "", overwrite: true, ct);
-    }
-}
-
-public sealed class SharedPathStrategy(IOptionsMonitor<ComfyUiOptions> comfyOptions) : IAssetTransferStrategy
-{
-    public string Name => "SharedPath";
-
-    public async Task<UploadResult> TransferAsync(string localFilePath, string remoteFileName, CancellationToken ct = default)
-    {
-        var shareRoot = comfyOptions.CurrentValue.InputSharePath;
-        if (string.IsNullOrWhiteSpace(shareRoot) || !Directory.Exists(shareRoot))
-            throw new InvalidOperationException($"ComfyUi:InputSharePath '{shareRoot}' is not accessible.");
-
-        var destPath = Path.Combine(shareRoot, remoteFileName);
-        await using var src = new FileStream(localFilePath, FileMode.Open, FileAccess.Read, FileShare.Read, 64 * 1024, useAsync: true);
-        await using var dst = new FileStream(destPath, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
-        await src.CopyToAsync(dst, ct);
-        return new UploadResult(remoteFileName, "", "input");
-    }
-}
-
 public sealed class AssetService(
     StudioDbContext db,
     IMediaTool mediaTool,
@@ -53,7 +20,7 @@ public sealed class AssetService(
     IOptionsMonitor<ComfyUiOptions> comfyOptions,
     IEnumerable<IAssetTransferStrategy> transferStrategies,
     TimeProvider timeProvider,
-    ILogger<AssetService> logger)
+    ILogger<AssetService> logger) : IAssetRemoteSyncService
 {
     public string MediaRoot => Path.GetFullPath(storageOptions.Value.MediaRoot);
 
@@ -222,10 +189,7 @@ public sealed class AssetService(
     }
 
     public static string ComputeServerKey(string baseUrl)
-    {
-        var normalized = baseUrl.Trim().TrimEnd('/').ToLowerInvariant();
-        return Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(normalized)))[..16];
-    }
+        => ServerKeyHelper.ComputeServerKey(baseUrl);
 
     private static string NormalizeExt(string fileName, string mimeType)
     {

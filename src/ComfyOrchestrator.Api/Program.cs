@@ -14,17 +14,16 @@ using ComfyOrchestrator.Api.Features.SceneBoards;
 using ComfyOrchestrator.Api.Features.SequenceAssembly;
 using ComfyOrchestrator.Api.Features.Server;
 using ComfyOrchestrator.Api.Features.Templates;
-using ComfyOrchestrator.Api.Infrastructure.Media;
-using ComfyOrchestrator.Api.Infrastructure.Options;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Api.Infrastructure.Security;
-using ComfyOrchestrator.Api.Infrastructure.Storage;
 using ComfyOrchestrator.Application;
-using ComfyOrchestrator.Comfy;
+using ComfyOrchestrator.Application.Abstractions.Events;
+using ComfyOrchestrator.Application.Abstractions.Storage;
+using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Infrastructure;
+using ComfyOrchestrator.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Storage;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using Serilog;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -46,15 +45,10 @@ builder.Host.UseSerilog((ctx, lc) =>
     }
 });
 
-builder.Services.AddSingleton(TimeProvider.System);
-
-builder.Services.Configure<ComfyUiOptions>(builder.Configuration.GetSection(ComfyUiOptions.SectionName));
-builder.Services.Configure<StorageOptions>(builder.Configuration.GetSection(StorageOptions.SectionName));
-builder.Services.Configure<MediaOptions>(builder.Configuration.GetSection(MediaOptions.SectionName));
-builder.Services.Configure<QueueOptions>(builder.Configuration.GetSection(QueueOptions.SectionName));
 builder.Services.Configure<SecurityOptions>(builder.Configuration.GetSection(SecurityOptions.SectionName));
 builder.Services.AddApplication();
 builder.Services.AddInfrastructure(builder.Configuration);
+
 builder.Services.Configure<ForwardedHeadersOptions>(options =>
 {
     options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
@@ -62,20 +56,6 @@ builder.Services.Configure<ForwardedHeadersOptions>(options =>
     options.KnownIPNetworks.Add(new System.Net.IPNetwork(IPAddress.Parse("172.16.0.0"), 12));
 });
 
-builder.Services.AddSingleton<SqlitePragmaInterceptor>();
-builder.Services.AddSingleton<StorageInitializer>();
-
-builder.Services.AddDbContext<StudioDbContext>((sp, opts) =>
-{
-    var storageOpts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
-    var dbDir = Path.Combine(Path.GetFullPath(storageOpts.MediaRoot), "db");
-    Directory.CreateDirectory(dbDir);
-    var dbPath = Path.Combine(dbDir, "studio.db");
-    opts.UseSqlite($"Data Source={dbPath}")
-        .AddInterceptors(sp.GetRequiredService<SqlitePragmaInterceptor>());
-});
-
-builder.Services.AddComfyClient();
 builder.Services.AddSignalR();
 builder.Services.AddOpenApi();
 builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
@@ -84,19 +64,11 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
      .AllowAnyMethod()
      .AllowCredentials()));
 
-builder.Services.AddSingleton<ServerStatusMonitor>();
 builder.Services.AddSingleton<IStudioEventBus, StudioHubNotifier>();
-builder.Services.AddSingleton<QueueWakeupSignal>();
-builder.Services.AddSingleton<IMediaTool, FfmpegMediaTool>();
-builder.Services.AddSingleton<IAssetTransferStrategy, HttpUploadStrategy>();
-builder.Services.AddSingleton<IAssetTransferStrategy, SharedPathStrategy>();
 builder.Services.AddScoped<AssetService>();
-builder.Services.AddScoped<IngestPipeline>();
+builder.Services.AddScoped<IAssetRemoteSyncService>(sp => sp.GetRequiredService<AssetService>());
 builder.Services.AddScoped<SequenceAssemblerService>();
 builder.Services.AddScoped<ReelAssemblerService>();
-builder.Services.AddScoped<ReelCueSheetGenerator>();
-builder.Services.AddHostedService<HeartbeatService>();
-builder.Services.AddHostedService<GpuWorker>();
 
 if (string.IsNullOrEmpty(builder.Configuration["urls"]) &&
     string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))

@@ -1,4 +1,4 @@
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;

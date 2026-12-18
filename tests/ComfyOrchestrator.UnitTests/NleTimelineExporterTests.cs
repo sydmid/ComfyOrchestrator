@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
-using ComfyOrchestrator.Api.Features.FilmSequences;
 using ComfyOrchestrator.Api.Features.SequenceAssembly;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
+using ComfyOrchestrator.Application.Features.FilmSequences;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using Shouldly;

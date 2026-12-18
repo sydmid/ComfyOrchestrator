@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.AspNetCore.Hosting;

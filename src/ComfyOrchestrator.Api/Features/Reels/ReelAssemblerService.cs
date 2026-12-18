@@ -1,6 +1,7 @@
 using ComfyOrchestrator.Api.Features.SequenceAssembly;
-using ComfyOrchestrator.Api.Infrastructure.Options;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
+using ComfyOrchestrator.Application.Features.SequenceAssembly;
+using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.Extensions.Options;

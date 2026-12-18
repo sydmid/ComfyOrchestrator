@@ -37,6 +37,7 @@ public sealed class ArchitectureBoundaryTests
 
         referenced.ShouldNotContain("ComfyOrchestrator.Infrastructure");
         referenced.ShouldNotContain("ComfyOrchestrator.Api");
+        referenced.ShouldNotContain("ComfyOrchestrator.Comfy");
         referenced.ShouldNotContain("Microsoft.EntityFrameworkCore.Sqlite");
         referenced.ShouldNotContain(n => n.StartsWith("Microsoft.AspNetCore", StringComparison.OrdinalIgnoreCase));
     }

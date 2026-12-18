@@ -1,7 +1,7 @@
 using System.Text.Json.Nodes;
 using ComfyOrchestrator.Api.Features.Batches;
 using ComfyOrchestrator.Api.Features.Queue;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using ComfyOrchestrator.Domain.Services;

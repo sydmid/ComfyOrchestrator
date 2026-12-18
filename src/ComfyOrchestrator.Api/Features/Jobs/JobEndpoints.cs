@@ -1,11 +1,12 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.Queue;
-using ComfyOrchestrator.Api.Features.Templates;
-using ComfyOrchestrator.Api.Infrastructure.Options;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
-using ComfyOrchestrator.Api.Infrastructure.Storage;
+using ComfyOrchestrator.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Queue;
+using ComfyOrchestrator.Infrastructure.Storage;
+using ComfyOrchestrator.Application.Abstractions.Events;
+using ComfyOrchestrator.Application.Features.Templates;
+using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using ComfyOrchestrator.Domain.Services;
@@ -244,7 +245,7 @@ public static class JobEndpoints
                 await bus.PublishJobChangedAsync(new JobChangedEvent(
                     bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
                 if (job.SourceClipIdForUpscale is Guid clipId)
-                    await ResetCancelledUpscaleAsync(db, bus, Path.GetFullPath(storageOptions.Value.MediaRoot), clipId, ct);
+                    await UpscaleCancellationHelper.ResetCancelledUpscaleAsync(db, bus, Path.GetFullPath(storageOptions.Value.MediaRoot), clipId, ct);
             }
             else
             {
@@ -415,30 +416,5 @@ public static class JobEndpoints
 
         job.MaxAttempts = Math.Max(job.MaxAttempts, job.AttemptCount + 1);
         job.QueueOrder = queueOrder;
-    }
-
-    internal static async Task ResetCancelledUpscaleAsync(
-        StudioDbContext db,
-        IStudioEventBus bus,
-        string mediaRoot,
-        Guid clipId,
-        CancellationToken ct)
-    {
-        var clip = await db.OutputClips.FirstOrDefaultAsync(c => c.Id == clipId, ct);
-        if (clip is null) return;
-
-        var hasValidUpscaled = !string.IsNullOrWhiteSpace(clip.UpscaledFilePath)
-            && File.Exists(Path.Combine(mediaRoot, clip.UpscaledFilePath));
-        clip.UpscaleStatus = hasValidUpscaled ? ClipUpscaleStatus.Ready : ClipUpscaleStatus.None;
-        clip.UpscaleJobId = null;
-        await db.SaveChangesAsync(ct);
-
-        await bus.PublishClipUpscaledAsync(new ClipUpscaledEvent(
-            bus.NextSeq(),
-            clip.Id,
-            clip.UpscaleStatus.ToString(),
-            hasValidUpscaled ? clip.UpscaledWidth : null,
-            hasValidUpscaled ? clip.UpscaledHeight : null,
-            null), ct);
     }
 }

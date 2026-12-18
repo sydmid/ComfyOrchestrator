@@ -1,11 +1,13 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
-using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Api.Features.Queue;
-using ComfyOrchestrator.Api.Features.Templates;
-using ComfyOrchestrator.Api.Infrastructure.Options;
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Infrastructure.Persistence;
+using ComfyOrchestrator.Application.Abstractions.Events;
+using ComfyOrchestrator.Application.Features.Reels;
+using ComfyOrchestrator.Application.Features.Templates;
+using ComfyOrchestrator.Application.Options;
+using ComfyOrchestrator.Infrastructure.Queue;
 using ComfyOrchestrator.Domain.Catalogs;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;

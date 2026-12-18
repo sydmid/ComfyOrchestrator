@@ -1,4 +1,4 @@
-using ComfyOrchestrator.Api.Infrastructure.Options;
+using ComfyOrchestrator.Application.Options;
 using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Api.Infrastructure.Security;
