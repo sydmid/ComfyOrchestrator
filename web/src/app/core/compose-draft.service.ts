@@ -12,4 +12,7 @@ export class ComposeDraftService {
   readonly paramValues = signal<Record<string, unknown>>({});
   readonly selectedAssets = signal<Record<string, string[]>>({});
   readonly selectedPresetKeys = signal<string[]>([]);
+  readonly sceneBoardId = signal<string>('');
+  readonly shotCode = signal<string>('');
+  readonly lookbookSubjectId = signal<string>('');
 }

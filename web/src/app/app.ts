@@ -6,13 +6,14 @@ import { StudioApiService } from './core/studio-api.service';
 import { StudioFeedbackService } from './core/studio-feedback.service';
 import { StudioRealtimeService } from './core/studio-realtime.service';
 import { TaxonomyStoreService } from './core/taxonomy-store.service';
+import { QueueHealthBannerComponent } from './shared/queue-health-banner.component';
 
 type WorkspaceKey = 'studio' | 'reels' | 'film';
 
 @Component({
   selector: 'app-root',
   standalone: true,
-  imports: [RouterOutlet, RouterLink, RouterLinkActive],
+  imports: [RouterOutlet, RouterLink, RouterLinkActive, QueueHealthBannerComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="shell">
@@ -158,6 +159,8 @@ type WorkspaceKey = 'studio' | 'reels' | 'film';
           </div>
         </div>
       </header>
+
+      <app-queue-health-banner />
 
       @if (rt.alerts().length > 0) {
         <div class="alerts" role="status" aria-live="polite">

@@ -1,7 +1,9 @@
+using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ComfyOrchestrator.Application.Abstractions.Events;
+using ComfyOrchestrator.Application.Abstractions.Media;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
@@ -21,6 +23,8 @@ public sealed partial class SceneBoardService(
     IStudioDbContext db,
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
+    IMediaTool mediaTool,
+    IOptions<StorageOptions> storageOptions,
     IOptions<QueueOptions> queueOpts,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
@@ -285,84 +289,170 @@ public sealed partial class SceneBoardService(
             if (i2vTpl is null) return Result<EnqueueSceneExplorationResponse>.NotFound("I2V template not found.");
         }
 
-        LookbookSubject? lookbook = null;
-        if (req.LookbookSubjectId.HasValue)
-        {
-            lookbook = await db.LookbookSubjects.AsNoTracking()
-                .Include(l => l.PrimaryReferenceAsset)
-                .FirstOrDefaultAsync(l => l.Id == req.LookbookSubjectId.Value, ct);
-            if (lookbook is null) return Result<EnqueueSceneExplorationResponse>.NotFound("Lookbook subject not found.");
-        }
+        var defaultSeeds = Math.Clamp(req.SeedsPerPrompt, 1, 20);
+        var defaultPresetKeys = req.PresetKeys?.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
+        var defaultLookbookIds = req.LookbookSubjectId.HasValue ? new List<Guid> { req.LookbookSubjectId.Value } : new List<Guid>();
+        var startNum = Math.Max(1, req.StartShotNumber);
+        var stepNum = Math.Max(1, req.ShotStep);
+        var baseShotPrefix = NullIfBlank(req.ShotCode) ?? board.SceneNumber;
 
-        Asset? refAsset = null;
-        if (req.UseLookbookReference)
+        var resolvedBeats = new List<(string ShotCode, string RawPrompt, List<Guid> LookbookIds, List<string> PresetKeys, int Seeds, Guid? ExplicitRefAssetId)>();
+
+        if (req.Beats is { Count: > 0 })
         {
-            if (lookbook?.PrimaryReferenceAsset is not null && lookbook.PrimaryReferenceAsset.DeletedAt is null)
+            for (var idx = 0; idx < req.Beats.Count; idx++)
             {
-                refAsset = lookbook.PrimaryReferenceAsset;
-            }
-            else
-            {
-                refAsset = await db.Assets.AsNoTracking()
-                    .Where(a => a.DeletedAt == null && a.SceneBoardId == id && a.MediaType == MediaType.Image)
-                    .OrderByDescending(a => a.CreatedAt)
-                    .FirstOrDefaultAsync(ct);
+                var b = req.Beats[idx];
+                var prompt = (b.Prompt ?? "").Trim();
+                if (prompt.Length == 0)
+                    prompt = string.IsNullOrWhiteSpace(board.Synopsis) ? board.Title : board.Synopsis!;
+
+                var beatShot = NullIfBlank(b.ShotCode)
+                    ?? (req.AutoIncrementShotCodes || req.Beats.Count > 1
+                        ? $"{board.SceneNumber}_{startNum + idx * stepNum:D3}"
+                        : baseShotPrefix);
+                var lbIds = b.LookbookSubjectIds is { Count: > 0 }
+                    ? b.LookbookSubjectIds.Distinct().ToList()
+                    : defaultLookbookIds;
+                var pKeys = b.PresetKeys is not null
+                    ? b.PresetKeys.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList()
+                    : defaultPresetKeys;
+                var seeds = Math.Clamp(b.SeedsPerBeat ?? defaultSeeds, 1, 20);
+                resolvedBeats.Add((beatShot, prompt, lbIds, pKeys, seeds, b.ReferenceAssetId));
             }
         }
-
-        var presetKeys = req.PresetKeys?.Where(k => !string.IsNullOrWhiteSpace(k)).Distinct(StringComparer.OrdinalIgnoreCase).ToList() ?? [];
-        var presets = presetKeys.Count > 0
-            ? await db.PromptPresets.AsNoTracking().Where(p => presetKeys.Contains(p.Key)).OrderBy(p => p.SortOrder).ToListAsync(ct)
-            : [];
-
-        var promptLines = (req.Prompts ?? [])
-            .Select(p => p.Trim())
-            .Where(p => p.Length > 0)
-            .ToList();
-        if (promptLines.Count == 0)
+        else
         {
-            promptLines.Add(string.IsNullOrWhiteSpace(board.Synopsis) ? board.Title : board.Synopsis);
+            var promptLines = (req.Prompts ?? [])
+                .Select(p => p.Trim())
+                .Where(p => p.Length > 0)
+                .ToList();
+            if (promptLines.Count == 0)
+                promptLines.Add(string.IsNullOrWhiteSpace(board.Synopsis) ? board.Title : board.Synopsis!);
+
+            for (var idx = 0; idx < promptLines.Count; idx++)
+            {
+                var beatShot = req.AutoIncrementShotCodes
+                    ? $"{board.SceneNumber}_{startNum + idx * stepNum:D3}"
+                    : baseShotPrefix;
+                resolvedBeats.Add((beatShot, promptLines[idx], defaultLookbookIds, defaultPresetKeys, defaultSeeds, null));
+            }
         }
 
-        var seedsPerPrompt = Math.Clamp(req.SeedsPerPrompt, 1, 20);
-        var totalDesired = promptLines.Count * seedsPerPrompt;
+        var totalDesired = resolvedBeats.Sum(b => b.Seeds);
         if (totalDesired > queueOpts.Value.MaxBatchSize)
             return Result<EnqueueSceneExplorationResponse>.Validation($"Exploration expands to {totalDesired} jobs, exceeding MaxBatchSize ({queueOpts.Value.MaxBatchSize}).");
 
+        // Preload all referenced lookbooks, presets, and assets in batch
+        var allLbIds = resolvedBeats.SelectMany(b => b.LookbookIds).Distinct().ToList();
+        var lookbooksById = allLbIds.Count > 0
+            ? await db.LookbookSubjects.AsNoTracking()
+                .Include(l => l.PrimaryReferenceAsset)
+                .Where(l => allLbIds.Contains(l.Id))
+                .ToDictionaryAsync(l => l.Id, ct)
+            : new Dictionary<Guid, LookbookSubject>();
+
+        foreach (var lbid in allLbIds)
+        {
+            if (!lookbooksById.ContainsKey(lbid))
+                return Result<EnqueueSceneExplorationResponse>.NotFound($"Lookbook subject {lbid} not found.");
+        }
+
+        var allExplicitAssetIds = resolvedBeats.Where(b => b.ExplicitRefAssetId.HasValue).Select(b => b.ExplicitRefAssetId!.Value).Distinct().ToList();
+        var explicitAssetsById = allExplicitAssetIds.Count > 0
+            ? await db.Assets.AsNoTracking()
+                .Where(a => allExplicitAssetIds.Contains(a.Id) && a.DeletedAt == null)
+                .ToDictionaryAsync(a => a.Id, ct)
+            : new Dictionary<Guid, Asset>();
+
+        foreach (var aid in allExplicitAssetIds)
+        {
+            if (!explicitAssetsById.ContainsKey(aid))
+                return Result<EnqueueSceneExplorationResponse>.Validation($"Reference asset {aid} not found.");
+        }
+
+        var fallbackBoardRefAsset = req.UseLookbookReference
+            ? await db.Assets.AsNoTracking()
+                .Where(a => a.DeletedAt == null && a.SceneBoardId == id && a.MediaType == MediaType.Image)
+                .OrderByDescending(a => a.CreatedAt)
+                .FirstOrDefaultAsync(ct)
+            : null;
+
+        var allPresetKeys = resolvedBeats.SelectMany(b => b.PresetKeys).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        var presetsByKey = allPresetKeys.Count > 0
+            ? (await db.PromptPresets.AsNoTracking().Where(p => allPresetKeys.Contains(p.Key)).OrderBy(p => p.SortOrder).ToListAsync(ct))
+                .ToDictionary(p => p.Key, StringComparer.OrdinalIgnoreCase)
+            : new Dictionary<string, PromptPreset>(StringComparer.OrdinalIgnoreCase);
+
         var baseDesc = JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(baseTpl.DescriptorJson, TemplateJsonOptions.Default)!;
+        var baseWfJson = JsonNode.Parse(baseTpl.WorkflowJson)!.AsObject();
         var i2vDesc = i2vTpl is not null
             ? JsonSerializer.Deserialize<WorkflowTemplateDescriptor>(i2vTpl.DescriptorJson, TemplateJsonOptions.Default)!
             : null;
-
-        var useDedicatedI2v = i2vTpl is not null && refAsset is not null;
-        var chosenTpl = useDedicatedI2v ? i2vTpl! : baseTpl;
-        var chosenDesc = useDedicatedI2v ? i2vDesc! : baseDesc;
-        var chosenWfJson = JsonNode.Parse(chosenTpl.WorkflowJson)!.AsObject();
-
-        var mediaBinding = chosenDesc.Bindings.FirstOrDefault(b =>
-            b.Type == "media" && (b.Media?.Accepts.Contains("Image", StringComparer.OrdinalIgnoreCase) ?? true));
-        var bindRefAsset = refAsset is not null && mediaBinding is not null ? refAsset : null;
+        var i2vWfJson = i2vTpl is not null
+            ? JsonNode.Parse(i2vTpl.WorkflowJson)!.AsObject()
+            : null;
 
         var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
         var now = timeProvider.GetUtcNow();
         var createdJobs = new List<Job>(totalDesired);
-        var presetSuffix = presets.Count > 0 ? string.Join(", ", presets.Select(p => p.PromptFragment)) : "";
-        var anchor = lookbook is not null && !string.IsNullOrWhiteSpace(lookbook.PromptAnchorText)
-            ? lookbook.PromptAnchorText.Trim()
-            : "";
-        var shotCode = NullIfBlank(req.ShotCode) ?? board.SceneNumber;
+        var i2vCount = 0;
         var aspect = NullIfBlank(req.AspectRatio) ?? board.DefaultOutputProfile;
-        var presetKeysJson = presets.Count > 0 ? JsonSerializer.Serialize(presets.Select(p => p.Key).ToArray()) : null;
 
-        foreach (var rawPrompt in promptLines)
+        foreach (var beat in resolvedBeats)
         {
+            var beatLookbooks = beat.LookbookIds
+                .Where(lookbooksById.ContainsKey)
+                .Select(lid => lookbooksById[lid])
+                .ToList();
+
+            Asset? refAsset = null;
+            if (beat.ExplicitRefAssetId.HasValue && explicitAssetsById.TryGetValue(beat.ExplicitRefAssetId.Value, out var explicitAsset))
+            {
+                refAsset = explicitAsset;
+            }
+            else if (req.UseLookbookReference)
+            {
+                refAsset = beatLookbooks
+                    .Select(l => l.PrimaryReferenceAsset)
+                    .FirstOrDefault(a => a is not null && a.DeletedAt is null)
+                    ?? fallbackBoardRefAsset;
+            }
+
+            var useDedicatedI2v = i2vTpl is not null && refAsset is not null;
+            var chosenTpl = useDedicatedI2v ? i2vTpl! : baseTpl;
+            var chosenDesc = useDedicatedI2v ? i2vDesc! : baseDesc;
+            var chosenWfJson = useDedicatedI2v ? i2vWfJson! : baseWfJson;
+
+            var mediaBinding = chosenDesc.Bindings.FirstOrDefault(b =>
+                b.Type == "media" && (b.Media?.Accepts.Contains("Image", StringComparer.OrdinalIgnoreCase) ?? true));
+            var bindRefAsset = refAsset is not null && mediaBinding is not null ? refAsset : null;
+
+            var anchors = beatLookbooks
+                .Where(l => !string.IsNullOrWhiteSpace(l.PromptAnchorText))
+                .Select(l => l.PromptAnchorText.Trim())
+                .ToList();
+            var matchedPresets = beat.PresetKeys
+                .Where(presetsByKey.ContainsKey)
+                .Select(k => presetsByKey[k])
+                .ToList();
+
             var parts = new List<string>();
-            if (!string.IsNullOrEmpty(anchor)) parts.Add(anchor);
-            parts.Add(rawPrompt);
-            if (!string.IsNullOrEmpty(presetSuffix)) parts.Add(presetSuffix);
+            parts.AddRange(anchors);
+            parts.Add(beat.RawPrompt);
+            if (matchedPresets.Count > 0)
+                parts.AddRange(matchedPresets.Select(p => p.PromptFragment));
             var fullPrompt = string.Join(", ", parts);
 
-            for (var s = 0; s < seedsPerPrompt; s++)
+            var presetKeysJson = matchedPresets.Count > 0
+                ? JsonSerializer.Serialize(matchedPresets.Select(p => p.Key).ToArray())
+                : null;
+            var primaryLbId = beatLookbooks.FirstOrDefault()?.Id;
+            var lbIdsJson = beatLookbooks.Count > 0
+                ? JsonSerializer.Serialize(beatLookbooks.Select(l => l.Id).ToArray())
+                : null;
+
+            for (var s = 0; s < beat.Seeds; s++)
             {
                 var seed = Random.Shared.NextInt64(1, 9_007_199_254_740_991L);
                 var paramDict = new Dictionary<string, JsonNode?>(StringComparer.Ordinal);
@@ -398,14 +488,15 @@ public sealed partial class SceneBoardService(
                     ProjectId = board.ProjectId,
                     TemplateId = chosenTpl.Id,
                     ParamsJson = JsonSerializer.Serialize(paramDict),
-                    Label = $"{shotCode} · {(rawPrompt.Length > 36 ? rawPrompt[..36] + "…" : rawPrompt)}",
+                    Label = $"{beat.ShotCode} · {(beat.RawPrompt.Length > 36 ? beat.RawPrompt[..36] + "…" : beat.RawPrompt)}",
                     State = JobState.Pending,
                     QueueOrder = maxOrder,
                     MaxAttempts = queueOpts.Value.MaxAttempts,
                     SceneBoardId = board.Id,
-                    LookbookSubjectId = lookbook?.Id,
-                    ShotCode = shotCode,
-                    VisualCueSummary = rawPrompt,
+                    LookbookSubjectId = primaryLbId,
+                    LookbookSubjectIdsJson = lbIdsJson,
+                    ShotCode = beat.ShotCode,
+                    VisualCueSummary = beat.RawPrompt,
                     PresetKeysJson = presetKeysJson,
                     CreatedAt = now,
                     UpdatedAt = now
@@ -419,6 +510,7 @@ public sealed partial class SceneBoardService(
                         Ordinal = 0,
                         AssetId = bindRefAsset.Id
                     });
+                    i2vCount++;
                 }
                 createdJobs.Add(job);
             }
@@ -431,10 +523,10 @@ public sealed partial class SceneBoardService(
         foreach (var j in createdJobs)
         {
             await bus.PublishJobChangedAsync(new JobChangedEvent(
-                bus.NextSeq(), j.Id, j.BatchId, j.State.ToString(), j.AttemptCount, null, null, j.QueueOrder), ct);
+                bus.NextSeq(), j.Id, j.BatchId, j.State.ToString(), j.AttemptCount,
+                null, null, j.QueueOrder, j.SceneBoardId, j.ShotCode, j.Label), ct);
         }
 
-        var i2vCount = bindRefAsset is not null ? createdJobs.Count : 0;
         var t2vCount = createdJobs.Count - i2vCount;
 
         return Result<EnqueueSceneExplorationResponse>.Ok(new EnqueueSceneExplorationResponse(
@@ -442,6 +534,226 @@ public sealed partial class SceneBoardService(
             i2vCount,
             t2vCount,
             createdJobs.Select(j => j.Id).ToList()));
+    }
+
+    public async Task<Result<ClipDto>> ImportExternalTakeAsync(
+        Guid id,
+        Stream content,
+        string originalFileName,
+        ImportExternalTakeMetadata meta,
+        CancellationToken ct = default)
+    {
+        var board = await db.SceneBoards.AsNoTracking().FirstOrDefaultAsync(b => b.Id == id, ct);
+        if (board is null) return Result<ClipDto>.NotFound("Scene board not found.");
+
+        if (string.IsNullOrWhiteSpace(originalFileName))
+            return Result<ClipDto>.Validation("File name is required.");
+
+        var ext = Path.GetExtension(originalFileName).ToLowerInvariant();
+        if (ext is not (".png" or ".jpg" or ".jpeg" or ".webp" or ".mp4" or ".webm" or ".mov" or ".mkv"))
+            return Result<ClipDto>.Validation($"Unsupported media extension '{ext}'. Upload PNG/JPG/WebP stills or MP4/MOV/WebM video clips.");
+
+        var (mediaType, mimeType, defaultExt) = MediaTypeDetector.DetectMediaInfo(originalFileName);
+        if (mediaType == MediaType.Audio)
+            return Result<ClipDto>.Validation("Audio-only files cannot be imported as visual scene takes.");
+
+        var clipStatus = ClipStatus.Approved;
+        if (!string.IsNullOrWhiteSpace(meta.Status))
+        {
+            if (!Enum.TryParse<ClipStatus>(meta.Status.Trim(), ignoreCase: true, out clipStatus))
+                return Result<ClipDto>.Validation($"Invalid clip status '{meta.Status}'.");
+        }
+
+        Guid? validLookbookId = null;
+        if (meta.LookbookSubjectId.HasValue)
+        {
+            var lbExists = await db.LookbookSubjects.AnyAsync(l => l.Id == meta.LookbookSubjectId.Value, ct);
+            if (!lbExists)
+                return Result<ClipDto>.Validation($"Lookbook subject {meta.LookbookSubjectId.Value} not found.");
+            validLookbookId = meta.LookbookSubjectId.Value;
+        }
+
+        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
+        var tmpDir = Path.Combine(mediaRoot, "tmp");
+        Directory.CreateDirectory(tmpDir);
+        var tmpPart = Path.Combine(tmpDir, $"{Guid.NewGuid():N}{defaultExt}.part");
+
+        var clipId = Guid.CreateVersion7();
+        var now = timeProvider.GetUtcNow();
+        var relClipDir = Path.Combine("clips", now.ToString("yyyy"), now.ToString("MM"), clipId.ToString("N")).Replace('\\', '/');
+        var absClipDir = Path.Combine(mediaRoot, relClipDir);
+
+        try
+        {
+            string sha256;
+            long sizeBytes;
+            using (var hasher = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
+            {
+                await using var fs = new FileStream(tmpPart, FileMode.Create, FileAccess.Write, FileShare.None, 64 * 1024, useAsync: true);
+                var buf = new byte[64 * 1024];
+                int read;
+                long total = 0;
+                while ((read = await content.ReadAsync(buf, ct)) > 0)
+                {
+                    hasher.AppendData(buf, 0, read);
+                    await fs.WriteAsync(buf.AsMemory(0, read), ct);
+                    total += read;
+                }
+                sizeBytes = total;
+                sha256 = Convert.ToHexStringLower(hasher.GetHashAndReset());
+            }
+
+            if (sizeBytes == 0)
+                return Result<ClipDto>.Validation("Uploaded media file is empty.");
+
+            var probe = await mediaTool.ProbeAsync(tmpPart, ct);
+            if (probe.Width <= 0 || probe.Height <= 0)
+                return Result<ClipDto>.Validation("Uploaded file does not contain a valid image or video stream.");
+
+            Directory.CreateDirectory(absClipDir);
+            var relPosterPath = $"{relClipDir}/poster.jpg";
+            var absPosterPath = Path.Combine(absClipDir, "poster.jpg");
+            if (mediaType == MediaType.Image)
+            {
+                await mediaTool.ExtractImageThumbAsync(tmpPart, absPosterPath, ct);
+            }
+            else
+            {
+                var midSec = probe.DurationMs > 0 ? probe.DurationMs / 2000.0 : 0.0;
+                await mediaTool.ExtractPosterAsync(tmpPart, midSec, absPosterPath, ct);
+            }
+
+            var finalExt = string.IsNullOrEmpty(ext) ? defaultExt : ext;
+            var relStoragePath = $"{relClipDir}/clip{finalExt}";
+            var absStoragePath = Path.Combine(absClipDir, $"clip{finalExt}");
+            File.Move(tmpPart, absStoragePath, overwrite: true);
+
+            await File.WriteAllTextAsync(Path.Combine(absClipDir, "probe.json"), probe.RawJson, ct);
+
+            // Ensure idempotent inactive system provenance template (__external-import)
+            var sysTpl = await db.WorkflowTemplates
+                .FirstOrDefaultAsync(t => t.Key == TemplateService.ExternalImportTemplateKey, ct);
+            if (sysTpl is null)
+            {
+                sysTpl = new WorkflowTemplate
+                {
+                    Id = Guid.CreateVersion7(),
+                    Key = TemplateService.ExternalImportTemplateKey,
+                    Version = 1,
+                    Kind = TemplateKind.Other,
+                    DisplayName = "External Media Import",
+                    WorkflowJson = "{}",
+                    WorkflowSha256 = "external-import",
+                    DescriptorJson = "{}",
+                    DescriptorSchemaVersion = 1,
+                    IsActive = false,
+                    Notes = "System provenance record for user-imported external takes",
+                    CreatedAt = now
+                };
+                db.WorkflowTemplates.Add(sysTpl);
+            }
+
+            var resolvedShotCode = NullIfBlank(meta.ShotCode) ?? $"{board.SceneNumber}_010";
+            var resolvedPrompt = NullIfBlank(meta.Prompt) ?? Path.GetFileNameWithoutExtension(originalFileName);
+            var maxOrder = await db.Jobs.MaxAsync(j => (long?)j.QueueOrder, ct) ?? 0L;
+
+            var job = new Job
+            {
+                Id = Guid.CreateVersion7(),
+                ProjectId = board.ProjectId,
+                TemplateId = sysTpl.Id,
+                ParamsJson = JsonSerializer.Serialize(new { prompt = resolvedPrompt, source = "external-import", originalFileName }),
+                Label = $"Import · {resolvedShotCode} · {originalFileName}",
+                State = JobState.Completed,
+                QueueOrder = maxOrder + 1024L,
+                AttemptCount = 1,
+                MaxAttempts = 1,
+                SceneBoardId = board.Id,
+                LookbookSubjectId = validLookbookId,
+                LookbookSubjectIdsJson = validLookbookId.HasValue ? JsonSerializer.Serialize(new[] { validLookbookId.Value }) : null,
+                ShotCode = resolvedShotCode,
+                VisualCueSummary = resolvedPrompt,
+                StartedAt = now,
+                CompletedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now
+            };
+
+            var run = new JobRun
+            {
+                Id = Guid.CreateVersion7(),
+                JobId = job.Id,
+                AttemptNo = 1,
+                ServerKey = "external-import",
+                ClientId = "external-import",
+                PromptId = $"import-{clipId:N}",
+                State = JobRunState.Succeeded,
+                ResolvedWorkflowJson = "{}",
+                SubmittedAt = now,
+                StartedAt = now,
+                FinishedAt = now,
+                QueueWaitMs = 0,
+                ExecMs = 0
+            };
+
+            var clip = new OutputClip
+            {
+                Id = clipId,
+                JobId = job.Id,
+                JobRunId = run.Id,
+                ProjectId = board.ProjectId,
+                Status = clipStatus,
+                StatusChangedAt = now,
+                Note = NullIfBlank(meta.Note),
+                StoragePath = relStoragePath,
+                PosterPath = relPosterPath,
+                MediaType = mediaType,
+                MimeType = mimeType,
+                Sha256 = sha256,
+                SizeBytes = sizeBytes,
+                DurationMs = mediaType == MediaType.Image ? 0 : probe.DurationMs,
+                Width = probe.Width,
+                Height = probe.Height,
+                Fps = probe.Fps,
+                VideoCodec = probe.VideoCodec,
+                HasAudio = probe.HasAudio,
+                AudioCodec = probe.AudioCodec,
+                AudioChannels = probe.AudioChannels,
+                ProbeJson = probe.RawJson,
+                Prompt = resolvedPrompt,
+                TemplateKey = sysTpl.Key,
+                TemplateVersion = sysTpl.Version,
+                SourceFile = originalFileName,
+                VisualCueSummary = resolvedPrompt,
+                SceneBoardId = board.Id,
+                LookbookSubjectId = validLookbookId,
+                LookbookSubjectIdsJson = job.LookbookSubjectIdsJson,
+                ShotCode = resolvedShotCode,
+                IngestedAt = now
+            };
+
+            db.Jobs.Add(job);
+            db.JobRuns.Add(run);
+            db.OutputClips.Add(clip);
+            await db.SaveChangesAsync(ct);
+
+            await bus.PublishClipReadyAsync(new ClipReadyEvent(
+                bus.NextSeq(),
+                clip.Id,
+                job.Id,
+                $"/api/clips/{clip.Id}/poster",
+                clip.SceneBoardId,
+                clip.ShotCode,
+                clip.MediaType.ToString()), ct);
+
+            return Result<ClipDto>.Ok(ClipService.ToDto(clip, []));
+        }
+        catch (Exception)
+        {
+            if (File.Exists(tmpPart)) { try { File.Delete(tmpPart); } catch { /* ignore */ } }
+            if (Directory.Exists(absClipDir)) { try { Directory.Delete(absClipDir, recursive: true); } catch { /* ignore */ } }
+            throw;
+        }
     }
 
     private static SceneBoardDto ToBoardDto(SceneBoard b, int totalClips, int imageCount, int videoCount, int assetCount, int lookbookCount) => new(

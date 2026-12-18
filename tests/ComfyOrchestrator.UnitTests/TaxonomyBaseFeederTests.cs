@@ -144,22 +144,11 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
                 CreatedAt = now,
                 UpdatedAt = now
             };
-            var job = new Job
-            {
-                Id = Guid.CreateVersion7(),
-                ProjectId = proj.Id,
-                TemplateId = tpl.Id,
-                State = JobState.Completed,
-                QueueOrder = 1024,
-                MaterialKitId = kitId,
-                ShotArchetype = "HookMacro",
-                CreatedAt = now,
-                UpdatedAt = now
-            };
+            var jobId = Guid.CreateVersion7();
             var run = new JobRun
             {
                 Id = Guid.CreateVersion7(),
-                JobId = job.Id,
+                JobId = jobId,
                 AttemptNo = 1,
                 ServerKey = "mock",
                 ClientId = "cid",
@@ -167,51 +156,14 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
                 State = JobRunState.Succeeded,
                 ResolvedWorkflowJson = "{}"
             };
-            var clip = new OutputClip
-            {
-                Id = clipId,
-                JobId = job.Id,
-                JobRunId = run.Id,
-                ProjectId = proj.Id,
-                Status = ClipStatus.Approved,
-                StatusChangedAt = now,
-                StoragePath = "clips/legacy.mp4",
-                PosterPath = "clips/legacy.jpg",
-                Sha256 = "sha_legacy",
-                SizeBytes = 1024,
-                DurationMs = 3000,
-                Width = 384,
-                Height = 672,
-                Fps = 24,
-                VideoCodec = "h264",
-                Prompt = "Legacy prompt",
-                TemplateKey = "t2v",
-                TemplateVersion = 1,
-                SourceFile = "legacy.mp4",
-                MaterialKitId = kitId,
-                ShotArchetype = "HookMacro",
-                IngestedAt = now
-            };
+            var reelSlotId = Guid.CreateVersion7();
             var reel = new ReelDraft
             {
                 Id = reelId,
                 MaterialKitId = kitId,
                 Title = "Legacy Reel",
                 CreatedAt = now,
-                UpdatedAt = now,
-                Slots =
-                [
-                    new ReelSlot
-                    {
-                        Id = Guid.CreateVersion7(),
-                        ReelDraftId = reelId,
-                        OrderIndex = 0,
-                        OutputClipId = clipId,
-                        ShotArchetype = "HookMacro",
-                        TrimStartSec = 0,
-                        TrimEndSec = 2.5
-                    }
-                ]
+                UpdatedAt = now
             };
             var preset = new PromptPreset
             {
@@ -240,12 +192,53 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
             db.Projects.Add(proj);
             db.WorkflowTemplates.Add(tpl);
             db.MaterialKits.Add(kit);
-            db.Jobs.Add(job);
-            db.JobRuns.Add(run);
-            db.OutputClips.Add(clip);
             db.ReelDrafts.Add(reel);
             db.PromptPresets.Add(preset);
             db.LookbookSubjects.Add(lookbook);
+            await db.SaveChangesAsync(ct);
+
+            // Insert Jobs + JobRuns + OutputClips + ReelSlots using the pre-AddMultiLookbookBindings schema
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO Jobs (
+                    Id, ProjectId, TemplateId, ParamsJson, State, QueueOrder,
+                    AttemptCount, MaxAttempts, CancelRequested, UpscaleStatus,
+                    MaterialKitId, ShotArchetype, CreatedAt, UpdatedAt
+                ) VALUES (
+                    {jobId}, {proj.Id}, {tpl.Id}, '{"{}"}', {"Completed"}, {1024L},
+                    {0}, {3}, {0}, {0},
+                    {kitId}, {"HookMacro"}, {now}, {now}
+                );
+                """, ct);
+
+            db.JobRuns.Add(run);
+            await db.SaveChangesAsync(ct);
+
+            await db.Database.ExecuteSqlInterpolatedAsync($"""
+                INSERT INTO OutputClips (
+                    Id, JobId, JobRunId, ProjectId, Status, StatusChangedAt,
+                    StoragePath, PosterPath, MediaType, MimeType, Sha256, SizeBytes,
+                    DurationMs, Width, Height, Fps, VideoCodec, HasAudio, ProbeJson,
+                    Prompt, TemplateKey, TemplateVersion, SourceFile,
+                    MaterialKitId, ShotArchetype, UpscaleStatus, IngestedAt
+                ) VALUES (
+                    {clipId}, {jobId}, {run.Id}, {proj.Id}, {"Approved"}, {now},
+                    {"clips/legacy.mp4"}, {"clips/legacy.jpg"}, {"Video"}, {"video/mp4"}, {"sha_legacy"}, {1024L},
+                    {3000}, {384}, {672}, {24.0}, {"h264"}, {0}, '{"{}"}',
+                    {"Legacy prompt"}, {"t2v"}, {1}, {"legacy.mp4"},
+                    {kitId}, {"HookMacro"}, {"None"}, {now}
+                );
+                """, ct);
+
+            db.ReelSlots.Add(new ReelSlot
+            {
+                Id = reelSlotId,
+                ReelDraftId = reelId,
+                OrderIndex = 0,
+                OutputClipId = clipId,
+                ShotArchetype = "HookMacro",
+                TrimStartSec = 0,
+                TrimEndSec = 2.5
+            });
             await db.SaveChangesAsync(ct);
         }
 

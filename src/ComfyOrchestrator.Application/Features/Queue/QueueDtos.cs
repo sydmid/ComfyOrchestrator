@@ -1,6 +1,12 @@
+using ComfyOrchestrator.Application.Abstractions.Events;
+
 namespace ComfyOrchestrator.Application.Features.Queue;
 
 public sealed record ReorderQueueRequest(Guid JobId, Guid? BeforeJobId, Guid? AfterJobId);
+
+public sealed record RetryAndResumeRequest(bool RetryFailedJobs = true, Guid? TemplateId = null);
+
+public sealed record RetryAndResumeResponse(bool Paused, int RetriedCount, IReadOnlyList<Guid> RetriedJobIds);
 
 public sealed record JobSummaryAssetDto(
     string Role,
@@ -29,12 +35,17 @@ public sealed record JobSummaryDto(
     DateTimeOffset CreatedAt,
     DateTimeOffset? StartedAt,
     DateTimeOffset? CompletedAt,
-    IReadOnlyList<JobSummaryAssetDto> Assets);
+    IReadOnlyList<JobSummaryAssetDto> Assets,
+    Guid? SceneBoardId = null,
+    Guid? LookbookSubjectId = null,
+    string? ShotCode = null,
+    IReadOnlyList<string>? PresetKeys = null);
 
 public sealed record QueueListResponse(
     bool Paused,
     string? PausedReason,
-    IReadOnlyList<JobSummaryDto> Items);
+    IReadOnlyList<JobSummaryDto> Items,
+    QueuePauseDetailsDto? PauseDetails = null);
 
 public sealed record QueuePausedResponse(bool Paused);
 

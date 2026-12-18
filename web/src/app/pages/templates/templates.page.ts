@@ -4,6 +4,7 @@ import { TemplateDetail, WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { TemplateCardComponent } from './template-card.component';
+import { TemplateDiscoveryWizardComponent } from './template-discovery-wizard.component';
 import { TemplateVisualBuilderComponent } from './template-visual-builder.component';
 import { TemplateWorkbenchHelperComponent } from './template-workbench-helper.component';
 import {
@@ -40,6 +41,7 @@ import {
   imports: [
     FormsModule,
     TemplateCardComponent,
+    TemplateDiscoveryWizardComponent,
     TemplateVisualBuilderComponent,
     TemplateWorkbenchHelperComponent,
   ],
@@ -51,11 +53,15 @@ import {
         <section class="installed-section">
           <div class="sec-bar">
             <h2>Installed Templates ({{ templates().length }})</h2>
+            <button type="button" class="btn sm primary" data-testid="tpl-discover-btn" (click)="discoveryOpen.set(true)">
+              ⚡ Discover from ComfyUI
+            </button>
           </div>
           <div class="installed-grid">
             @for (t of templates(); track t.id) {
               <app-template-card
                 [template]="t"
+                [initialSmokeJobId]="smokeJobsByTemplate()[t.id] || null"
                 (toggleActive)="toggleActive($event)"
                 (loadIntoImporter)="loadFromDetail($event)" />
             }
@@ -64,7 +70,10 @@ import {
       } @else if (loaded()) {
         <div class="empty-strip">
           <span class="badge accent">Ready</span>
-          <span>No templates installed yet — import a template below or pick a preset to unlock <code>/compose</code>.</span>
+          <span>No templates installed yet — import a template below or discover models from your connected server.</span>
+          <button type="button" class="btn sm primary" data-testid="tpl-discover-btn" (click)="discoveryOpen.set(true)">
+            ⚡ Discover from ComfyUI
+          </button>
         </div>
       }
 
@@ -453,6 +462,11 @@ import {
           </div>
         </div>
       }
+      <app-template-discovery-wizard
+        [open]="discoveryOpen()"
+        (closed)="discoveryOpen.set(false)"
+        (draftGenerated)="onDiscoveredDraft($event)"
+        (templateImported)="onDiscoveredImported($event)" />
     </div>
   `,
   styles: [`
@@ -584,6 +598,8 @@ export class TemplatesPage implements OnInit {
 
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly loaded = signal(false);
+  readonly discoveryOpen = signal(false);
+  readonly smokeJobsByTemplate = signal<Record<string, string>>({});
 
   readonly libraryOpen = signal(true);
   readonly libraryFilter = signal<'builtin' | 'saved' | 'installed'>('builtin');
@@ -702,6 +718,20 @@ export class TemplatesPage implements OnInit {
       this.aiPromptNotice.set(`AI prompt ready (${label})`);
       this.aiModalOpen.set(true);
     }
+  }
+
+  onDiscoveredDraft(draft: { workflowJson: string; descriptorJson: string; notes: string }): void {
+    this.workflowJson.set(draft.workflowJson);
+    this.onRawDescriptorChange(draft.descriptorJson);
+    this.notes.set(draft.notes);
+    this.fb.ok('Loaded discovered workflow & descriptor into workbench');
+  }
+
+  onDiscoveredImported(ev: { template: WorkflowTemplate; smokeJobId?: string }): void {
+    if (ev.smokeJobId) {
+      this.smokeJobsByTemplate.update(m => ({ ...m, [ev.template.id]: ev.smokeJobId! }));
+    }
+    this.load();
   }
 
   openAiModal(): void {

@@ -369,6 +369,65 @@ public sealed class OrchestratorPipelineTests : IAsyncLifetime
         mockState["maxConcurrencyObserved"]!.GetValue<int>().ShouldBe(1);
     }
 
+    [Fact]
+    public async Task E1_Queue_Tolerates_Legacy_Succeeded_Row_And_Resets_ConsecutiveFailures_On_Resume()
+    {
+        await ResetAllAsync();
+        var tplId = await ImportTemplateAsync("mock_t2v.api.json", "mock_t2v.descriptor.json");
+
+        // 1. Run 1 good job, then overwrite its SQLite State to legacy 'Succeeded'
+        var okId = await EnqueueT2vAsync(tplId, "legacy succeeded state check");
+        var okJob = await WaitForJobTerminalAsync(okId);
+        okJob["state"]!.GetValue<string>().ShouldBe("Completed");
+
+        var dbPath = Path.Combine(_tempRoot, "db", "studio.db");
+        await using (var conn = new SqliteConnection($"Data Source={dbPath}"))
+        {
+            await conn.OpenAsync();
+            await using var cmd = conn.CreateCommand();
+            cmd.CommandText = "UPDATE Jobs SET State = 'Succeeded' WHERE Id = $id";
+            cmd.Parameters.AddWithValue("$id", okId.ToString().ToUpperInvariant());
+            (await cmd.ExecuteNonQueryAsync()).ShouldBe(1);
+        }
+
+        // GET /api/queue must return 200 OK (not 500!) and map 'Succeeded' -> 'Completed'
+        var qResp = await _http.GetAsync("/api/queue");
+        qResp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var qJson = await qResp.Content.ReadFromJsonAsync<JsonObject>();
+        var items = qJson!["items"]!.AsArray();
+        items.Any(i => i!["id"]!.GetValue<string>().Equals(okId.ToString(), StringComparison.OrdinalIgnoreCase) &&
+                       i["state"]!.GetValue<string>() == "Completed").ShouldBeTrue();
+
+        // 2. Trigger 3 consecutive failures -> auto-pause with structured QueuePauseDetails
+        await EnqueueT2vAsync(tplId, "[[mock:node_error]] e1 fail 1");
+        await EnqueueT2vAsync(tplId, "[[mock:node_error]] e1 fail 2");
+        var f3 = await EnqueueT2vAsync(tplId, "[[mock:node_error]] e1 fail 3");
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(15);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var st = await _http.GetFromJsonAsync<JsonObject>("/api/server/status");
+            if (st?["queuePaused"]?.GetValue<bool>() == true) break;
+            await Task.Delay(100);
+        }
+
+        var pausedSt = await _http.GetFromJsonAsync<JsonObject>("/api/server/status");
+        pausedSt!["queuePaused"]!.GetValue<bool>().ShouldBeTrue();
+        pausedSt["queuePauseDetails"]!["consecutiveFailures"]!.GetValue<int>().ShouldBe(3);
+        pausedSt["queuePauseDetails"]!["failedJobId"]!.GetValue<string>().ShouldBe(f3.ToString());
+
+        // 3. Resume (without retrying failed) -> resets consecutive failure counter so 1 new failure does NOT auto-pause!
+        var resumeRes = await _http.PostAsJsonAsync("/api/queue/retry-and-resume", new { retryFailedJobs = false });
+        resumeRes.EnsureSuccessStatusCode();
+
+        var singleFailId = await EnqueueT2vAsync(tplId, "[[mock:node_error]] post-resume single fail");
+        await WaitForJobTerminalAsync(singleFailId);
+        await Task.Delay(250);
+
+        var afterSingleFailSt = await _http.GetFromJsonAsync<JsonObject>("/api/server/status");
+        afterSingleFailSt!["queuePaused"]!.GetValue<bool>().ShouldBeFalse();
+    }
+
     private async Task<Guid> EnqueueT2vAsync(Guid tplId, string prompt)
     {
         var resp = await _http.PostAsJsonAsync("/api/jobs", new

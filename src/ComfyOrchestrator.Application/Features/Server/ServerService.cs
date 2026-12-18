@@ -1,4 +1,6 @@
+using System.Text.Json;
 using ComfyOrchestrator.Application.Abstractions.Comfy;
+using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Server;
 using ComfyOrchestrator.Application.Common;
@@ -13,6 +15,8 @@ public sealed class ServerService(
     IComfyGateway comfy,
     IOptions<StorageOptions> storage)
 {
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
+
     public async Task<Result<ReadyzDto>> CheckReadyAsync(CancellationToken ct = default)
     {
         var canConnect = await db.Database.CanConnectAsync(ct);
@@ -27,7 +31,15 @@ public sealed class ServerService(
         var snap = monitor.Current;
         var pausedSetting = await db.Settings.FindAsync(["queue.paused"], ct);
         var reasonSetting = await db.Settings.FindAsync(["queue.pausedReason"], ct);
+        var metaSetting = await db.Settings.FindAsync(["queue.pausedMetaJson"], ct);
         var paused = string.Equals(pausedSetting?.Value, "true", StringComparison.OrdinalIgnoreCase);
+
+        QueuePauseDetailsDto? pauseDetails = null;
+        if (paused && !string.IsNullOrWhiteSpace(metaSetting?.Value))
+        {
+            try { pauseDetails = JsonSerializer.Deserialize<QueuePauseDetailsDto>(metaSetting.Value, WebJson); }
+            catch { /* ignore malformed metadata */ }
+        }
 
         return new ServerStatusResponseDto(
             State: snap.State.ToString(),
@@ -40,7 +52,8 @@ public sealed class ServerService(
             LastError: snap.LastError,
             Capabilities: comfy.Capabilities,
             QueuePaused: paused,
-            QueuePausedReason: reasonSetting?.Value);
+            QueuePausedReason: reasonSetting?.Value,
+            QueuePauseDetails: pauseDetails);
     }
 
     public async Task<FreeServerResponseDto> FreeMemoryAsync(CancellationToken ct = default)

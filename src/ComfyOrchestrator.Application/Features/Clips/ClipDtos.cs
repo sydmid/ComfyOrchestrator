@@ -24,6 +24,18 @@ public sealed record BulkClipsRequest(
     string? AddTag = null,
     Guid? CollectionId = null);
 
+public sealed record BatchPatchClipsRequest(
+    List<Guid> Ids,
+    string? Status = null,
+    Guid? SceneBoardId = null,
+    bool ClearSceneBoard = false,
+    string? ShotCode = null,
+    string? AutoNumberPrefix = null,
+    int AutoNumberStart = 10,
+    int AutoNumberStep = 10,
+    string? AddTag = null,
+    Guid? CollectionId = null);
+
 public sealed record RerunClipRequest(
     string? Seed = "new",
     Dictionary<string, JsonNode?>? Overrides = null);
@@ -71,7 +83,8 @@ public sealed record ClipDto(
     string VideoUrl,
     string MediaUrl,
     string PosterUrl,
-    IReadOnlyList<string> Tags);
+    IReadOnlyList<string> Tags,
+    IReadOnlyList<Guid>? LookbookSubjectIds = null);
 
 public sealed record ClipPageResponse(
     IReadOnlyList<ClipDto> Items,

@@ -10,6 +10,7 @@ using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
 using ComfyOrchestrator.Application.Features.Queue;
+using ComfyOrchestrator.Application.Features.Templates;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
@@ -224,10 +225,28 @@ public sealed class ClipService(
         return Result<ClipDto>.Ok(ToDto(c, tags));
     }
 
-    public async Task<BulkClipsResponse> BulkUpdateAsync(BulkClipsRequest req, CancellationToken ct = default)
+    public Task<BulkClipsResponse> BulkUpdateAsync(BulkClipsRequest req, CancellationToken ct = default) =>
+        BatchPatchAsync(new BatchPatchClipsRequest(
+            Ids: req.Ids,
+            Status: req.Status,
+            AddTag: req.AddTag,
+            CollectionId: req.CollectionId), ct);
+
+    public async Task<BulkClipsResponse> BatchPatchAsync(BatchPatchClipsRequest req, CancellationToken ct = default)
     {
-        if (req.Ids.Count == 0) return new BulkClipsResponse(0);
-        var clips = await db.OutputClips.Where(c => req.Ids.Contains(c.Id) && c.DeletedAt == null).ToListAsync(ct);
+        if (req.Ids is null || req.Ids.Count == 0) return new BulkClipsResponse(0);
+        var distinctIds = req.Ids.Distinct().ToList();
+        var fetched = await db.OutputClips
+            .Where(c => distinctIds.Contains(c.Id) && c.DeletedAt == null)
+            .ToDictionaryAsync(c => c.Id, ct);
+
+        // Preserve caller-supplied ordering so sequential ShotCode auto-numbering is deterministic
+        var clips = distinctIds
+            .Where(fetched.ContainsKey)
+            .Select(id => fetched[id])
+            .ToList();
+
+        if (clips.Count == 0) return new BulkClipsResponse(0);
         var now = timeProvider.GetUtcNow();
 
         if (!string.IsNullOrWhiteSpace(req.Status) && Enum.TryParse<ClipStatus>(req.Status, true, out var st))
@@ -241,6 +260,31 @@ public sealed class ClipService(
             }
         }
 
+        if (req.ClearSceneBoard)
+        {
+            foreach (var c in clips) c.SceneBoardId = null;
+        }
+        else if (req.SceneBoardId.HasValue)
+        {
+            foreach (var c in clips) c.SceneBoardId = req.SceneBoardId.Value;
+        }
+
+        if (!string.IsNullOrWhiteSpace(req.AutoNumberPrefix))
+        {
+            var prefix = req.AutoNumberPrefix.Trim().TrimEnd('_');
+            var start = req.AutoNumberStart > 0 ? req.AutoNumberStart : 10;
+            var step = req.AutoNumberStep > 0 ? req.AutoNumberStep : 10;
+            for (var i = 0; i < clips.Count; i++)
+            {
+                clips[i].ShotCode = $"{prefix}_{(start + i * step):D3}";
+            }
+        }
+        else if (req.ShotCode is not null)
+        {
+            var normalizedCode = string.IsNullOrWhiteSpace(req.ShotCode) ? null : req.ShotCode.Trim();
+            foreach (var c in clips) c.ShotCode = normalizedCode;
+        }
+
         if (!string.IsNullOrWhiteSpace(req.AddTag))
         {
             var tagName = req.AddTag.Trim();
@@ -251,7 +295,7 @@ public sealed class ClipService(
                 db.Tags.Add(tag);
             }
             var existingClipIds = await db.ClipTags
-                .Where(x => x.TagId == tag.Id && req.Ids.Contains(x.ClipId))
+                .Where(x => x.TagId == tag.Id && distinctIds.Contains(x.ClipId))
                 .Select(x => x.ClipId)
                 .ToHashSetAsync(ct);
             foreach (var c in clips)
@@ -264,7 +308,7 @@ public sealed class ClipService(
         if (req.CollectionId.HasValue)
         {
             var existingInCol = await db.CollectionClips
-                .Where(cc => cc.CollectionId == req.CollectionId.Value && req.Ids.Contains(cc.ClipId))
+                .Where(cc => cc.CollectionId == req.CollectionId.Value && distinctIds.Contains(cc.ClipId))
                 .Select(cc => cc.ClipId)
                 .ToHashSetAsync(ct);
             foreach (var c in clips)
@@ -349,6 +393,8 @@ public sealed class ClipService(
     {
         var clip = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
         if (clip is null) return Result<JobSummaryDto>.NotFound("");
+        if (string.Equals(clip.TemplateKey, TemplateService.ExternalImportTemplateKey, StringComparison.Ordinal))
+            return Result<JobSummaryDto>.Validation("External imported takes cannot be re-run on ComfyUI.");
 
         var origJob = await db.Jobs.AsNoTracking()
             .Include(j => j.Assets)
@@ -388,6 +434,12 @@ public sealed class ClipService(
             MaterialKitId = clip.MaterialKitId ?? origJob.MaterialKitId,
             ShotArchetype = clip.ShotArchetype ?? origJob.ShotArchetype,
             VisualCueSummary = clip.VisualCueSummary ?? origJob.VisualCueSummary,
+            SceneBoardId = clip.SceneBoardId ?? origJob.SceneBoardId,
+            LookbookSubjectId = clip.LookbookSubjectId ?? origJob.LookbookSubjectId,
+            LookbookSubjectIdsJson = clip.LookbookSubjectIdsJson ?? origJob.LookbookSubjectIdsJson,
+            ShotCode = clip.ShotCode ?? origJob.ShotCode,
+            PresetKeysJson = clip.PresetKeysJson ?? origJob.PresetKeysJson,
+            CameraMetaJson = clip.CameraMetaJson ?? origJob.CameraMetaJson,
             CreatedAt = now,
             UpdatedAt = now
         };
@@ -608,5 +660,20 @@ public sealed class ClipService(
         $"/api/clips/{c.Id}/video",
         $"/api/clips/{c.Id}/media",
         $"/api/clips/{c.Id}/poster",
-        tags);
+        tags,
+        ParseLookbookIds(c));
+
+    private static IReadOnlyList<Guid> ParseLookbookIds(OutputClip c)
+    {
+        if (!string.IsNullOrWhiteSpace(c.LookbookSubjectIdsJson))
+        {
+            try
+            {
+                var parsed = JsonSerializer.Deserialize<List<Guid>>(c.LookbookSubjectIdsJson);
+                if (parsed is { Count: > 0 }) return parsed;
+            }
+            catch { /* ignore */ }
+        }
+        return c.LookbookSubjectId.HasValue ? [c.LookbookSubjectId.Value] : [];
+    }
 }

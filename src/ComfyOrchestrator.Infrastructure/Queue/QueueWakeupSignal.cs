@@ -10,7 +10,13 @@ public sealed class QueueWakeupSignal : IQueueWakeupSignal
         FullMode = BoundedChannelFullMode.DropWrite
     });
 
+    private int _resetRequested;
+
     public void Wake() => _channel.Writer.TryWrite(true);
+
+    public void RequestFailureCounterReset() => Interlocked.Exchange(ref _resetRequested, 1);
+
+    public bool ConsumeFailureCounterReset() => Interlocked.Exchange(ref _resetRequested, 0) == 1;
 
     public async Task WaitAsync(TimeSpan timeout, CancellationToken ct)
     {

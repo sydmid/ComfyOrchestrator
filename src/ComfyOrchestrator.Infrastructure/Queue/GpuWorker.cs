@@ -32,10 +32,12 @@ public sealed class GpuWorker(
     TimeProvider timeProvider,
     ILogger<GpuWorker> logger) : BackgroundService
 {
+    private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
     private readonly ConcurrentDictionary<string, TaskCompletionSource<ComfyEvent>> _terminalEvents = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (Guid JobId, Guid RunId, DateTimeOffset LastProgress)> _activeTracking = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, (Guid JobId, Guid RunId, DateTimeOffset StartedAt, DateTimeOffset LastProgress, Guid? SceneBoardId, string? ShotCode)> _activeTracking = new(StringComparer.Ordinal);
     private string _clientId = "";
     private int _consecutiveFailures;
+    private bool _wasPaused;
     private DateTimeOffset _lastBusyAt;
     private bool _idleFreeCalled;
     private DateTimeOffset _lastBackupDate;
@@ -151,8 +153,16 @@ public sealed class GpuWorker(
                     var throttle = TimeSpan.FromMilliseconds(Math.Max(50, queueOptions.CurrentValue.ProgressThrottleMs));
                     if (now - progTrack.LastProgress >= throttle || prog.Value >= prog.Max)
                     {
-                        _activeTracking[prog.PromptId] = (progTrack.JobId, progTrack.RunId, now);
+                        var startedAt = progTrack.StartedAt == DateTimeOffset.MinValue ? now : progTrack.StartedAt;
+                        _activeTracking[prog.PromptId] = (progTrack.JobId, progTrack.RunId, startedAt, now, progTrack.SceneBoardId, progTrack.ShotCode);
                         var pct = prog.Max > 0 ? Math.Round(prog.Value * 100.0 / prog.Max, 1) : 0;
+                        double? etaSec = null;
+                        if (prog.Value > 0 && prog.Max > prog.Value && now > startedAt)
+                        {
+                            var elapsedSec = (now - startedAt).TotalSeconds;
+                            if (elapsedSec > 0.2)
+                                etaSec = Math.Round(elapsedSec * (prog.Max - prog.Value) / prog.Value, 1);
+                        }
                         await eventBus.PublishJobProgressAsync(new JobProgressEvent(
                             eventBus.NextSeq(),
                             progTrack.JobId,
@@ -161,7 +171,9 @@ public sealed class GpuWorker(
                             prog.Value,
                             prog.Max,
                             pct,
-                            null), ct);
+                            etaSec,
+                            progTrack.SceneBoardId,
+                            progTrack.ShotCode), ct);
                     }
                 }
                 break;
@@ -313,9 +325,24 @@ public sealed class GpuWorker(
         var assetService = scope.ServiceProvider.GetRequiredService<IAssetRemoteSyncService>();
         var ingest = scope.ServiceProvider.GetRequiredService<IngestPipeline>();
 
+        if (wakeup.ConsumeFailureCounterReset())
+        {
+            Interlocked.Exchange(ref _consecutiveFailures, 0);
+            _wasPaused = false;
+        }
+
         var pausedSetting = await db.Settings.FindAsync(["queue.paused"], ct);
         if (string.Equals(pausedSetting?.Value, "true", StringComparison.OrdinalIgnoreCase))
+        {
+            _wasPaused = true;
             return false;
+        }
+
+        if (_wasPaused)
+        {
+            _wasPaused = false;
+            Interlocked.Exchange(ref _consecutiveFailures, 0);
+        }
 
         // Enforce single active job on GPU
         var hasActive = await db.Jobs.AnyAsync(j =>
@@ -493,7 +520,7 @@ public sealed class GpuWorker(
     {
         var tcs = new TaskCompletionSource<ComfyEvent>(TaskCreationOptions.RunContinuationsAsynchronously);
         _terminalEvents[run.PromptId] = tcs;
-        _activeTracking[run.PromptId] = (job.Id, run.Id, DateTimeOffset.MinValue);
+        _activeTracking[run.PromptId] = (job.Id, run.Id, DateTimeOffset.MinValue, DateTimeOffset.MinValue, job.SceneBoardId, job.ShotCode);
 
         try
         {
@@ -707,15 +734,28 @@ public sealed class GpuWorker(
         var threshold = queueOptions.CurrentValue.AutoPauseAfterConsecutiveFailures;
         if (threshold > 0 && fails >= threshold)
         {
+            _wasPaused = true;
             var reason = $"Auto-paused after {fails} consecutive failures (last: {job.FailureKind}: {job.LastError}).";
+            var pauseDetails = new QueuePauseDetailsDto(
+                FailedJobId: job.Id,
+                TemplateId: job.TemplateId,
+                TemplateKey: job.Template?.Key,
+                SceneBoardId: job.SceneBoardId,
+                ShotCode: job.ShotCode,
+                FailureKind: job.FailureKind?.ToString(),
+                LastError: job.LastError,
+                ConsecutiveFailures: fails,
+                PausedAtUtc: timeProvider.GetUtcNow());
+
             await SetSettingAsync(db, "queue.paused", "true", ct);
             await SetSettingAsync(db, "queue.pausedReason", reason, ct);
+            await SetSettingAsync(db, "queue.pausedMetaJson", JsonSerializer.Serialize(pauseDetails, WebJson), ct);
             await db.SaveChangesAsync(ct);
 
             await eventBus.PublishAlertAsync(new StudioAlertEvent(
                 eventBus.NextSeq(), "error", "QUEUE_AUTO_PAUSED", reason), ct);
 
-            await PublishQueueStateAsync(db, true, reason, ct);
+            await PublishQueueStateAsync(db, true, reason, pauseDetails, ct);
         }
     }
 
@@ -868,10 +908,13 @@ public sealed class GpuWorker(
             job.AttemptCount,
             job.FailureKind?.ToString(),
             job.LastError,
-            job.QueueOrder), ct);
+            job.QueueOrder,
+            job.SceneBoardId,
+            job.ShotCode,
+            job.Label), ct);
     }
 
-    private async Task PublishQueueStateAsync(StudioDbContext db, bool paused, string? reason, CancellationToken ct)
+    private async Task PublishQueueStateAsync(StudioDbContext db, bool paused, string? reason, QueuePauseDetailsDto? pauseDetails, CancellationToken ct)
     {
         var pending = await db.Jobs.CountAsync(j => j.State == JobState.Pending, ct);
         var active = await db.Jobs.CountAsync(j =>
@@ -879,7 +922,7 @@ public sealed class GpuWorker(
         var failed = await db.Jobs.CountAsync(j => j.State == JobState.Failed, ct);
 
         await eventBus.PublishQueueStateAsync(new QueueStateEvent(
-            eventBus.NextSeq(), paused, reason, pending, active, failed), ct);
+            eventBus.NextSeq(), paused, reason, pending, active, failed, pauseDetails), ct);
     }
 
     private static async Task SetSettingAsync(StudioDbContext db, string key, string value, CancellationToken ct)

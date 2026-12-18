@@ -24,11 +24,12 @@ import {
 import { StudioApiService } from '../core/studio-api.service';
 import { StudioFeedbackService } from '../core/studio-feedback.service';
 import { TaxonomyStoreService } from '../core/taxonomy-store.service';
+import { ClipAbCompareComponent } from './clip-ab-compare.component';
 
 @Component({
   selector: 'app-clip-theatre',
   standalone: true,
-  imports: [FormsModule, JsonPipe],
+  imports: [FormsModule, JsonPipe, ClipAbCompareComponent],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (activeClip(); as clip) {
@@ -55,9 +56,51 @@ import { TaxonomyStoreService } from '../core/taxonomy-store.service';
             }
             <div class="theatre-nav">
               <button type="button" class="btn sm" (click)="stepTheatre(-1)" [disabled]="activeIndex() <= 0">← Prev (k)</button>
+              @if (clip.mediaType !== 'Image') {
+                <div class="shuttle-bar" data-testid="theatre-shuttle-bar">
+                  <button type="button" class="btn sm" title="Step -1 frame (Shift+←)" data-testid="theatre-frame-back" (click)="stepFrame(-1)">-1f</button>
+                  @for (rate of [0.5, 1, 2]; track rate) {
+                    <button
+                      type="button"
+                      class="btn sm"
+                      [class.primary]="playbackRate() === rate"
+                      [attr.data-testid]="'theatre-rate-' + rate"
+                      (click)="setPlaybackRate(rate)">
+                      {{ rate }}×
+                    </button>
+                  }
+                  <button type="button" class="btn sm" title="Step +1 frame (Shift+→)" data-testid="theatre-frame-fwd" (click)="stepFrame(1)">+1f</button>
+                </div>
+              }
               <span class="muted">{{ activeIndex() + 1 }} / {{ clips().length }}</span>
               <button type="button" class="btn sm" (click)="stepTheatre(1)" [disabled]="activeIndex() >= clips().length - 1">Next (j) →</button>
             </div>
+
+            @if (siblingTakes().length > 1) {
+              <div class="version-strip" data-testid="theatre-version-strip">
+                <span class="ver-lbl">Shot {{ clip.shotCode }} Takes ({{ siblingTakes().length }}):</span>
+                <div class="ver-pills">
+                  @for (sib of siblingTakes(); track sib.id; let idx = $index) {
+                    <button
+                      type="button"
+                      class="ver-pill"
+                      [class.active]="sib.id === clip.id"
+                      [class.ok]="sib.status === 'Approved'"
+                      [attr.data-testid]="'theatre-ver-' + idx"
+                      (click)="clipIdChange.emit(sib.id)">
+                      v{{ idx + 1 }} · {{ sib.status }}
+                    </button>
+                  }
+                </div>
+                <button
+                  type="button"
+                  class="btn sm primary"
+                  data-testid="theatre-ab-compare-btn"
+                  (click)="abCompareOpen.set(true)">
+                  ⊞ Compare A/B (c)
+                </button>
+              </div>
+            }
           </div>
 
           <div class="theatre-side">
@@ -71,8 +114,8 @@ import { TaxonomyStoreService } from '../core/taxonomy-store.service';
 
             @if (showHelp()) {
               <div class="help-box">
-                <div><kbd>j</kbd>/<kbd>k</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Navigate</div>
-                <div><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> Step ±0.1s · <kbd>Space</kbd> Play/Pause</div>
+                <div><kbd>j</kbd>/<kbd>k</kbd> or <kbd>←</kbd>/<kbd>→</kbd> Navigate · <kbd>l</kbd> Shuttle Speed · <kbd>c</kbd> A/B Compare</div>
+                <div><kbd>Shift</kbd>+<kbd>←</kbd>/<kbd>→</kbd> Step ±1 frame · <kbd>Space</kbd> Play/Pause</div>
                 <div><kbd>s</kbd> Star · <kbd>a</kbd> Approve · <kbd>p</kbd> Publish · <kbd>x</kbd> Archive · <kbd>i</kbd> Inbox</div>
                 <div><kbd>z</kbd> Undo · <kbd>r</kbd> Re-run · <kbd>f</kbd> Extract frame · <kbd>Ctrl+S</kbd> Save</div>
               </div>
@@ -97,7 +140,7 @@ import { TaxonomyStoreService } from '../core/taxonomy-store.service';
                 <button type="button" class="btn sm primary" data-testid="promote-asset-btn" (click)="promoteToAsset(clip)">↗ Promote to I2V Asset</button>
               }
               @if (promotedAssetId(); as aid) {
-                <button type="button" class="btn sm" (click)="useFrameInCompose(aid)">Use in Compose →</button>
+                <button type="button" class="btn sm" (click)="useFrameInCompose(aid, clip)">Use in Compose →</button>
               }
             </div>
 
@@ -129,33 +172,65 @@ import { TaxonomyStoreService } from '../core/taxonomy-store.service';
               <input id="clip-note" class="input" [ngModel]="noteDraft()" (ngModelChange)="noteDraft.set($event)" placeholder="Social caption or notes..." />
             </div>
 
-            <div class="field">
-              <label>Reel Factory Tagging (Material Kit & Archetype)</label>
-              <select class="input" aria-label="Clip Material Kit" [ngModel]="kitDraft()" (ngModelChange)="kitDraft.set($event)">
-                <option value="">(None)</option>
-                @for (k of materialKits(); track k.id) {
-                  <option [value]="k.id">{{ k.nameEn }}</option>
-                }
-              </select>
-              <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
-                <option value="">(None)</option>
-                @for (a of archetypes(); track a.value) {
-                  <option [value]="a.value">{{ a.label }}</option>
-                }
-              </select>
-              <input class="input" dir="auto" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
-            </div>
+            @if (isFilmContext()) {
+              <div class="field">
+                <label>Film Scene Board & Shot Code</label>
+                <select class="input" aria-label="Clip Scene Board" [ngModel]="sceneBoardDraft()" (ngModelChange)="sceneBoardDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (sb of sceneBoards(); track sb.id) {
+                    <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
+                  }
+                </select>
+                <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
+              </div>
 
-            <div class="field">
-              <label>Film Scene Board & Shot Code</label>
-              <select class="input" aria-label="Clip Scene Board" [ngModel]="sceneBoardDraft()" (ngModelChange)="sceneBoardDraft.set($event)">
-                <option value="">(None)</option>
-                @for (sb of sceneBoards(); track sb.id) {
-                  <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
-                }
-              </select>
-              <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
-            </div>
+              <details class="reel-collapse">
+                <summary>Reel Factory Tagging (Material Kit & Archetype)</summary>
+                <div class="field" style="margin-top: 6px;">
+                  <select class="input" aria-label="Clip Material Kit" [ngModel]="kitDraft()" (ngModelChange)="kitDraft.set($event)">
+                    <option value="">(None)</option>
+                    @for (k of materialKits(); track k.id) {
+                      <option [value]="k.id">{{ k.nameEn }}</option>
+                    }
+                  </select>
+                  <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
+                    <option value="">(None)</option>
+                    @for (a of archetypes(); track a.value) {
+                      <option [value]="a.value">{{ a.label }}</option>
+                    }
+                  </select>
+                  <input class="input" dir="auto" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
+                </div>
+              </details>
+            } @else {
+              <div class="field">
+                <label>Reel Factory Tagging (Material Kit & Archetype)</label>
+                <select class="input" aria-label="Clip Material Kit" [ngModel]="kitDraft()" (ngModelChange)="kitDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (k of materialKits(); track k.id) {
+                    <option [value]="k.id">{{ k.nameEn }}</option>
+                  }
+                </select>
+                <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (a of archetypes(); track a.value) {
+                    <option [value]="a.value">{{ a.label }}</option>
+                  }
+                </select>
+                <input class="input" dir="auto" [ngModel]="cueDraft()" (ngModelChange)="cueDraft.set($event)" placeholder="Visual cue summary for ElevenLabs..." />
+              </div>
+
+              <div class="field">
+                <label>Film Scene Board & Shot Code</label>
+                <select class="input" aria-label="Clip Scene Board" [ngModel]="sceneBoardDraft()" (ngModelChange)="sceneBoardDraft.set($event)">
+                  <option value="">(None)</option>
+                  @for (sb of sceneBoards(); track sb.id) {
+                    <option [value]="sb.id">{{ sb.sceneNumber }} · {{ sb.title }}</option>
+                  }
+                </select>
+                <input class="input" [ngModel]="shotCodeDraft()" (ngModelChange)="shotCodeDraft.set($event)" placeholder="Shot code (e.g. SC01_010)" />
+              </div>
+            }
 
             <div class="sticky-save-bar">
               @if (isDirty()) {
@@ -184,6 +259,15 @@ import { TaxonomyStoreService } from '../core/taxonomy-store.service';
           </div>
         </div>
       </div>
+
+      @if (abCompareOpen() && abCandidates().length >= 2) {
+        <app-clip-ab-compare
+          [candidates]="abCandidates()"
+          [initialAId]="clip.id"
+          [aspectProfile]="activeSceneAspect()"
+          (clipsUpdated)="onAbClipsUpdated($event)"
+          (closed)="abCompareOpen.set(false)" />
+      }
     }
   `,
   styles: [`
@@ -196,15 +280,29 @@ import { TaxonomyStoreService } from '../core/taxonomy-store.service';
       width: min(1180px, 100%); max-height: 92vh; display: grid; grid-template-columns: 1fr 380px; overflow: hidden;
     }
     @media (max-width: 900px) { .theatre-dialog { grid-template-columns: 1fr; overflow-y: auto; } }
-    .theatre-media { background: #000; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; }
-    .theatre-media video, .theatre-media img.theatre-img { max-height: 76vh; width: 100%; object-fit: contain; }
-    .theatre-nav { display: flex; justify-content: space-between; align-items: center; padding-top: 8px; }
+    .theatre-media { background: #000; display: flex; flex-direction: column; justify-content: space-between; padding: 12px; gap: 8px; }
+    .theatre-media video, .theatre-media img.theatre-img { max-height: 70vh; width: 100%; object-fit: contain; }
+    .theatre-nav { display: flex; justify-content: space-between; align-items: center; padding-top: 4px; gap: 8px; flex-wrap: wrap; }
+    .shuttle-bar { display: flex; gap: 4px; align-items: center; }
+    .version-strip {
+      display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap;
+      padding: 6px 8px; border-radius: 8px; background: rgba(255, 255, 255, 0.05); border: 1px solid var(--border);
+    }
+    .ver-lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .ver-pills { display: flex; gap: 4px; flex-wrap: wrap; flex: 1; }
+    .ver-pill {
+      font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border);
+      background: rgba(255, 255, 255, 0.04); color: var(--text); cursor: pointer;
+      &.active { border-color: var(--accent); background: rgba(99, 102, 241, 0.25); font-weight: 600; }
+      &.ok { border-color: #10b981; }
+    }
     .theatre-side { padding: 16px; display: flex; flex-direction: column; gap: 12px; overflow-y: auto; border-left: 1px solid var(--border); }
     .side-head { display: flex; justify-content: space-between; align-items: center; }
     .head-actions { display: flex; gap: 6px; }
     .triage-btns, .loop-btns { display: flex; flex-wrap: wrap; gap: 6px; }
     .send-seq-row { display: flex; gap: 6px; align-items: center; select { flex: 1; } }
     .field { display: flex; flex-direction: column; gap: 4px; label { font-size: 11px; color: var(--muted); font-weight: 600; } }
+    .reel-collapse { border: 1px solid var(--border); border-radius: 8px; padding: 6px 8px; summary { cursor: pointer; font-size: 11px; font-weight: 600; color: var(--muted); } }
     .help-box { background: var(--bg); padding: 8px 10px; border-radius: 8px; font-size: 12px; border: 1px solid var(--border); }
     kbd { background: var(--surface-2); border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px; font-size: 11px; }
     .sticky-save-bar {
@@ -231,6 +329,15 @@ export class ClipTheatreComponent {
   readonly materialKits = input<MaterialKit[]>([]);
   readonly sceneBoards = input<SceneBoard[]>([]);
   readonly sequences = input<FilmSequenceSummary[]>([]);
+  readonly domainContext = input<'auto' | 'film' | 'reels'>('auto');
+
+  readonly isFilmContext = computed(() => {
+    const ctx = this.domainContext();
+    if (ctx === 'film') return true;
+    if (ctx === 'reels') return false;
+    const clip = this.activeClip();
+    return !!(clip?.sceneBoardId && !clip?.materialKitId);
+  });
 
   readonly closed = output<void>();
   readonly clipIdChange = output<string>();
@@ -254,6 +361,26 @@ export class ClipTheatreComponent {
   readonly targetSequenceId = signal('');
   readonly sendingToSeq = signal(false);
   readonly undoStack = signal<{ clipId: string; prevStatus: OutputClip['status'] }[]>([]);
+  readonly playbackRate = signal<number>(1);
+  readonly abCompareOpen = signal(false);
+
+  readonly siblingTakes = computed(() => {
+    const cur = this.activeClip();
+    if (!cur?.shotCode?.trim()) return [];
+    const code = cur.shotCode.trim();
+    return this.clips().filter(c => c.shotCode?.trim() === code);
+  });
+
+  readonly abCandidates = computed(() => {
+    const sibs = this.siblingTakes();
+    return sibs.length >= 2 ? sibs : this.clips();
+  });
+
+  readonly activeSceneAspect = computed(() => {
+    const cur = this.activeClip();
+    if (!cur?.sceneBoardId) return '16:9';
+    return this.sceneBoards().find(b => b.id === cur.sceneBoardId)?.defaultOutputProfile ?? '16:9';
+  });
 
   readonly activeIndex = computed(() => {
     const id = this.activeClipId();
@@ -294,6 +421,7 @@ export class ClipTheatreComponent {
         this.lastLoadedId = id;
         this.actionMsg.set('');
         this.promotedAssetId.set(null);
+        this.playbackRate.set(1);
         this.syncDrafts(clip);
         this.api.getClipProvenance(clip.id).subscribe({
           next: p => this.provenance.set(p),
@@ -431,8 +559,15 @@ export class ClipTheatreComponent {
     });
   }
 
-  useFrameInCompose(assetId: string): void {
-    this.router.navigate(['/compose'], { queryParams: { startAssetId: assetId } });
+  useFrameInCompose(assetId: string, clip: OutputClip): void {
+    this.router.navigate(['/compose'], {
+      queryParams: {
+        startAssetId: assetId,
+        sceneBoardId: clip.sceneBoardId || undefined,
+        shotCode: clip.shotCode || undefined,
+        lookbookSubjectId: clip.lookbookSubjectId || undefined,
+      },
+    });
   }
 
   sendToSequence(clip: OutputClip): void {
@@ -484,8 +619,42 @@ export class ClipTheatreComponent {
     });
   }
 
+  onAbClipsUpdated(updatedList: OutputClip[]): void {
+    for (const u of updatedList) {
+      this.clipUpdated.emit(u);
+      this.statusChanged.emit(u);
+    }
+  }
+
+  setPlaybackRate(rate: number): void {
+    this.playbackRate.set(rate);
+    const vid = this.theatreVideoEls?.first?.nativeElement;
+    if (vid) vid.playbackRate = rate;
+  }
+
+  cycleShuttleSpeed(): void {
+    const order = [1, 1.5, 2, 0.5];
+    const idx = order.indexOf(this.playbackRate());
+    const next = order[(idx + 1) % order.length];
+    this.setPlaybackRate(next);
+    const vid = this.theatreVideoEls?.first?.nativeElement;
+    if (vid && vid.paused) vid.play().catch(() => {});
+  }
+
+  stepFrame(frames: number): void {
+    const clip = this.activeClip();
+    const vid = this.theatreVideoEls?.first?.nativeElement;
+    if (!vid) return;
+    vid.pause();
+    const fps = clip?.fps && clip.fps > 0 ? clip.fps : 24;
+    const delta = frames / fps;
+    const maxDur = Number.isFinite(vid.duration) ? vid.duration : 600;
+    vid.currentTime = Math.max(0, Math.min(maxDur, Math.round((vid.currentTime + delta) * 1000) / 1000));
+  }
+
   @HostListener('window:keydown', ['$event'])
   onKeyDown(ev: KeyboardEvent): void {
+    if (this.abCompareOpen()) return;
     const clip = this.activeClip();
     if (!clip) return;
     if ((ev.ctrlKey || ev.metaKey) && ev.key.toLowerCase() === 's') {
@@ -498,12 +667,7 @@ export class ClipTheatreComponent {
 
     if (ev.shiftKey && (ev.key === 'ArrowRight' || ev.key === 'ArrowLeft')) {
       ev.preventDefault();
-      const vid = this.theatreVideoEls?.first?.nativeElement;
-      if (!vid) return;
-      vid.pause();
-      const delta = ev.key === 'ArrowRight' ? 0.1 : -0.1;
-      const maxDur = Number.isFinite(vid.duration) ? vid.duration : 600;
-      vid.currentTime = Math.max(0, Math.min(maxDur, Math.round((vid.currentTime + delta) * 100) / 100));
+      this.stepFrame(ev.key === 'ArrowRight' ? 1 : -1);
       return;
     }
 
@@ -514,6 +678,10 @@ export class ClipTheatreComponent {
       case 'j': this.stepTheatre(1); break;
       case 'ArrowLeft':
       case 'k': this.stepTheatre(-1); break;
+      case 'l': this.cycleShuttleSpeed(); break;
+      case 'c':
+        if (this.abCandidates().length >= 2) this.abCompareOpen.set(true);
+        break;
       case ' ': {
         ev.preventDefault();
         if (document.activeElement instanceof HTMLButtonElement) {

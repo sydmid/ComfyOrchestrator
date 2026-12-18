@@ -23,6 +23,14 @@ public sealed record UpsertLookbookSubjectRequest(
     string? Notes = null,
     Guid? PrimaryReferenceAssetId = null);
 
+public sealed record SceneBeatInput(
+    string? ShotCode,
+    string Prompt,
+    List<Guid>? LookbookSubjectIds = null,
+    List<string>? PresetKeys = null,
+    int? SeedsPerBeat = null,
+    Guid? ReferenceAssetId = null);
+
 public sealed record EnqueueSceneExplorationRequest(
     Guid WorkflowTemplateId,
     Guid? I2vTemplateId = null,
@@ -32,7 +40,18 @@ public sealed record EnqueueSceneExplorationRequest(
     List<string>? PresetKeys = null,
     int SeedsPerPrompt = 1,
     string? AspectRatio = null,
-    bool UseLookbookReference = true);
+    bool UseLookbookReference = true,
+    List<SceneBeatInput>? Beats = null,
+    bool AutoIncrementShotCodes = false,
+    int StartShotNumber = 10,
+    int ShotStep = 10);
+
+public sealed record ImportExternalTakeMetadata(
+    string? ShotCode = null,
+    string? Status = "Approved",
+    string? Prompt = null,
+    string? Note = null,
+    Guid? LookbookSubjectId = null);
 
 public sealed record SceneBoardDto(
     Guid Id,

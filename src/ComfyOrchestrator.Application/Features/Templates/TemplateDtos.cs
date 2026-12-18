@@ -56,4 +56,31 @@ public sealed record DryRunTemplateResponse(
 public sealed record CheckServerTemplateResponse(
     bool Compatible,
     IReadOnlyList<string> RequiredClasses,
-    IReadOnlyList<string> MissingClasses);
+    IReadOnlyList<string> MissingClasses,
+    bool IsMockTemplate = false,
+    string ServerMode = "Unknown",
+    IReadOnlyList<string>? MissingInputs = null,
+    IReadOnlyList<string>? MissingModels = null);
+
+public sealed record ServerCatalogResponse(
+    bool IsMockServer,
+    string ServerMode,
+    IReadOnlyList<string> Unets,
+    IReadOnlyList<string> Clips,
+    IReadOnlyList<string> ClipTypes,
+    IReadOnlyList<string> Vaes,
+    IReadOnlyList<string> Checkpoints,
+    IReadOnlyList<string> Loras,
+    IReadOnlyList<string> Samplers,
+    IReadOnlyList<string> Schedulers,
+    IReadOnlyList<string> DetectedPipelines);
+
+public sealed record SmokeTestTemplateRequest(
+    string? Prompt = null,
+    int MaxSteps = 4);
+
+public sealed record SmokeTestTemplateResponse(
+    Guid JobId,
+    string Label,
+    long QueueOrder,
+    IReadOnlyDictionary<string, JsonNode?> ClampedParameters);

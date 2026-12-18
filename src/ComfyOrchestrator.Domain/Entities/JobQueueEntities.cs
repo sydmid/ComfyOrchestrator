@@ -49,6 +49,7 @@ public sealed class Job
     public string? CameraMetaJson { get; set; }
     public Guid? SceneBoardId { get; set; }
     public Guid? LookbookSubjectId { get; set; }
+    public string? LookbookSubjectIdsJson { get; set; }
     public string? ShotCode { get; set; }
 
     public Project? Project { get; set; }

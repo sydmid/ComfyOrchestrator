@@ -1,5 +1,6 @@
 using ComfyOrchestrator.Api.Common;
 using ComfyOrchestrator.Application.Features.SceneBoards;
+using Microsoft.AspNetCore.Http.Features;
 
 namespace ComfyOrchestrator.Api.Features.SceneBoards;
 
@@ -37,9 +38,40 @@ public static class SceneBoardEndpoints
         group.MapDelete("/lookbooks/{subjectId:guid}", async (Guid subjectId, SceneBoardService svc, CancellationToken ct) =>
             (await svc.DeleteLookbookAsync(subjectId, ct)).ToHttpResult());
 
-        // Enqueue Scene Exploration (T2I/T2V/I2V with Lookbook Reference Auto-Binding)
+        // Enqueue Scene Exploration (T2I/T2V/I2V with Lookbook Reference Auto-Binding & Beat Sheet)
         group.MapPost("/{id:guid}/enqueue-exploration", async (Guid id, EnqueueSceneExplorationRequest req, SceneBoardService svc, CancellationToken ct) =>
             (await svc.EnqueueExplorationAsync(id, req, ct)).ToHttpResult());
+
+        // Direct External Media Import as Scene Board OutputClip Take
+        group.MapPost("/{id:guid}/import-take", async (Guid id, HttpRequest req, SceneBoardService svc, CancellationToken ct) =>
+        {
+            var maxFeature = req.HttpContext.Features.Get<IHttpMaxRequestBodySizeFeature>();
+            if (maxFeature is { IsReadOnly: false })
+                maxFeature.MaxRequestBodySize = 512L * 1024 * 1024;
+
+            if (!req.HasFormContentType)
+                return Results.BadRequest(new { error = "Expected multipart/form-data." });
+
+            var form = await req.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file") ?? form.Files.FirstOrDefault();
+            if (file is null)
+                return Results.BadRequest(new { error = "No file uploaded." });
+
+            var shotCode = form["shotCode"].FirstOrDefault();
+            var status = form["status"].FirstOrDefault();
+            var prompt = form["prompt"].FirstOrDefault();
+            var note = form["note"].FirstOrDefault();
+            Guid? lookbookId = Guid.TryParse(form["lookbookSubjectId"].FirstOrDefault(), out var lbid) ? lbid : null;
+
+            await using var stream = file.OpenReadStream();
+            var res = await svc.ImportExternalTakeAsync(
+                id,
+                stream,
+                file.FileName,
+                new ImportExternalTakeMetadata(shotCode, status, prompt, note, lookbookId),
+                ct);
+            return res.ToCreatedResult(c => $"/api/clips/{c.Id}");
+        }).DisableAntiforgery();
 
         return app;
     }

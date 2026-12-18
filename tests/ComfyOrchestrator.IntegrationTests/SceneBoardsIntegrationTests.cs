@@ -170,6 +170,106 @@ public sealed class SceneBoardsIntegrationTests : IAsyncLifetime
         detail["clips"]!.AsArray().Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task E3_MultiBeat_AutoIncrement_MultiLookbook_And_ImportExternalTake_Work()
+    {
+        var fixturesDir = FindFixturesDir();
+        var t2vTpl = await (await _http.PostAsJsonAsync("/api/templates/import", new
+        {
+            workflowJson = await File.ReadAllTextAsync(Path.Combine(fixturesDir, "mock_t2v.api.json")),
+            descriptorJson = await File.ReadAllTextAsync(Path.Combine(fixturesDir, "mock_t2v.descriptor.json")),
+            activate = true
+        })).Content.ReadFromJsonAsync<JsonObject>();
+
+        var sb = await (await _http.PostAsJsonAsync("/api/scene-boards", new
+        {
+            title = "Beat Sheet Scene",
+            sceneNumber = "SC07",
+            defaultOutputProfile = "9:16"
+        })).Content.ReadFromJsonAsync<JsonObject>();
+        var sbId = sb!["id"]!.GetValue<string>();
+
+        var lbChar = await (await _http.PostAsJsonAsync($"/api/scene-boards/{sbId}/lookbooks", new
+        {
+            kind = "Character",
+            name = "Mara",
+            promptAnchorText = "mara-trenchcoat-anchor"
+        })).Content.ReadFromJsonAsync<JsonObject>();
+        var lbLoc = await (await _http.PostAsJsonAsync($"/api/scene-boards/{sbId}/lookbooks", new
+        {
+            kind = "Location",
+            name = "Diner",
+            promptAnchorText = "chrome-diner-anchor"
+        })).Content.ReadFromJsonAsync<JsonObject>();
+
+        var lbCharId = Guid.Parse(lbChar!["id"]!.GetValue<string>());
+        var lbLocId = Guid.Parse(lbLoc!["id"]!.GetValue<string>());
+
+        // 1. Enqueue 2 structured beats with auto-incremented shot codes & multi-lookbook binding on Beat 1
+        var enqRes = await _http.PostAsJsonAsync($"/api/scene-boards/{sbId}/enqueue-exploration", new
+        {
+            workflowTemplateId = Guid.Parse(t2vTpl!["id"]!.GetValue<string>()),
+            autoIncrementShotCodes = true,
+            startShotNumber = 10,
+            shotStep = 10,
+            beats = new object[]
+            {
+                new { shotCode = (string?)null, prompt = "arrives outside", lookbookSubjectIds = new[] { lbCharId, lbLocId }, presetKeys = new[] { "sodium-night" } },
+                new { shotCode = (string?)null, prompt = "enters booth", lookbookSubjectIds = new[] { lbCharId }, presetKeys = new[] { "anamorphic-cu" } }
+            }
+        });
+        enqRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var enqJson = await enqRes.Content.ReadFromJsonAsync<JsonObject>();
+        enqJson!["enqueuedCount"]!.GetValue<int>().ShouldBe(2);
+
+        foreach (var jNode in enqJson["jobIds"]!.AsArray())
+        {
+            var jid = jNode!.GetValue<string>();
+            for (var i = 0; i < 60; i++)
+            {
+                var j = await _http.GetFromJsonAsync<JsonObject>($"/api/jobs/{jid}");
+                if (j?["state"]?.GetValue<string>() == "Completed") break;
+                await Task.Delay(100);
+            }
+        }
+
+        // 2. Import an external MP4 take directly onto SC07_030
+        var sampleMp4Path = Path.GetFullPath(Path.Combine(fixturesDir, "..", "sample.mp4"));
+        using var mp4Form = new MultipartFormDataContent();
+        var mp4Bytes = await File.ReadAllBytesAsync(sampleMp4Path);
+        var mp4Content = new ByteArrayContent(mp4Bytes);
+        mp4Content.Headers.ContentType = MediaTypeHeaderValue.Parse("video/mp4");
+        mp4Form.Add(mp4Content, "file", "external_broll.mp4");
+        mp4Form.Add(new StringContent("SC07_030"), "shotCode");
+        mp4Form.Add(new StringContent("Approved"), "status");
+        mp4Form.Add(new StringContent("Live-action rain B-roll"), "prompt");
+
+        var impRes = await _http.PostAsync($"/api/scene-boards/{sbId}/import-take", mp4Form);
+        impRes.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var impClip = await impRes.Content.ReadFromJsonAsync<JsonObject>();
+        impClip!["shotCode"]!.GetValue<string>().ShouldBe("SC07_030");
+        impClip["mediaType"]!.GetValue<string>().ShouldBe("Video");
+        impClip["width"]!.GetValue<int>().ShouldBeGreaterThan(0);
+
+        // Provenance endpoint works cleanly on imported external take
+        var provRes = await _http.GetAsync($"/api/clips/{impClip["id"]!.GetValue<string>()}/provenance");
+        provRes.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Guard: __external-import system template MUST NOT leak into GET /api/templates (even with includeInactive=true)
+        var allTpls = await _http.GetFromJsonAsync<JsonArray>("/api/templates?includeInactive=true");
+        allTpls!.Any(t => t!["key"]!.GetValue<string>() == "__external-import").ShouldBeFalse();
+
+        // Verify all 3 shots (SC07_010, SC07_020, SC07_030) and multi-lookbook anchors
+        var detail = await _http.GetFromJsonAsync<JsonObject>($"/api/scene-boards/{sbId}");
+        var clips = detail!["clips"]!.AsArray();
+        clips.Count.ShouldBe(3);
+
+        var beat1Clip = clips.Select(x => x!.AsObject()).First(c => c["shotCode"]!.GetValue<string>() == "SC07_010");
+        beat1Clip["prompt"]!.GetValue<string>().ShouldContain("mara-trenchcoat-anchor");
+        beat1Clip["prompt"]!.GetValue<string>().ShouldContain("chrome-diner-anchor");
+        beat1Clip["lookbookSubjectIds"]!.AsArray().Count.ShouldBe(2);
+    }
+
     private static string FindFixturesDir()
     {
         var dir = new DirectoryInfo(AppContext.BaseDirectory);

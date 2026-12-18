@@ -44,8 +44,15 @@
 - [x] **T4** DB-backed `ReelRecipeEntity` (`AddReelRecipes` migration), idempotent 5-recipe seeding, and `POST/PUT/DELETE /api/reels/recipes` (`00f32d0`)
 - [x] **T5** Playwright E2E (`web/e2e/dynamic-taxonomy.spec.ts`), docs/skill sync, and full regression gate (`3e1385e`)
 
+### Film Studio UX Elevation (`E1` → `E5`, [`docs/plans/CHECKPOINT.md`](../plans/CHECKPOINT.md))
+- [x] **E1** Queue Resilience (`JobConfiguration.ParseJobState`), `_consecutiveFailures` reset on resume, structured `QueuePauseDetailsDto`, `POST /api/queue/retry-and-resume`, global `<app-queue-health-banner>`, and `[data-aspect]` framing system
+- [x] **E2** `/templates` Server Discovery Wizard (`GET /api/templates/server-catalog`), deep `COMFY_DYNAMICCOMBO_V3` & model-filename `CheckServerAsync`, and non-mutating 1-click `POST /api/templates/{id}/smoke-test`
+- [x] **E3** Additive `AddMultiLookbookBindings` migration (`LookbookSubjectIdsJson`), Shot-First Beat Sheet (`Beats[]` + `+10` auto-numbering), `POST /api/scene-boards/{id}/import-take` (`__external-import`), ascending story lanes & live SignalR rendering cards
+- [x] **E4** `PATCH /api/clips/batch`, sticky `<app-scene-bulk-toolbar>` (`Shift+Click`), Screening Room shuttle/frame-step/version strip + 2-up lockstep `<app-clip-ab-compare>`, and smart `<app-scene-cut-sequence-drawer>`
+- [x] **E5** `/sequences` Resolve-style `<app-sequence-program-monitor>` (instant client-side mixed Still+Video Rough Cut + Assembled MP4 toggle), CDK `<app-sequence-magnetic-timeline>`, `<app-sequence-clip-inspector>` (alternate take swap + `TrimOut` clamping), Storyboard Grid toggle & NLE hotkeys
+
 ## Verified Baseline
-- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → 27/27 UnitTests + 31/31 IntegrationTests passing
-- **Angular:** `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test` → clean (`2/2` unit tests passing)
-- **Playwright E2E:** `npm --prefix web run e2e` → 24/24 tests passing (across 13 active spec files)
+- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → **34/34** UnitTests + **35/35** IntegrationTests passing (`69/69` total)
+- **Angular:** `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test -- --watch=false` → clean (**20/20** Vitest unit tests across 7 spec files)
+- **Playwright E2E:** `npm --prefix web run e2e && npm --prefix web run e2e:clean` → **29/29** tests passing (across 18 active spec files)
 - **Repo Hygiene:** `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` → PASSED

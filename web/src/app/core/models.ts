@@ -1,3 +1,15 @@
+export interface QueuePauseDetails {
+  failedJobId?: string | null;
+  templateId?: string | null;
+  templateKey?: string | null;
+  sceneBoardId?: string | null;
+  shotCode?: string | null;
+  failureKind?: string | null;
+  lastError?: string | null;
+  consecutiveFailures: number;
+  pausedAtUtc: string;
+}
+
 export interface ServerStatus {
   state: 'Unknown' | 'Connected' | 'Degraded' | 'Disconnected';
   latencyMs?: number | null;
@@ -9,6 +21,7 @@ export interface ServerStatus {
   lastError?: string | null;
   queuePaused: boolean;
   queuePausedReason?: string | null;
+  queuePauseDetails?: QueuePauseDetails | null;
 }
 
 export interface DescriptorBinding {
@@ -70,6 +83,37 @@ export interface TemplateDetail {
   descriptor: Record<string, unknown> | null;
 }
 
+export interface CheckServerTemplateResponse {
+  compatible: boolean;
+  requiredClasses: string[];
+  missingClasses: string[];
+  isMockTemplate?: boolean;
+  serverMode?: string;
+  missingInputs?: string[] | null;
+  missingModels?: string[] | null;
+}
+
+export interface ServerCatalogResponse {
+  isMockServer: boolean;
+  serverMode: string;
+  unets: string[];
+  clips: string[];
+  clipTypes: string[];
+  vaes: string[];
+  checkpoints: string[];
+  loras: string[];
+  samplers: string[];
+  schedulers: string[];
+  detectedPipelines: string[];
+}
+
+export interface SmokeTestTemplateResponse {
+  jobId: string;
+  label: string;
+  queueOrder: number;
+  clampedParameters: Record<string, unknown>;
+}
+
 export interface Asset {
   id: string;
   projectId?: string;
@@ -89,6 +133,7 @@ export interface Asset {
   isReusableMotionRef?: boolean;
   sceneBoardId?: string | null;
   lookbookSubjectId?: string | null;
+  lookbookSubjectIds?: string[];
   shotCode?: string | null;
   createdAt: string;
   contentUrl: string;
@@ -118,11 +163,17 @@ export interface QueueJob {
   startedAt?: string;
   completedAt?: string;
   assets: { role: string; ordinal: number; assetId: string; thumbUrl?: string }[];
+  sceneBoardId?: string | null;
+  lookbookSubjectId?: string | null;
+  lookbookSubjectIds?: string[];
+  shotCode?: string | null;
+  presetKeys?: string[] | null;
 }
 
 export interface QueueResponse {
   paused: boolean;
   pausedReason?: string;
+  pauseDetails?: QueuePauseDetails | null;
   items: QueueJob[];
 }
 
@@ -157,6 +208,7 @@ export interface OutputClip {
   visualCueSummary?: string | null;
   sceneBoardId?: string | null;
   lookbookSubjectId?: string | null;
+  lookbookSubjectIds?: string[];
   shotCode?: string | null;
   presetKeys?: string[];
   cameraMetaJson?: string | null;
@@ -220,6 +272,8 @@ export interface JobProgressEvent {
   maxStep: number;
   overallPct: number;
   etaSec?: number;
+  sceneBoardId?: string | null;
+  shotCode?: string | null;
 }
 
 export interface StudioAlertEvent {
@@ -492,6 +546,15 @@ export interface LookbookSubject {
   updatedAt: string;
 }
 
+export interface SceneBeatInput {
+  shotCode?: string | null;
+  prompt: string;
+  lookbookSubjectIds?: string[];
+  presetKeys?: string[];
+  seedsPerBeat?: number;
+  referenceAssetId?: string | null;
+}
+
 export interface FilmSequenceShotDto {
   id: string;
   orderIndex: number;
@@ -563,4 +626,17 @@ export interface FilmSequenceDetail {
   createdAt: string;
   updatedAt: string;
   shots: FilmSequenceShotDto[];
+}
+
+export interface FilmSequenceProfile {
+  id: string;
+  displayName: string;
+  width: number;
+  height: number;
+  fps: number;
+}
+
+export interface PresetExportDto {
+  packVersion: number;
+  presets: PromptPreset[];
 }

@@ -1,195 +1,212 @@
 # ComfyOrchestrator — User Manual & Procedures Guide
 
-**ComfyOrchestrator** is a local-first studio web application for orchestrating ComfyUI video generation queues, curating generated clips, managing interior-design **Material Kits**, and assembling **15-second silent `1080×1920` Instagram Reels** paired with **timecoded ElevenLabs Farsi voiceover cue sheets**.
+**ComfyOrchestrator** is a local-first studio web workstation for orchestrating ComfyUI image and video generation queues, pre-visualizing and rough-cutting **short films & animatics** (**Film Studio**), and producing **15-second silent `1080×1920` Instagram Reels** paired with **timecoded ElevenLabs Farsi voiceover cue sheets** (**Reel Factory**).
 
 ---
 
 ## Table of Contents
 
-1. [Interface Overview & Global Controls](#1-interface-overview--global-controls)
+1. [Interface Overview & Global Queue Health](#1-interface-overview--global-queue-health)
 2. [Quick-Start Procedures](#2-quick-start-procedures)
-   - [Procedure A: Generate a Single Clip or Batch Matrix](#procedure-a-generate-a-single-clip-or-batch-matrix)
-   - [Procedure B: Produce a 15s Silent Reel + ElevenLabs Farsi Cue Sheet](#procedure-b-produce-a-15s-silent-reel--elevenlabs-farsi-cue-sheet)
+   - [Procedure A: Discover Server Models, Smoke-Test a Template & Run a Batch Matrix](#procedure-a-discover-server-models-smoke-test-a-template--run-a-batch-matrix)
+   - [Procedure B: Produce a 15s Silent Reel + ElevenLabs Farsi Cue Sheet (Reel Factory)](#procedure-b-produce-a-15s-silent-reel--elevenlabs-farsi-cue-sheet-reel-factory)
    - [Procedure C: Bulk-Import a Catalog CSV & Queue an Overnight Batch](#procedure-c-bulk-import-a-catalog-csv--queue-an-overnight-batch)
+   - [Procedure D: Storyboard, Triage Dailies & Cut an NLE Film Sequence (Film Studio)](#procedure-d-storyboard-triage-dailies--cut-an-nle-film-sequence-film-studio)
 3. [Page-by-Page UI Reference](#3-page-by-page-ui-reference)
-   - [3.1 Templates (`/templates`)](#31-templates-templates)
+   - [3.1 Templates, Server Discovery & Smoke Tests (`/templates`)](#31-templates-server-discovery--smoke-tests-templates)
    - [3.2 Asset Library (`/library`)](#32-asset-library-library)
    - [3.3 Batch & Job Composer (`/compose`)](#33-batch--job-composer-compose)
-   - [3.4 GPU Queue (`/queue`)](#34-gpu-queue-queue)
-   - [3.5 Gallery & Theatre Triage (`/gallery`)](#35-gallery--theatre-triage-gallery)
+   - [3.4 GPU Queue & Auto-Pause Recovery (`/queue`)](#34-gpu-queue--auto-pause-recovery-queue)
+   - [3.5 Gallery, Screening Room & 2-Up A/B Compare (`/gallery`)](#35-gallery-screening-room--2-up-ab-compare-gallery)
    - [3.6 Material Kits (`/material-kits`)](#36-material-kits-material-kits)
    - [3.7 Reels Storyboard & Cue Sheets (`/reels` & `/reels/:id`)](#37-reels-storyboard--cue-sheets-reels--reelsid)
-   - [3.8 Scene Boards (`/scene-boards` & `/scene-boards/:id`)](#38-scene-boards-scene-boards--scene-boardsid)
-   - [3.9 Film Sequences (`/sequences` & `/sequences/:id`)](#39-film-sequences-sequences--sequencesid)
+   - [3.8 Scene Boards, Beat Sheets & Dailies Triage (`/scene-boards` & `/scene-boards/:id`)](#38-scene-boards-beat-sheets--dailies-triage-scene-boards--scene-boardsid)
+   - [3.9 Film Sequences & Rough-Cut Workstation (`/sequences` & `/sequences/:id`)](#39-film-sequences--rough-cut-workstation-sequences--sequencesid)
 4. [Reference: 12 Shot Archetypes & 5 Reel Recipes](#4-reference-12-shot-archetypes--5-reel-recipes)
 5. [Reference: Bulk CSV Import Format](#5-reference-bulk-csv-import-format)
 6. [Troubleshooting & Operational Tips](#6-troubleshooting--operational-tips)
+7. [Dynamic Taxonomies (`/taxonomies`)](#7-dynamic-taxonomies-taxonomies)
 
 ---
 
-## 1. Interface Overview & Global Controls
+## 1. Interface Overview & Global Queue Health
 
-The persistent top navigation bar appears on every page:
+The persistent top navigation shell appears on every page:
 
-- **Brand & Mode Badge:** `◆ ComfyOrchestrator` plus the server mode badge (e.g. `CoLocated`).
+- **Brand & Mode Badge:** `◆ ComfyOrchestrator` plus the connected server mode badge (e.g., `CoLocated` or `Mock`).
 - **Workspace Switcher & Pinned Navigation:**
   - **Studio** (`Compose`, `Library`, `Templates`, `Taxonomies`)
   - **Reel Factory** (`Material Kits`, `Reels`)
   - **Film Studio** (`Scene Boards`, `Sequences`)
-  - **Pinned 1-Click Links:** **Gallery** (`/gallery`) and **Queue** (`/queue`) remain visible across every workspace. On narrow viewports (`≤ 960px`), use the `☰` menu button to expand navigation.
+  - **Pinned 1-Click Links:** **Gallery** (`/gallery`) and **Queue** (`/queue`) stay accessible across every workspace. On viewports `≤ 960px`, click `☰` to expand navigation.
 - **Server Status & Live Progress Pill (top-right):**
   - **Connection State:** `● Connected` (green), `● Degraded` / `● Unknown` (amber), or `● Disconnected` (red).
-  - **Latency & VRAM Readout:** Displays round-trip ping (ms) and GPU free/total VRAM (e.g. `10.5/12 GB free`).
-  - **Live Job Pill:** When a job is executing, displays `Running · <pct>% · ETA <time>` and links directly to `/queue`.
-  - **Paused Badge:** Appears whenever the GPU queue is paused.
-  - **Free VRAM Button:** Calls ComfyUI to unload cached models and free GPU memory without stopping the orchestrator.
-- **Live Alerts, Toasts & Confirmations:**
-  - **Alerts Banner:** Appears below the top bar for OOM warnings, queue auto-pauses, or worker alerts.
-  - **Toast Stack:** Shows non-blocking confirmations, errors, and 5-second **Undo** actions (e.g., after removing a shot from a sequence timeline).
-  - **Confirmation Dialogs:** Permanent destructive actions (clearing pending queue, deleting kits, reels, scenes, sequences, assets, or discarding unsaved edits) require explicit confirmation.
+  - **Latency & VRAM Readout:** Displays round-trip ping (ms) and free/total GPU VRAM (e.g., `10.5/12 GB free`).
+  - **Live Job Pill:** While rendering, displays `Running · <pct>% · ETA <time>` and links straight to `/queue`.
+  - **Free VRAM Button:** Tells ComfyUI to unload cached models and reclaim GPU memory without stopping the queue service.
+- **Global Queue Health & Recovery Banner:**
+  - Whenever the queue is paused—especially after **auto-pausing on consecutive GPU/node failures**—a global diagnostic banner appears across `/scene-boards`, `/sequences`, `/queue`, and Studio pages.
+  - Displays the exact **root cause** (failed workflow template, shot code, failure category, and ComfyUI error summary) along with one-click recovery buttons:
+    - **Retry Failed & Resume:** Re-queues the failed job, resets the failure streak counter, and resumes execution in one click.
+    - **Resume Only:** Unpauses the queue and resets the failure streak without re-running the failed job.
+    - **Inspect in Queue:** Jumps directly to `/queue` filtered to inspect full job diagnostics.
+- **Toasts & Confirmations:**
+  - **Toast Stack:** Non-blocking confirmations, errors, and 5-second **Undo** actions (e.g., after removing a shot from a sequence timeline).
+  - **Confirmation Dialogs:** Permanent destructive actions (clearing pending queue, deleting kits/reels/scenes/sequences/assets, or discarding unsaved edits) require explicit confirmation.
 
 ---
 
 ## 2. Quick-Start Procedures
 
-### Procedure A: Generate a Single Clip or Batch Matrix
-1. **Ensure a template is active:** Open **Templates** (`/templates`), drop or load your **Workflow API JSON** and **Descriptor JSON** `.json` files (or paste JSON), click **Validate**, then click **Import & Activate** (or click **Use in Compose →** on an active template).
-2. *(Optional for Image-to-Video)* **Upload assets:** Open **Library** (`/library`) and click **Upload Files** (or drag and drop files onto the dropzone).
+### Procedure A: Discover Server Models, Smoke-Test a Template & Run a Batch Matrix
+1. **Inspect your connected ComfyUI server:** Open **Templates** (`/templates`) and click **Discover Connected Server** to view installed pipelines (`MiniMax H3`, `Wan 2.1/2.2`, `LTX-Video`, `Flux`, `SDXL`), UNETs, CLIPs, VAEs, LoRAs, and samplers reported live by ComfyUI.
+2. **Import & verify a workflow template:**
+   - Drop or load your ComfyUI **API-format Workflow JSON** and **Descriptor JSON** (or build bindings with the visual workbench), click **Validate**, and click **Import & Activate**.
+   - On the saved Template Card, click **Check Server** to verify node classes, dynamic combo shapes, and exact model filenames, then click **▶ Smoke Test (4-step)** to run a fast, low-step front-of-queue test render. Watch the inline preview directly on the Template Card (smoke-test renders are automatically archived so they never clutter your Gallery Inbox).
 3. **Compose jobs:** Open **Compose** (`/compose`):
-   - Choose **Batch Matrix** (multiple prompts × seeds × input assets) or **Single Job**. Your draft prompt, template, presets, and bound assets persist if you switch tabs.
-   - Select your **Workflow Template** from the dropdown.
-   - Enter your prompt(s) — in **Batch Matrix** mode, put one prompt variation per line. Use **Cinematography Preset Packs** (`Expand Prompt × Presets` with one-click **Undo Expansion**).
-   - Adjust template parameters (steps, resolution, duration, seed mode).
-   - If the template has **Input Asset Slots** (e.g., `start_image`), drag assets from the right panel (or from disk) into the slot, or click compatible `+ <slot>` buttons.
-   - In Batch Matrix mode, the **Queue Batch (N jobs · ~Xm)** button meters job count and estimated GPU time live (or click **Preview Matrix** for server-side warnings), then click **Queue Batch** (or **Queue Job** in Single Job mode).
-4. **Watch progress:** Watch the live progress pill in the top bar or open **Queue** (`/queue`) to see real-time step progress (`Step X / Y (%) · ETA ~Xm Ys`), collapsible batch groups, drag-reorder pending jobs, or pause/cancel.
-5. **Review output:** Open **Gallery** (`/gallery`), click any clip to open the shared Theatre modal, and use keyboard shortcuts (`s` Star, `a` Approve, `x` Archive, `Shift+←/→` step ±0.1s, `Ctrl/Cmd+S` save metadata) to shortlist your best takes.
+   - Choose **Batch Matrix** (prompts × seeds × input assets) or **Single Job**.
+   - Pick your verified **Workflow Template**, enter one prompt variation per line, and optionally apply **Cinematography Preset Packs** (`Expand Prompt × Presets` with 1-click **Undo Expansion**).
+   - Drag reference media into **Input Asset Slots** if using I2V/R2V, check the live **Queue Batch (N jobs · ~Xm)** meter, and click **Queue Batch**.
+4. **Monitor & triage:** Track real-time step progress and ETA in the topbar or `/queue`, then review completed clips in **Gallery** (`/gallery`).
 
 ---
 
-### Procedure B: Produce a 15s Silent Reel + ElevenLabs Farsi Cue Sheet
-1. **Create a Material Kit:** Open **Material Kits** (`/material-kits`), click **+ New Material Kit** to open the slide-over drawer, and fill out:
-   - **Product Name (EN)** (used in English ComfyUI video prompts, e.g., `Calacatta Gold Quartz`).
-   - **Product Name (FA)** (used in Farsi voiceover cue sheets and captions, e.g., `کوارتز کالاکاتا گلد`, `dir="auto"`).
-   - **Category** (`Glass`, `StoneAndMarble`, `WoodAndFluted`, `WallPanel`, `Flooring`, `MetalAndHardware`, `FabricAndAcoustic`, `Other`).
-   - **Preferred Recipe** (`discovery`, `durability`, `transformation`, `architect-spec`, `luxury-rapid`).
-   - **Semantic Farsi Claims** (optional, one short phrase each): **Hook Claim**, **Durability Claim**, **Use-Case Claim**, **Luxury Claim**, **Comparison Claim**, plus **Selling Points** (one per line) and **CTA (FA)**.
-   - Click **Create Kit**.
-2. **Upload Showroom Photos (Recommended for I2V Realism):**
-   - On the kit card, choose the target archetype in the **Suggested archetype** dropdown (e.g., `HookMacro — Macro Texture`, `HeroLuxury — Luxury Interior`) and upload a showroom photo via the file picker.
-   - Archetype pills with a matching showroom photo display a blue **`I2V`** badge.
-3. **Generate Missing Archetype Clips:**
-   - In the **Material Kits** header, select your **T2V Template** (required) and optionally an **I2V Template** (when selected, archetypes with showroom photos automatically bind to their photo for Image-to-Video; others fall back to T2V).
-   - Select the desired recipe on the kit card and click **Queue Missing Shots**.
-   - Wait for the clips to complete on **Queue** (`/queue`). As clips finish, the kit's 12-archetype pill bar turns green (`ready`) and increments its clip count.
-4. **Auto-Draft the Storyboard:**
-   - On the kit card, click **Auto-Draft 15s Reel**. You are taken directly to `/reels/:id` with 6 recipe-ordered slots populated from your kit's clips.
-5. **Refine, Upscale, & Assemble:**
-   - Reorder slots with `◀` / `▶`, click **Swap** to open the visual **Clip Picker** modal, click **Preview** on a slot poster to scrub inline and click **Set In** / **Set Out** to capture trims, or edit **Start (s)** / **End (s)** and **Visual Cue Override** directly.
-   - *(Optional AI Upscale)* Click **Settings** in the header, select an upscaler workflow in **Upscale template**, and click **Upscale Shortlisted Clips**. Slot badges update from `Raw` → `Upscaling…` → `HD Upscaled` as each clip completes.
-   - Keep **Prefer Upscaled** checked and click **Assemble Silent MP4**.
-6. **Export:**
-   - Preview the silent `1080×1920` MP4 in the **Assembled Silent Reel** player or click **Download MP4**.
-   - Review the **ElevenLabs Farsi Cue Sheet** timecodes and click **Copy Prompt** to paste the `<break time="0.2s" />`-annotated narration prompt straight into ElevenLabs.
+### Procedure B: Produce a 15s Silent Reel + ElevenLabs Farsi Cue Sheet (Reel Factory)
+1. **Create a Material Kit:** Open **Material Kits** (`/material-kits`), click **+ New Material Kit**, and enter **Product Name (EN)**, **Product Name (FA)** (`dir="auto"`), **Category**, **Preferred Recipe**, optional **Semantic Farsi Claims** (`Hook`, `Durability`, `Use-Case`, `Luxury`, `Comparison`), **Selling Points**, and **CTA (FA)**.
+2. **Upload Showroom Photos (Recommended for I2V Realism):** Pick the target archetype on the kit card and upload a showroom photo; ready archetypes display a blue **`I2V`** badge.
+3. **Generate Missing Archetype Clips:** Select your **T2V Template** (and optional **I2V Template**) in the header, choose a recipe, and click **Queue Missing Shots**.
+4. **Auto-Draft, Refine & Assemble:** Click **Auto-Draft 15s Reel** to open `/reels/:id` with 6 populated slots. Trim or swap clips, optionally run **Settings → Upscale Shortlisted Clips**, and click **Assemble Silent MP4**.
+5. **Deliver:** Download the silent `1080×1920` MP4 and click **Copy Prompt** on the **ElevenLabs Farsi Cue Sheet** to paste the timecoded narration script directly into ElevenLabs.
 
 ---
 
 ### Procedure C: Bulk-Import a Catalog CSV & Queue an Overnight Batch
-1. Open **Material Kits** (`/material-kits`) and click **Import CSV**.
-2. Click **Download CSV Template** (UTF-8 with BOM, opens cleanly in Excel) to get the exact column headers and 3 sample rows.
-3. Fill in your product catalog (up to hundreds of products) and upload the `.csv` file via the file input in the **Import Material Kits from CSV** modal. Existing kits matching by `Slug` are updated idempotently; new rows are created.
-4. Select your **T2V Template** (and optional **I2V Template**) in the header.
-5. Tick the checkboxes next to the Material Kits you want to run overnight. The **Overnight Batch** toolbar appears showing the estimated RTX 3080 Ti runtime (`~2.4m` per clip).
-6. Set **Max Jobs Cap** (1–500) to limit total GPU jobs, then click **Queue Overnight Batch**.
+1. Open **Material Kits** (`/material-kits`) → **Import CSV** → **Download CSV Template** (UTF-8 with BOM for Excel).
+2. Populate your catalog rows and upload the `.csv` file (existing kits matching by `Slug` update idempotently).
+3. Select **T2V** / **I2V** templates, tick the kits to run, set **Max Jobs Cap** (1–500) on the **Overnight Batch** bar, and click **Queue Overnight Batch**.
+
+---
+
+### Procedure D: Storyboard, Triage Dailies & Cut an NLE Film Sequence (Film Studio)
+1. **Create a Scene Board:** Open **Scene Boards** (`/scene-boards`), click **+ New Scene**, and choose your **Scene #** (e.g., `SC04`), **Aspect Profile** (`9:16` Vertical, `16:9` HD, `2.39:1` CinemaScope, or `1.85:1` Flat), **Target FPS** (`24` or `30`), **Title**, **Synopsis**, and optional location/palette notes.
+2. **Lock Continuity in the Lookbook Strip:** Add recurring `Character`, `Location`, `Prop`, or `LightingRig` subjects (uploading a reference image, picking an existing scene asset, or clicking **Reuse from Another Scene** to clone a character/location in one click).
+3. **Break Down Shots in the Beat Sheet:**
+   - Click **Expand Full Beat Sheet** on the composer bar.
+   - Paste your multi-line shot list (or `|`-separated beats) and click **Split Script Lines into Beats**—shots are automatically numbered `SC04_010`, `SC04_020`, `SC04_030` (`+10` steps so insert shots like `SC04_015` fit cleanly later).
+   - Toggle multiple **Lookbooks** (e.g., Character + Location) and **Cinematography** chips per beat, choose seed count (`×2` or `×3` for variations), and click **Queue Beat Sheet**.
+   - *(Optional)* Click **⬆ Import External Take** in the scene header to drop external camera plates, Blender playblasts, or reference renders directly into a shot lane.
+4. **Watch Live Lanes & Triage Dailies:**
+   - Dashed aspect-aware **Rendering** placeholder cards appear inside each ascending shot lane (`SC04_010` → `SC04_020` → …) with live step progress and ETA, turning into playable take cards as they finish.
+   - Click any shot with multiple variations and press **`c`** (or click **⊞ Compare A/B**) to play Take A and Take B side-by-side in lockstep and pick the winner (`✓ Pick A` / `✓ Pick B`).
+   - Use **`Shift+Click`** on take checkboxes to range-select across lanes and bulk-approve via the sticky **Bulk Toolbar**.
+5. **Cut & Preview Your Sequence:**
+   - Click **Cut Sequence from Scene ↗** to open the smart preview drawer: shots appear in ascending story order with the best `Approved` (or `Starred`) take pre-selected and any unapproved shots flagged. Click **Create Rough Cut →**.
+   - On `/sequences/:id`, press **`Space`** in the top **Program Monitor** for **Instant Rough Cut** playback across mixed stills and trimmed video clips—no FFmpeg wait required.
+   - Drag clips to reorder or drag left/right clip edges on the **Magnetic Timeline** to fine-tune trims, swap alternate takes from the right-hand **Clip Inspector**, then click **Assemble Animatic MP4** or export **`.OTIO`** / **`.EDL`** directly into DaVinci Resolve or Premiere Pro.
 
 ---
 
 ## 3. Page-by-Page UI Reference
 
-### 3.1 Templates (`/templates`)
-Manage declarative ComfyUI workflow templates without hardcoding node IDs:
-- **Workflow API JSON & Descriptor JSON:** Paste JSON directly or drag-and-drop / load `.json` files via **Drop / Load .json**.
-- **Actions:**
-  - **Validate:** Checks JSON syntax, node IDs, and binding targets before saving.
-  - **Import & Activate:** Saves the template version and marks it active for **Compose**, **Material Kits**, and **Reels**.
-  - **Dry-Run Diff:** Previews the exact node parameter writes produced by default bindings.
-  - **Check Server:** Verifies that the connected ComfyUI server has the nodes/models required by the template.
-  - **Activate / Deactivate:** Toggle `IsActive` per template without affecting queued jobs; inactive templates show an `Inactive` badge and are hidden from **Compose** and **Material Kits** until reactivated.
-  - **Bindings Summary & Use in Compose →:** Expand **Bindings Summary** to inspect `prompt`, `seed`, `media`, and parameter bindings, or click **Use in Compose →** (when active) to jump to `/compose` with that template preselected.
+### 3.1 Templates, Server Discovery & Smoke Tests (`/templates`)
+Manage declarative ComfyUI workflow templates with live server verification:
+- **Discover Connected Server Wizard:** Reads `/object_info` from the active ComfyUI server to list detected model architectures (`MiniMax H3`, `Wan 2.1/2.2`, `LTX-Video`, `Flux`, `SDXL`), installed UNETs, CLIPs, VAEs, Checkpoints, LoRAs, and sampler/scheduler options so you can confirm model filenames before importing.
+- **Trust Badges:** Each saved template displays clear provenance badges (`Mock Fixture` vs. `Live Workflow`, `Active` / `Inactive`, and `Server Verified` or `Incompatible` after checking).
+- **Deep `Check Server` Diagnostics:** Validates not only node classes (`missingClasses`), but also required node inputs (`missingInputs`), modern ComfyUI V3 dynamic combo input shapes, and exact model filenames (`missingModels`) against the connected server.
+- **1-Click `▶ Smoke Test (4-step)`:** Schedules a non-destructive, low-step (`4` steps, minimum frames) validation job at the front of the pending queue **without altering your saved template JSON** or interrupting a running GPU render. Once finished, an inline preview renders right inside the Template Card while storing the test clip under `Archived` (`smoke-test` tag) so your Gallery `Inbox` stays clean.
+- **Import, Dry-Run & Visual Builder:** Drag-and-drop `.json` files, inspect **Dry-Run Diff** parameter writes, toggle **Activate / Deactivate**, and jump straight to `/compose` via **Use in Compose →**.
 
 ### 3.2 Asset Library (`/library`)
-Central store for reusable input images, videos, and extracted frames:
-- **Filters:** Filter by **All Types** / **Images** / **Videos** / **Audio** and search by filename (`250ms` debounced).
-- **Upload:** Click **Upload Files** (multi-file) or drag and drop files onto the dashed dropzone. Uploads are deduplicated by SHA-256.
-- **Delete:** Prompts for confirmation before permanently removing an asset.
+Central store for reusable input images, motion-reference videos, and extracted frames:
+- Filter by **All Types** / **Images** / **Videos** / **Audio** and search by filename (`250ms` debounced).
+- Multi-file upload or drag-and-drop with automatic SHA-256 deduplication and confirmation-gated deletion.
 
 ### 3.3 Batch & Job Composer (`/compose`)
-- **Persistent Draft State:** Prompt text, selected template, presets, seed config, and bound asset slots persist in `ComposeDraftService` when navigating to other tabs.
-- **Mode Toggle:** Switch between **Batch Matrix** (Cartesian product of prompts × seeds × assets) and **Single Job**.
-- **Cinematography Preset Packs:** Expand presets, toggle modifiers, click **Expand Prompt × Presets**, and revert anytime with **Undo Expansion**.
-- **Dynamic Parameter Form:** Renders inputs from the template's Descriptor JSON (sliders/numbers with min/max/step, dropdowns for enums, checkboxes for booleans, and **Random N** or **Fixed list** seed modes in Batch Matrix mode).
-- **Input Asset Slots:** Accepts drag-and-drop from the right-hand **Asset Drawer** or from disk; incompatible asset types are automatically disabled per slot. Navigating with `?startAssetId=...` auto-selects an I2V/media-binding template.
-- **Live Batch Metering:** **Queue Batch (N jobs · ~Xm)** displays live job count and estimated GPU runtime (with a warning badge when `N > 20`); **Preview Matrix** shows server-side warnings.
+- **Persistent Draft State:** Prompt lines, selected template, presets, seed modes, and bound asset slots persist across tab switches.
+- **Cinematography Preset Packs:** Categorized chips (`Framing & Lens`, `Camera Movement`, `Lighting & Film Stock`, `Custom`) with hover camera metadata, custom preset manager (create/edit/delete/JSON export & import), and **Expand Prompt × Presets** + **Undo Expansion**.
+- **Scene Context Preservation:** Promoting a still (`Animate (I2V)` or Theatre `Use in Compose →`) carries `sceneBoardId`, `shotCode`, and `lookbookSubjectId` into `/compose` so generated I2V clips land straight back in the right shot lane on your Scene Board.
 
-### 3.4 GPU Queue (`/queue`)
-Live execution control backed by SignalR:
-- **Toolbar:** Displays queue state (`Running` or `Paused` + pause reason), **Pause Queue** / **Resume Queue**, and **Clear Pending** (confirmation-gated).
-- **Active Job Card:** Shows the currently executing job, attempt count (`Attempt X/Y`), seed, live step progress bar (`Step X / Y (%) · ETA ~Xm Ys`), and **Cancel**.
-- **Pending List:** Consecutive jobs sharing a `batchId` are grouped under collapsible **Batch · N remaining** headers while preserving drag-and-drop (`⋮⋮`) reordering across the queue.
-- **History List:** Shows `Completed`, `Failed` (with `failureKind` and error details), and `Cancelled` jobs, with a **Failed only** filter toggle, **Retry All Failed** (confirmation-gated server-side batch retry via `POST /api/jobs/retry-failed`), and per-job **Retry** / **Delete**.
+### 3.4 GPU Queue & Auto-Pause Recovery (`/queue`)
+- **Toolbar & Recovery Banner:** Shows queue state (`Running` or `Paused` + root-cause banner), **Retry Failed & Resume**, **Pause / Resume Queue**, and confirmation-gated **Clear Pending**.
+- **Active Job Card:** Real-time step progress bar (`Step X / Y (%) · ETA ~Xm Ys`), attempt counter, seed, and **Cancel**.
+- **Pending & History Lists:** Collapsible **Batch · N remaining** groups with drag-and-drop (`⋮⋮`) priority reordering, **Failed only** history filter, and server-side **Retry All Failed**.
 
-### 3.5 Gallery & Shared Theatre Triage (`/gallery`)
-- **Status Tabs:** 1-click triage tabs for `All`, `Inbox`, `Starred`, `Approved`, `Published`, or `Archived` (with live counts).
-- **Compact Filter Bar & Active Chips:** Search prompts/notes, toggle **Media Type** (`All | Video | Still`), and open **Filters (N)** popover for **Tag**, **Collection**, **Material Kit**, **Scene Board**, **Shot Archetype**, **Card Aspect**, and inline **+ Collection** creation. Active popover filters appear as removable chips with **Clear all**.
-- **Bulk Selection:** Check multiple clip cards to bulk-**Star**, **Approve**, or **Archive**.
-- **Shared Theatre Modal (`Gallery` & `Scene Boards`):** Click any clip card to open full-screen playback with:
-  - **Triage & Workflow Loops:** Star, Approve, Publish, Archive, Undo, **Re-run New Seed**, **Extract Frame**, **Promote to I2V Asset**, and **Send to Sequence** (appends directly to a chosen Film Sequence).
-  - **Unified Metadata Save & Dirty Guard:** Edit Tags, Note/URL, Material Kit, Shot Archetype, Visual Cue, Scene Board, and Shot Code in one form with a sticky **Save Metadata (Ctrl+S)** button and unsaved-changes confirmation before stepping or closing.
-  - **Provenance Panel:** Displays template key/version, seed, prompt, parent clip ID (if rerun), and expandable **Frozen Workflow JSON**.
+### 3.5 Gallery, Screening Room & 2-Up A/B Compare (`/gallery`)
+- **Status Tabs & Aspect-Aware Cards:** Triage across `All`, `Inbox`, `Starred`, `Approved`, `Published`, and `Archived` with `Card Aspect` framing (`Auto`, `9:16`, `16:9`, `2.39:1`, `1.85:1`, `1:1`) that preserves vertical and scope compositions without awkward cropping.
+- **Screening Room (`ClipTheatreComponent`):** Shared across `/gallery` and `/scene-boards`, featuring:
+  - **Shuttle & Frame Step Bar:** `-1f` / `+1f` frame-accurate stepping (`Shift+←/→`), `0.5×` / `1×` / `2×` playback rate buttons (or press `l` to cycle shuttle speeds).
+  - **Shot Version Stack Strip:** When viewing a take that shares a `Shot Code` with other takes, a bottom version bar (`v1 · Inbox`, `v2 · Approved`, …) lets you flip between takes instantly or launch **⊞ Compare A/B (`c`)**.
+  - **2-Up Lockstep A/B Compare (`ClipAbCompareComponent`):** Side-by-side synchronized playback (`Space` plays/pauses both panes together, shared scrubber seeks both in lockstep). Click **✓ Pick A (Approve)** (key `1`) or **✓ Pick B (Approve)** (key `2`), with an optional **Archive non-selected take on pick** checkbox.
+  - **Domain-Aware Inspector:** Automatically prioritizes **Film Scene Board & Shot Code** when opened on Film Studio clips (collapsing Reel Factory fields into a secondary drawer) and prioritizes **Material Kit & Archetype** in Reel Factory.
 
-#### Shared Theatre Keyboard Shortcuts
+#### Screening Room & A/B Compare Keyboard Shortcuts
 | Key | Action |
 |---|---|
-| `j` or `→` | Next clip |
-| `k` or `←` | Previous clip |
-| `Shift` + `←` / `→` | Step video playback `±0.1s` (pauses playback) |
-| `Space` | Play / Pause video |
-| `Ctrl/Cmd` + `s` | Save all clip metadata |
-| `s` | Mark **Starred** |
-| `a` | Mark **Approved** |
-| `p` | Mark **Published** |
-| `x` | Mark **Archived** |
-| `i` | Move back to **Inbox** |
+| `Space` | Play / Pause video (or both panes in 2-up A/B Compare) |
+| `j` or `→` / `k` or `←` | Next / Previous take |
+| `l` | Cycle shuttle speed (`1×` → `1.5×` → `2×` → `0.5×`) |
+| `Shift` + `←` / `→` | Step `±1` exact frame (`1 / fps`) |
+| `c` | Open **2-Up A/B Take Comparison** |
+| `1` / `2` *(in A/B Compare)* | Approve Take A / Approve Take B |
+| `a` / `s` / `p` / `x` / `i` | Mark **Approved** / **Starred** / **Published** / **Archived** / **Inbox** |
 | `z` | Undo last status change |
-| `r` | **Re-run** with a new seed |
-| `f` | **Extract Frame** to Library |
-| `?` | Toggle keyboard shortcut help |
-| `Esc` | Close Theatre modal |
+| `r` / `f` | **Re-run** with new seed / **Extract Frame** to Library |
+| `Ctrl/Cmd` + `S` | Save metadata changes |
+| `?` / `Esc` | Toggle shortcut help / Close modal |
 
 ### 3.6 Material Kits (`/material-kits`)
-- **Slide-Over Create / Edit Drawer:** Click **+ New Material Kit** (or **Edit** on a kit card) to configure English/Farsi names (`dir="auto"`), Category, Preferred Recipe, 5 Semantic Farsi Claims, Selling Points, and CTA.
-- **Filter Bar & Legend:** Search kits by EN/FA name or slug, filter by **Category** or **Readiness** (`All Readiness`, `Missing Shots`, `Reel Ready`), and view the inline legend for archetype pill states (`Required by recipe`, `Clip ready`, `I2V photo bound`).
-- **Header Controls:** **Import CSV**, **T2V Template** (filtered to non-I2V templates), and **I2V Template** (filtered to `i2v` templates).
-- **Overnight Batch Bar:** Appears when ≥ 1 kit checkbox is ticked; lets you cap **Max Jobs** (1–500), shows estimated RTX 3080 Ti hours, and queues via **Queue Overnight Batch**.
-- **Kit Cards:** 12-archetype readiness bar, showroom photo uploader, recipe picker, **Queue Missing Shots**, and **Auto-Draft 15s Reel**.
+Bilingual EN/FA interior-design material catalog with slide-over Create/Edit drawer, EN/FA search, Category & Readiness filters, 12-archetype coverage bar, showroom photo I2V uploader, UTF-8 CSV bulk importer, and **Overnight Batch** scheduler.
 
 ### 3.7 Reels Storyboard & Cue Sheets (`/reels` & `/reels/:id`)
-- **Left Sidebar (Reel Drafts):** Lists all Reel drafts with title, status (`Draft`, `Assembling`, `Ready`, `Failed`), slot count, and duration. Switching drafts prompts if there are **Unsaved changes**.
-- **Header & Settings Bar:** Primary actions (**Save Slots**, **Assemble Silent MP4**, **Delete**) stay visible; click **Settings** to access **New Draft w/ Recipe**, **Upscale template**, **Upscale Shortlisted Clips**, and **Prefer Upscaled**.
-- **Storyboard Strip (6 Slots):** Reorder with `◀` / `▶`, click **Swap** for the cursor-paged visual **Clip Picker** modal (`Load more` for large catalogs), click **Preview** on a slot poster for inline `<video>` playback with **Set In** / **Set Out** trim capture, or edit trims and **Visual Cue Override** (`dir="auto"`).
-- **Output Grid (when Ready):** Silent `1080×1920` MP4 player + **Download Silent MP4**, and `dir="auto"` **ElevenLabs Farsi Cue Sheet** with **Copy ElevenLabs Prompt**.
+6-slot vertical (`9:16`) Reel editor with inline slot preview & `Set In`/`Set Out` trim capture, selective **Upscale Shortlisted Clips**, silent `1080×1920` 30fps MP4 assembly, and `dir="auto"` ElevenLabs Farsi voiceover cue sheet.
 
-### 3.8 Scene Boards (`/scene-boards` & `/scene-boards/:id`)
-- **Slide-Over Drawer & Scenes List:** Click **+ New Scene** to create a scene board (`SC01`, aspect profile, time of day, synopsis).
-- **Lookbook Subjects:** Add `Character`, `Location`, `Prop`, or `LightingRig` prompt anchors with optional reference images.
-- **Shot & Mood-Board Exploration:** Enter shot prompts, expand all presets via **Show all (N)**, and queue T2I/T2V/I2V explorations.
-- **Mood Board Grid:** Click any generated still or video take to open the shared **Theatre** modal for triage, frame extraction, or **Send to Sequence**.
+### 3.8 Scene Boards, Beat Sheets & Dailies Triage (`/scene-boards` & `/scene-boards/:id`)
+Visual pre-visualization workbench for scenes, continuity references, and dailies:
+- **Rich Scene Header:** Displays scene number/title, aspect profile (`9:16`, `16:9`, `2.39:1`, `1.85:1`), target FPS, time of day, location & palette chips, clickable pills for linked Film Sequences, **⬆ Import External Take**, **Cut Sequence from Scene ↗**, and **Edit Scene**.
+- **Visual Lookbook Strip:** Horizontal reference cards (`Character`, `Location`, `Prop`, `LightingRig`) with thumbnail, prompt anchor preview, inline **Edit**, **Use in Prompt**, **Pick Existing Asset**, and **Reuse from Another Scene** (clones recurring characters/locations across scenes).
+- **Collapsible Beat Bar & Full Beat Sheet:**
+  - Auto-expanded when a scene has `0` takes so you can start generating immediately, and auto-collapsed once dailies exist so the Shot & Take Board stays front-and-center (click the bar header, **Presets (N)**, or **Expand Full Beat Sheet** anytime).
+  - **Quick Mode:** Base Workflow + optional I2V Workflow, Shot Code, Lookbook selector, multi-line prompts with **Auto-number multi-line shots (+10)** toggle, categorized **Cinematography Preset Packs**, and **Live Combined Prompt Preview** showing exact `lookbook anchor + prompt + presets` concatenation.
+  - **Full Beat Sheet Mode:** Paste script lines to **Split Script Lines into Beats**, edit per-row shot codes (`SC01_010`, `SC01_020`, **Auto-Number (+10)**), toggle **multiple Lookbooks** and **Cinematography** chips per shot, set per-beat variation count (`×N`), and click **Queue Beat Sheet**.
+- **Import External Take Modal:** Upload external images or MP4 clips with a Shot Code, initial status (`Approved` default), optional Lookbook link, description, and director note. Imported media is probed via FFprobe and placed directly into your shot lane with an `Imported` badge.
+- **Shot & Take Board:**
+  - Groups takes into **ascending natural story-order lanes** (`SC04_005` → `SC04_010` → `SC04_020` → `SC04_100`, with `Story ↑ | Newest` and `By Shot | Flat Grid` toggles) plus `All | Stills | Video | Approved` filters.
+  - Renders **live dashed Rendering / Queued placeholder cards** inside each shot lane with step progress bars and ETA.
+  - **Aspect Framing & Safe Guides:** Adapts automatically to the board's aspect ratio (with a quick aspect preview override and **Guides** button for 90% action-safe / 80% title-safe overlays).
+  - **Multi-Select & Sticky Bulk Toolbar:** Tick take checkboxes (supports **`Shift+Click`** range selection and **Select All**) to **Approve**, **Star**, **# Auto-Number Shots (+10)**, **⊞ Compare A/B**, **Cut Sequence from Selected ↗**, or **Archive** in one batch. Multi-take lanes also expose 1-click **⊞ Compare A/B** and **Approve Shot (N)** actions.
+  - **Animate (I2V) & Scene Assets Tray:** Image takes feature a 1-click **Animate (I2V)** button that promotes the still to a Scene Asset and opens `/compose` pre-bound with your scene, shot code, and I2V template.
+- **Smart `Cut Sequence from Scene ↗` Drawer:** Previews all shots in ascending story order, automatically picks the best take per shot (`Approved` → `Starred` → latest), warns if any shots lack an approved take (with an **Approved takes only** filter), and creates + opens the rough cut in one click.
 
-### 3.9 Film Sequences (`/sequences` & `/sequences/:id`)
-- **Slide-Over Drawer & Sequence List:** Click **+ New Sequence** to create an animatic timeline (optionally seeded from a Scene Board) with `16:9`, `2.39:1`, `1.85:1`, or `9:16` output profile.
-- **Header, Settings & Dirty Guard:** **Save Timeline**, **Assemble Animatic MP4**, and **Delete** stay in the primary row; **Settings** toggles output profile, scale mode (`Fit / Letterbox` vs `Fill / Crop`), **Burn-In Slate**, **Prefer Upscaled**, and **Upscale Video Shots**. Unsaved changes are guarded on draft switches and route navigation.
-- **Pacing Bar & Timeline Shots:** Proportional **pacing bar** visualizes shot durations at a glance. Click **+ Add Shot** or **Swap** to use the visual **Clip Picker** modal, click **Preview** for inline **Set In** / **Set Out** trimming, reorder with `◀` / `▶`, or remove shots with a 5-second **Undo** toast.
-- **NLE Handoff:** Export `.otio` (Resolve/Premiere), `.edl` (CMX 3600), Shot-List JSON, and assembled Animatic MP4.
+### 3.9 Film Sequences & Rough-Cut Workstation (`/sequences` & `/sequences/:id`)
+An NLE-inspired rough-cut and animatic assembly workspace:
+- **Header & Settings:** Shows linked **`← Scene SCxx`** back-link, output profile/scale/FPS badges, assembly status, **Settings** (`Title`, linked `Scene Board`, `Output Profile`, `Target FPS`, `Fit / Letterbox` vs. `Fill / Crop`, `Burn-In Slate`, `Prefer Upscaled`, and `Upscale Video Shots`), **Save Timeline**, and **Assemble Animatic MP4**. Failed assemblies show a persistent diagnostic error banner.
+- **Top-Left Program Monitor:**
+  - Dynamically framed to the sequence's aspect ratio (`9:16` vertical, `2.39:1` scope, `1.85:1` flat, `16:9` HD) with toggleable **Safe Guides**.
+  - **Instant Rough Cut Mode:** Plays your ordered timeline **immediately in the browser**—seamlessly advancing across concept **Stills** (honoring `Still Hold` duration) and **Video** clips (honoring `Trim In`–`Trim Out` with background next-clip preloading) with live SMPTE non-drop timecode (`HH:MM:SS:FF`), shuttle speed toggle (`1×`/`1.5×`/`2×`/`0.5×`), and **`[I] Set In`** / **`Set Out [O]`** live trim marking.
+  - **Assembled Animatic MP4 Mode:** Automatically activates once FFmpeg assembly reaches `Ready` (and you can toggle back to **Instant Rough Cut** anytime as you keep editing).
+- **Top-Right Contextual Clip Inspector:**
+  - Inspects the currently selected shot: resolution, active duration, source length, **Shot Code**, and **Director Note / Slate Caption**.
+  - **Alternate Takes Switcher:** When the linked Scene Board has multiple takes for the same `Shot Code`, switch takes directly from a dropdown—if you swap in a shorter alternate take, `Trim Out` automatically clamps to a valid duration.
+  - Visual active-trim range bar + frame-accurate **Trim In (s)** / **Trim Out (s)** inputs for video shots, or a **Still Hold Duration (s)** slider for concept stills.
+- **Lower Workspace — Magnetic Timeline & Storyboard Grid:**
+  - **Magnetic Timeline (`V1 SILENT`):** Proportional horizontal track with scrubbable timecode ruler & red playhead, **drag-and-drop shot reordering**, **draggable left/right clip edge handles** for visual trimming/hold resizing, alternate-take badges (`N takes ▾`), and quick `Preview` / `Swap` / `Dup` / `◀` / `▶` / `×` controls (with 5-second **Undo** toast on removal).
+  - **Storyboard Grid Toggle:** Switches the lower deck to a clean, aspect-aware visual card grid without form clutter.
+- **Complete NLE Handoff Bar:**
+  - **Export .OTIO (Absolute):** OpenTimelineIO JSON with `file:///` media URIs for local DaVinci Resolve / Premiere Pro workstations.
+  - **Export .OTIO (Relative):** Portable OpenTimelineIO JSON with relative media paths for shared/team drives.
+  - **Export .EDL (CMX 3600):** Frame-accurate non-drop timecode edit decision list.
+  - **Shot-List JSON** & **Download Animatic MP4**.
+
+#### Film Sequences NLE Keyboard Shortcuts
+| Key | Action |
+|---|---|
+| `Space` | Play / Pause Instant Rough Cut |
+| `k` | Pause playback |
+| `l` | Cycle shuttle speed (`1×` → `1.5×` → `2×` → `0.5×`) |
+| `i` / `o` | Mark **Trim In** / **Trim Out** at current playhead on selected video shot |
+| `←` / `→` | Select previous / next shot on timeline |
+| `Ctrl/Cmd` + `S` | Save timeline |
+| `Esc` | Close open drawer or picker |
 
 ---
 
@@ -241,19 +258,19 @@ Supported columns:
 
 ## 6. Troubleshooting & Operational Tips
 
-- **GPU Out of Memory (OOM):** The queue worker automatically detects ComfyUI OOM errors, requests ComfyUI to free VRAM, and retries up to `MaxOomRetries`. You can also click **Free VRAM** in the top bar anytime.
-- **Queue Auto-Paused:** After consecutive failures (`AutoPauseAfterConsecutiveFailures`), the queue pauses automatically and raises an alert banner so the GPU isn't flooded. Inspect the failed job on **Queue** (`/queue`), fix the template/parameter, click **Retry**, and click **Resume Queue**.
-- **Duplicate-Free Upscaling:** **Upscale Shortlisted Clips** only queues clips whose status is `None` or `Failed` — clicking it again skips clips already `Queued`, `Running`, or `Ready`, and upscaled files are stored separately without cluttering your Gallery with duplicate clips.
-- **Silent Video Guarantee:** Assembled Reels always strip audio (`-an`) and output `1080×1920` `yuv420p` H.264 MP4s ready for Instagram Reels + external ElevenLabs Persian voiceover mixing.
+- **GPU Out of Memory (OOM):** The queue worker automatically detects ComfyUI OOM errors, asks ComfyUI to free VRAM, and retries up to `MaxOomRetries`. You can also click **Free VRAM** in the top bar anytime.
+- **Queue Auto-Paused Banner:** After consecutive failures (`AutoPauseAfterConsecutiveFailures`), the queue pauses automatically and displays the **Global Queue Health Banner** showing the exact workflow, shot code, and ComfyUI error. Fix the workflow/model issue (or run **Check Server** on `/templates`), then click **Retry Failed & Resume** right on the banner.
+- **Smoke-Testing New Workflows Safely:** Before queuing a 10-shot scene batch on a newly imported ComfyUI workflow, click **▶ Smoke Test (4-step)** on `/templates`. It validates end-to-end GPU execution in seconds without modifying your saved step/frame defaults or cluttering your Gallery Inbox.
+- **Duplicate-Free Upscaling:** **Upscale Shortlisted Clips** (`/reels`) and **Upscale Video Shots** (`/sequences`) only queue clips whose upscale status is `None` or `Failed`, attaching the HD file directly to the existing clip without creating duplicate Gallery items.
+- **Silent Video Guarantee:** Both **Reels** (`1080×1920` @ 30fps) and **Film Sequence Animatics** (`16:9`, `2.39:1`, `1.85:1`, `9:16`) always strip audio (`-an`) and output `yuv420p` H.264 MP4s verified by FFprobe.
 - **Persian (Farsi) Encoding:** Always save CSV files as **UTF-8** (or **UTF-8 with BOM** for Excel) so Persian characters render cleanly in Material Kits and ElevenLabs cue sheets.
 
 ---
 
 ## 7. Dynamic Taxonomies (`/taxonomies`)
 
-Under **Studio → Taxonomies**, you can manage creative classifications across both **Reel Factory** and **Film Studio** without touching code:
-- **Shot Archetypes** (`shot-archetype`): Add new video shot types with custom `{name}` / `{cue}` prompt templates, visual cue summaries, Farsi RTL caption stubs, and semantic claim slots.
-- **Material Categories** (`material-category`): Add new interior material verticals with custom texture prompt cues.
-- **Preset Categories** (`preset-category`) & **Lookbook Kinds** (`lookbook-kind`): Extend Film Studio's cinematography preset axes and SceneBoard continuity subject types.
-- **Non-Destructive Defaults & Packs:** System defaults (`IsSystem = true`) can be edited or deactivated (`IsActive = false`) without ever being overwritten on restart. Click **Sync Defaults** (`POST /api/taxonomies/seed-defaults`) to restore any missing system defaults non-destructively, or use **Export JSON** / **Import JSON** (`GET /api/taxonomies/export`, `POST /api/taxonomies/import`) to share taxonomy packs.
-
+Under **Studio → Taxonomies**, manage creative classifications across both **Reel Factory** and **Film Studio** without touching code:
+- **Shot Archetypes** (`shot-archetype`): Add or customize video shot types with `{name}` / `{cue}` prompt templates, visual cue summaries, Farsi RTL caption stubs, and semantic claim slots.
+- **Material Categories** (`material-category`): Add interior material verticals with custom texture prompt cues.
+- **Preset Categories** (`preset-category`) & **Lookbook Kinds** (`lookbook-kind`): Extend Film Studio's cinematography preset axes and Scene Board continuity subject types.
+- **Non-Destructive Defaults & Packs:** System defaults (`IsSystem = true`) can be edited or deactivated (`IsActive = false`) without ever being overwritten on restart. Click **Sync Defaults** to restore missing defaults non-destructively, or use **Export JSON** / **Import JSON** to share taxonomy packs.

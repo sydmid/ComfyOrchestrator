@@ -1,4 +1,6 @@
 using ComfyOrchestrator.Application.Features.SequenceAssembly;
+using ComfyOrchestrator.Domain.Enums;
+using ComfyOrchestrator.Infrastructure.Persistence.Configurations;
 using Shouldly;
 using Xunit;
 
@@ -7,6 +9,20 @@ namespace ComfyOrchestrator.UnitTests;
 [Trait("Category", "Unit")]
 public sealed class AuditRegressionUnitTests
 {
+    [Theory]
+    [InlineData("Succeeded", JobState.Completed)]
+    [InlineData("succeeded", JobState.Completed)]
+    [InlineData("Completed", JobState.Completed)]
+    [InlineData("Pending", JobState.Pending)]
+    [InlineData("Running", JobState.Running)]
+    [InlineData("UnknownGarbage", JobState.Failed)]
+    [InlineData("", JobState.Failed)]
+    public void JobConfiguration_ParseJobState_Tolerates_Legacy_Succeeded_And_Unknown_Values(
+        string raw,
+        JobState expected)
+    {
+        JobConfiguration.ParseJobState(raw).ShouldBe(expected);
+    }
     [Fact]
     public void EscapeDrawtextText_Escapes_Quotes_Colons_Backslashes_And_Percent()
     {

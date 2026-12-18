@@ -18,6 +18,9 @@ public static class QueueEndpoints
         group.MapPost("/resume", async (QueueService svc, CancellationToken ct) =>
             Results.Ok(await svc.ResumeAsync(ct)));
 
+        group.MapPost("/retry-and-resume", async (RetryAndResumeRequest? req, QueueService svc, CancellationToken ct) =>
+            Results.Ok(await svc.RetryAndResumeAsync(req, ct)));
+
         group.MapPost("/reorder", async (ReorderQueueRequest req, QueueService svc, CancellationToken ct) =>
             (await svc.ReorderAsync(req, ct)).ToHttpResult());
 
