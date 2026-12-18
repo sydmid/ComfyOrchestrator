@@ -1,7 +1,10 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/ComfyOrchestrator.Api/ComfyOrchestrator.Api.csproj" />
+    <Project Path="src/ComfyOrchestrator.Application/ComfyOrchestrator.Application.csproj" />
     <Project Path="src/ComfyOrchestrator.Comfy/ComfyOrchestrator.Comfy.csproj" />
+    <Project Path="src/ComfyOrchestrator.Domain/ComfyOrchestrator.Domain.csproj" />
+    <Project Path="src/ComfyOrchestrator.Infrastructure/ComfyOrchestrator.Infrastructure.csproj" />
     <Project Path="src/ComfyOrchestrator.MockComfy/ComfyOrchestrator.MockComfy.csproj" />
   </Folder>
   <Folder Name="/tests/">
