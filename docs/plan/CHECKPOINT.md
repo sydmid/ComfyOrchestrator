@@ -37,8 +37,15 @@
 - [x] **UX-M3** Pro Review & Batch Efficiency (`ClipPickerModalComponent`, inline `Preview` + `Set In`/`Set Out` scrubbing, Sequence pacing bar, shared `ClipTheatreComponent` on Gallery & Scene Boards with `Shift+Arrow` stepping & `Send to Sequence`, Queue ETA + batch grouping + `Retry All Failed`) (`19e9720`)
 - [x] **v1.2 UX APIs** Backend endpoints (`PATCH /api/templates/{id}/active`, `GET /api/clips/paged` with keyset cursor & `AddOutputClipIngestedAtIdIndex` migration, `POST /api/jobs/retry-failed`) + Angular wiring + `V12UxApiIntegrationTests` + `ux-v1.2-api.spec.ts`
 
+### Dynamic Taxonomy & DB-Backed `ReelRecipes` (T1 → T5)
+- [x] **T1** `TaxonomyItem` entity (`(GroupKey, Code)` UQ), `ITaxonomyRegistry` (`TaxonomyRegistryService`), `AddDynamicTaxonomies` migration, and idempotent `TaxonomyBaseFeeder` in `StorageInitializer.cs` (`afef667`)
+- [x] **T2** Migrated `ShotArchetype`, `MaterialCategory`, `PresetCategory`, `LookbookKind` to DB-backed string codes + `ITaxonomyRegistry.ResolveCode` + `/api/taxonomies/*` endpoints (`ee3c8f5`)
+- [x] **T3** Angular `TaxonomyStoreService`, dynamic dropdowns/pills across Reel Factory & Film Studio, and `/taxonomies` manager UI (`00ffd20`)
+- [x] **T4** DB-backed `ReelRecipeEntity` (`AddReelRecipes` migration), idempotent 5-recipe seeding, and `POST/PUT/DELETE /api/reels/recipes` (`00f32d0`)
+- [x] **T5** Playwright E2E (`web/e2e/dynamic-taxonomy.spec.ts`), docs/skill sync, and full regression gate (`3e1385e`)
+
 ## Verified Baseline
-- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → 18/18 UnitTests + 28/28 IntegrationTests passing
+- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → 27/27 UnitTests + 31/31 IntegrationTests passing
 - **Angular:** `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test` → clean (`2/2` unit tests passing)
-- **Playwright E2E:** `npm --prefix web run e2e` → 23/23 tests passing (including `ux-milestone1.spec.ts`, `ux-milestone2.spec.ts`, `ux-milestone3.spec.ts`, `ux-v1.2-api.spec.ts`)
+- **Playwright E2E:** `npm --prefix web run e2e` → 24/24 tests passing (across 13 active spec files)
 - **Repo Hygiene:** `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` → PASSED

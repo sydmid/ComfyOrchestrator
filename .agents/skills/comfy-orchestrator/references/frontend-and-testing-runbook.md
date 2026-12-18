@@ -3,7 +3,7 @@
 ## Angular 21 Studio UI (`web/src/app/`)
 - **Pattern:** Standalone components, `ChangeDetectionStrategy.OnPush`, Angular Signals, no external UI component library, global `:focus-visible` outlines (`styles.scss`), `dir="auto"` RTL support on bilingual EN/FA inputs and Farsi cue sheets.
 - **Core Services & Utilities (`core/`):**
-  - `core/models.ts` — Typed DTOs, `SHOT_ARCHETYPES` (12), `MATERIAL_CATEGORIES` (8), `ReelRecipe`, `MaterialKit`, `ReelDraftDetail`, `SceneBoard`, `FilmSequenceDetail`.
+  - `core/models.ts` — Typed DTOs, `TaxonomyItemDto`, `ReelRecipe`, `MaterialKit`, `ReelDraftDetail`, `SceneBoard`, `FilmSequenceDetail` (live taxonomy options come from `TaxonomyStoreService`).
   - `core/studio-api.service.ts` — Typed `HttpClient` wrapper for `/api/*` (incl. `setTemplateActive`, `getClipsPaged`, `retryFailedJobs`).
   - `core/studio-realtime.service.ts` — `@microsoft/signalr` client on `/hubs/studio` with `seq` gap detection and RxJS subjects (`queueDirty$`, `clipReady$`, `clipUpscaled$`, `reelAssembled$`, `reelFailed$`, `sequenceAssembled$`, `sequenceFailed$`).
   - `core/studio-feedback.service.ts` — Global toast stack (with 5s Undo support), promise-based `confirm()` modal for permanent destructive actions, and `extractError()` helper.
@@ -29,8 +29,8 @@
 
 ## Testing Suites & Conventions
 ### 1. .NET Tests (`dotnet test ComfyOrchestrator.slnx --nologo`)
-- **UnitTests (18):** `JobStateMachineTests.cs`, `PersistenceSchemaTests.cs`, `TemplateBinderTests.cs`, `NleTimelineExporterTests.cs`, `AuditRegressionUnitTests.cs`.
-- **IntegrationTests (28):** `ComfyUiClientContractTests.cs`, `ServerStatusIntegrationTests.cs`, `OrchestratorPipelineTests.cs`, `GalleryAndTriageIntegrationTests.cs`, `MaterialKitIntegrationTests.cs`, `ReelAssemblyIntegrationTests.cs`, `ReelFactoryScaleIntegrationTests.cs`, `SequenceAssemblyAndImageMediaTests.cs`, `PresetsIntegrationTests.cs`, `SceneBoardsIntegrationTests.cs`, `FilmSequenceIntegrationTests.cs`, `AuditRegressionIntegrationTests.cs`, `V12UxApiIntegrationTests.cs`.
+- **UnitTests (27):** `JobStateMachineTests.cs`, `PersistenceSchemaTests.cs`, `TemplateBinderTests.cs`, `NleTimelineExporterTests.cs`, `ArchitectureBoundaryTests.cs`, `TaxonomyBaseFeederTests.cs`, `AuditRegressionUnitTests.cs`.
+- **IntegrationTests (31):** `ComfyUiClientContractTests.cs`, `ContractBaselineTests.cs`, `ServerStatusIntegrationTests.cs`, `OrchestratorPipelineTests.cs`, `GalleryAndTriageIntegrationTests.cs`, `MaterialKitIntegrationTests.cs`, `ReelAssemblyIntegrationTests.cs`, `ReelFactoryScaleIntegrationTests.cs`, `SequenceAssemblyAndImageMediaTests.cs`, `PresetsIntegrationTests.cs`, `SceneBoardsIntegrationTests.cs`, `FilmSequenceIntegrationTests.cs`, `AuditRegressionIntegrationTests.cs`, `V12UxApiIntegrationTests.cs`, `TaxonomyIntegrationTests.cs`.
 - **FFmpeg Subprocess Rule:** When spawning `ffmpeg`/`ffprobe` with `RedirectStandardError = true` or `RedirectStandardOutput = true`, **always** read `StandardError.ReadToEndAsync()` / `StandardOutput.ReadToEndAsync()` concurrently **before** `await proc.WaitForExitAsync()` to prevent pipe-buffer deadlocks.
 
 ### 2. Angular Unit Tests (`npm --prefix web run test`)
@@ -38,7 +38,7 @@
 
 ### 3. Playwright E2E (`web/e2e/`)
 - **Config (`web/playwright.config.ts`):** Uses `channel: 'chrome'` (for H.264 playback, no extra browser download), ignores `live-smoke.spec.ts`, starts isolated MockComfy (`:8191`), API (`:5081`, `ASPNETCORE_ENVIRONMENT=Testing`, `Storage__MediaRoot=web/.e2e-tmp/media`), and Angular (`:4201`).
-- **Specs (23 tests across 12 active spec files):**
+- **Specs (24 tests across 13 active spec files):**
   - `m3-studio.spec.ts` (3 tests: E1–E10 + axe-core a11y)
   - `m4-gallery.spec.ts` (1 test: E11–E16)
   - `video-creation.spec.ts` (1 test: single video creation & Range MP4 delivery)

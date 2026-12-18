@@ -1,6 +1,6 @@
 ---
 name: comfy-orchestrator
-description: Principal architecture and operations guide for ComfyOrchestrator (.NET 10 + Angular 21 + SQLite WAL). Use when modifying the GPU queue worker, ComfyUI HTTP/WS client, workflow template binder, Material Kits, 12 Shot Archetypes, 5 Reel Recipes, FFmpeg 15s silent Reel assembler, ElevenLabs Farsi cue sheets, bulk CSV importer, or running tests/dev sessions.
+description: Principal architecture and operations guide for ComfyOrchestrator (.NET 10 + Angular 21 + SQLite WAL). Use when modifying the GPU queue worker, ComfyUI HTTP/WS client, workflow template binder, dynamic taxonomies & TaxonomyBaseFeeder, Material Kits, Shot Archetypes, Reel Recipes, FFmpeg 15s silent Reel assembler, ElevenLabs Farsi cue sheets, bulk CSV importer, or running tests/dev sessions.
 ---
 
 # ComfyOrchestrator Studio & Reel Factory
@@ -16,10 +16,10 @@ description: Principal architecture and operations guide for ComfyOrchestrator (
 ## Hard Architectural Invariants (Do-Not-Break)
 1. **Depth-1 DB Queue & Idempotent Submit:** `GpuWorker` (`src/ComfyOrchestrator.Infrastructure/Queue/GpuWorker.cs`) claims 1 `Pending` job at a time. **Never** blindly retry `POST /prompt`; reconcile ambiguous failures via `GET /history/{id}` and `GET /queue`.
 2. **Zero Hardcoded Node IDs:** All ComfyUI graphs are frozen API-format JSON + declarative `WorkflowTemplateDescriptor` bindings (`src/ComfyOrchestrator.Application/Features/Templates/TemplateBinder.cs`).
-3. **Additive-Only EF Core Migrations:** Use `dotnet tool run dotnet-ef`. Keep `ShotArchetype` enum values `1..12` (`src/ComfyOrchestrator.Domain/Enums/DomainEnums.cs`) and `MaterialCategory` values stable; new columns on `Assets`, `Jobs`, `OutputClips`, `MaterialKits` (`src/ComfyOrchestrator.Domain/Entities/`) must be nullable or defaulted.
+3. **Additive-Only EF Core Migrations & Dynamic Taxonomies:** Use `dotnet tool run dotnet-ef`. Keep the 12 engine/protocol enums in `src/ComfyOrchestrator.Domain/Enums/DomainEnums.cs` (`JobState`, `JobRunState`, `FailureKind`, `MediaType`, `TemplateKind`, `ClipStatus`, etc.) strictly typed in C#; creative taxonomies (`shot-archetype`, `material-category`, `preset-category`, `lookbook-kind` in `TaxonomyItems`) and `ReelRecipes` are DB-backed and idempotently seeded by `TaxonomyBaseFeeder` (`src/ComfyOrchestrator.Infrastructure/Persistence/TaxonomyBaseFeeder.cs`). New columns on shared tables (`src/ComfyOrchestrator.Domain/Entities/`) must be nullable or defaulted.
 4. **Silent Video Only + Farsi Cue Sheets:** `ReelAssemblerService` (`src/ComfyOrchestrator.Application/Features/Reels/ReelAssemblerService.cs`) strips all audio (`-an`), normalizes to `1080×1920` @ 30fps `yuv420p`, and verifies `0` audio streams via `ffprobe`. `ReelCueSheetGenerator` (`src/ComfyOrchestrator.Application/Features/Reels/ReelCueSheetGenerator.cs`) uses `JavaScriptEncoder.UnsafeRelaxedJsonEscaping` for clean UTF-8 Persian.
 5. **Protect Remote Server & Local Tests:** Never modify `192.168.1.156` or hit it from automated tests. Automated tests use `MockComfy` (`src/ComfyOrchestrator.MockComfy`) + synthetic `lavfi` MP4s (`< 200 KB`), Chromium-only Playwright, and must pass `scripts/check-clean.ps1`.
-6. **API Enum Parsing:** Minimal API request DTOs accept enum fields (`ShotArchetype`, `Category`, `Status`) as `string?` and parse via `Enum.TryParse`.
+6. **API Enum & Taxonomy Parsing:** Minimal API request DTOs accept enum/taxonomy fields as `string?`; engine enums parse via `Enum.TryParse`, while dynamic taxonomy codes (`ShotArchetype`, `Category`, `Kind`) resolve case-insensitively via `ITaxonomyRegistry.ResolveCode` (supporting `Code`, `LegacyName`, and `LegacyIntId`).
 
 ## Essential Commands
 | Task | Command |
@@ -41,6 +41,6 @@ description: Principal architecture and operations guide for ComfyOrchestrator (
 |---|---|
 | [references/backend-architecture-and-data.md](references/backend-architecture-and-data.md) | Solution layout, Vertical Slices, EF Core entities/enums, SignalR hub events, `appsettings` keys |
 | [references/comfyui-worker-and-live-server.md](references/comfyui-worker-and-live-server.md) | `GpuWorker`, `IngestPipeline`, `IComfyUiClient`, `MockComfy`, template binder, `192.168.1.156:8188` constraints |
-| [references/reel-factory-and-farsi-pipeline.md](references/reel-factory-and-farsi-pipeline.md) | `MaterialKitEndpoints`, 12 archetypes, 5 `ReelRecipeCatalog` recipes, FFmpeg assembler, Farsi cue sheets, CSV import |
+| [references/reel-factory-and-farsi-pipeline.md](references/reel-factory-and-farsi-pipeline.md) | `MaterialKitEndpoints`, dynamic archetypes & `ReelRecipes`, FFmpeg assembler, Farsi cue sheets, CSV import |
 | [references/frontend-and-testing-runbook.md](references/frontend-and-testing-runbook.md) | Angular routes/services/pages, xUnit + Playwright specs, FFmpeg stderr deadlock rule, `C:` disk hygiene |
 | [../../../docs/CICD_UBUNTU_DEPLOY.md](../../../docs/CICD_UBUNTU_DEPLOY.md) | Dual-origin push, Gitea Actions workflow, `/data/comfy-orchestrator` systemd bootstrap, atomic deploy & rollback |

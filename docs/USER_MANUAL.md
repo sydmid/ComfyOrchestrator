@@ -33,7 +33,7 @@ The persistent top navigation bar appears on every page:
 
 - **Brand & Mode Badge:** `◆ ComfyOrchestrator` plus the server mode badge (e.g. `CoLocated`).
 - **Workspace Switcher & Pinned Navigation:**
-  - **Studio** (`Compose`, `Library`, `Templates`)
+  - **Studio** (`Compose`, `Library`, `Templates`, `Taxonomies`)
   - **Reel Factory** (`Material Kits`, `Reels`)
   - **Film Studio** (`Scene Boards`, `Sequences`)
   - **Pinned 1-Click Links:** **Gallery** (`/gallery`) and **Queue** (`/queue`) remain visible across every workspace. On narrow viewports (`≤ 960px`), use the `☰` menu button to expand navigation.
@@ -255,5 +255,5 @@ Under **Studio → Taxonomies**, you can manage creative classifications across 
 - **Shot Archetypes** (`shot-archetype`): Add new video shot types with custom `{name}` / `{cue}` prompt templates, visual cue summaries, Farsi RTL caption stubs, and semantic claim slots.
 - **Material Categories** (`material-category`): Add new interior material verticals with custom texture prompt cues.
 - **Preset Categories** (`preset-category`) & **Lookbook Kinds** (`lookbook-kind`): Extend Film Studio's cinematography preset axes and SceneBoard continuity subject types.
-- **Non-Destructive Defaults & Packs:** System defaults (`IsSystem = true`) can be edited or deactivated (`IsActive = false`) without ever being overwritten on restart, and custom taxonomy packs can be exported/imported as JSON.
+- **Non-Destructive Defaults & Packs:** System defaults (`IsSystem = true`) can be edited or deactivated (`IsActive = false`) without ever being overwritten on restart. Click **Sync Defaults** (`POST /api/taxonomies/seed-defaults`) to restore any missing system defaults non-destructively, or use **Export JSON** / **Import JSON** (`GET /api/taxonomies/export`, `POST /api/taxonomies/import`) to share taxonomy packs.
 

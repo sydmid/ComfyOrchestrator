@@ -1,14 +1,14 @@
 # Backend Architecture & Data Model
 
 ## Solution Layout (`ComfyOrchestrator.slnx`)
-- `src/ComfyOrchestrator.Domain/` — Pure .NET 10 BCL domain layer: `Entities/`, `Enums/DomainEnums.cs`, `Services/` (`JobStateMachine`, `BatchMatrixExpander`), `Catalogs/` (`ArchetypePromptLibrary`, `BuiltInFilmPresetCatalog`, `ReelRecipeCatalog`).
+- `src/ComfyOrchestrator.Domain/` — Pure .NET 10 BCL domain layer: `Entities/`, `Enums/DomainEnums.cs` (12 engine/protocol C# enums), `Services/` (`JobStateMachine`, `BatchMatrixExpander`), `Catalogs/` (`ArchetypePromptLibrary`, `BuiltInFilmPresetCatalog`, `ReelRecipeCatalog`, `TaxonomyBaseDefaults`).
 - `src/ComfyOrchestrator.Application/` — Clean Architecture application layer: `Abstractions/` ports (`IStudioDbContext`, `IComfyGateway`, `IMediaTool`, `IStudioEventBus`, `IQueueWakeupSignal`, `IServerStatusMonitor`, `IAssetRemoteSyncService`, `IAssetTransferStrategy`), `Options/StudioOptions.cs`, `Common/` (`Result`, `StoredFileResponse`, `MediaTypeDetector`, `StudioDefaults`), and feature services/DTOs under `Features/`.
 - `src/ComfyOrchestrator.Infrastructure/` — Persistence (`Persistence/StudioDbContext.cs`, `Configurations/`, `Migrations/`, `SqlitePragmaInterceptor.cs`, `BuiltInFilmPresetSeeder.cs`), `Media/FfmpegMediaTool.cs`, `Comfy/ComfyGatewayAdapter.cs`, `Queue/` (`GpuWorker`, `IngestPipeline`, `QueueWakeupSignal`), `Server/` (`HeartbeatService`, `ServerStatusMonitor`), and `Storage/` (`StorageInitializer`, `AssetTransferStrategies`).
 - `src/ComfyOrchestrator.Api/` — Thin ASP.NET Core `.NET 10` host (`Program.cs`), Minimal API endpoint adapters + `StudioHub` under `Features/`, `Common/ResultHttpExtensions.cs`, and `Infrastructure/Security/ApiKeyMiddleware.cs`.
 - `src/ComfyOrchestrator.Comfy/` — `IComfyUiClient`, `HttpComfyUiClient`, `InMemoryFakeComfyUiClient`, `ComfyUiOptions`, `ComfyModels.cs`.
 - `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default).
-- `tests/ComfyOrchestrator.UnitTests/` — 25 unit tests (architecture boundaries, migration integrity, state machine, schema, template binder, NLE timeline, audit regressions).
-- `tests/ComfyOrchestrator.IntegrationTests/` — 30 integration tests (OpenAPI/wire contract baseline, pipeline, gallery, Material Kits, I2V auto-binding, Reel assembly, selective upscaling, scale/CSV, v1.2 template toggle/cursor pagination/batch retry).
+- `tests/ComfyOrchestrator.UnitTests/` — 27 unit tests (architecture boundaries, migration integrity, state machine, schema, template binder, NLE timeline, `TaxonomyBaseFeeder` idempotency & legacy SQLite upgrade, audit regressions).
+- `tests/ComfyOrchestrator.IntegrationTests/` — 31 integration tests (OpenAPI/wire contract baseline, pipeline, gallery, Material Kits, I2V auto-binding, Reel assembly, selective upscaling, scale/CSV, v1.2 template toggle/cursor pagination/batch retry, dynamic taxonomies & DB-backed `ReelRecipes`).
 
 ## Vertical Slices (`Api/Features/` + `Application/Features/` + `Domain/` + `Infrastructure/`)
 | Slice | Key Files (`Api` Endpoint / `Application` Service / `Domain` & `Infrastructure`) | Base Route |

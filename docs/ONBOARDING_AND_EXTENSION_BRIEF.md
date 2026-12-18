@@ -38,8 +38,8 @@ Use this separation map as your mental model. **Layer A** powers everything; **L
 | **Layer A** | **Depth-1 GPU Queue & Ingest Pipeline** | `Infrastructure/Queue/{GpuWorker,IngestPipeline,QueueWakeupSignal}.cs`<br>`Domain/Services/JobStateMachine.cs`<br>`Api/Features/Queue/QueueEndpoints.cs`, `Application/Features/Queue/QueueService.cs` | Claims 1 job at a time, syncs input assets, submits idempotently, streams `/view` to `.part` with SHA-256, probes via `ffprobe`, extracts `poster.jpg`, writes `provenance.json` + `workflow.frozen.json`, and handles in-place upscales (`IngestUpscaleJobRunAsync`). |
 | **Layer A** | **Asset Library & Frame Extraction** | `Api/Features/Assets/AssetEndpoints.cs`<br>`Application/Features/Assets/AssetService.cs`, `Domain/Entities/AssetEntities.cs` (`AssetRemoteCopy`) | Manages `Image`/`Video`/`Audio` uploads (up to 512 MB), `IsReusableMotionRef` flags, clip frame extraction (`POST /api/assets/from-clip`), and per-server remote copy caching. |
 | **Layer A** | **Batch Matrix, Jobs, Organization & Dailies Triage** | `Api/Features/{Batches,Jobs,Clips,Organization}/*`<br>`Application/Features/{Batches,Jobs,Clips,Organization}/*`<br>`web/src/app/pages/{compose,queue,gallery,library,templates}/*` | Projects, Collections, Tags, Cartesian/Zip Batch Matrix composer, drag-reorder Queue UI, Gallery/Theatre keyboard triage, and SignalR `StudioHub` (`/hubs/studio`). |
-| **Layer B1**<br>*(Existing Vertical — Interior-Design Reels)* | **Material Kits & Bulk Catalog Workflow** | `Domain/Entities/MaterialKitEntities.cs` (`MaterialKit`), `Domain/Enums/DomainEnums.cs` (`MaterialCategory`, `ShotArchetype` `1..12`)<br>`Api/Features/MaterialKits/MaterialKitEndpoints.cs`<br>`Domain/Catalogs/ArchetypePromptLibrary.cs`<br>`Application/Features/MaterialKits/{MaterialKitService,MaterialKitCsvHelper}.cs`<br>`web/src/app/pages/material-kits/*` | Architectural material catalog, Persian marketing claims, UTF-8 CSV bulk import, smart showroom-photo I2V auto-binding, and overnight batch queueing. **Preserve intact.** |
-| **Layer B1** | **15s Vertical Reel Factory & Farsi Cue Sheets** | `Domain/Entities/ReelEntities.cs` (`ReelDraft`, `ReelSlot`)<br>`Api/Features/Reels/ReelEndpoints.cs`<br>`Domain/Catalogs/ReelRecipeCatalog.cs` (5 `9:16` recipes)<br>`Application/Features/Reels/{ReelService,ReelAssemblerService,ReelCueSheetGenerator}.cs` (`1080×1920` default)<br>`web/src/app/pages/reels/*` | 6-slot vertical storyboard editor, selective slot upscaling, silent `1080×1920` 30fps H.264 assembly, and timecoded Persian ElevenLabs narration prompt + RTL caption stubs. **Preserve all existing endpoints, defaults, and E2E flows.** |
+| **Layer B1**<br>*(Existing Vertical — Interior-Design Reels)* | **Material Kits & Bulk Catalog Workflow** | `Domain/Entities/MaterialKitEntities.cs` (`MaterialKit`), `Domain/Entities/TaxonomyEntities.cs` (`TaxonomyItem`: `shot-archetype`, `material-category`)<br>`Api/Features/MaterialKits/MaterialKitEndpoints.cs`, `Api/Features/Taxonomies/TaxonomyEndpoints.cs`<br>`Domain/Catalogs/ArchetypePromptLibrary.cs`<br>`Application/Features/MaterialKits/{MaterialKitService,MaterialKitCsvHelper}.cs`<br>`web/src/app/pages/material-kits/*` | Architectural material catalog, DB-backed extensible categories & shot archetypes, Persian marketing claims, UTF-8 CSV bulk import, smart showroom-photo I2V auto-binding, and overnight batch queueing. **Preserve intact.** |
+| **Layer B1** | **15s Vertical Reel Factory & Farsi Cue Sheets** | `Domain/Entities/ReelEntities.cs` (`ReelDraft`, `ReelSlot`, `ReelRecipeEntity`)<br>`Api/Features/Reels/ReelEndpoints.cs`<br>`Domain/Catalogs/ReelRecipeCatalog.cs` (5 seeded `9:16` recipes, DB-extensible)<br>`Application/Features/Reels/{ReelService,ReelAssemblerService,ReelCueSheetGenerator}.cs` (`1080×1920` default)<br>`web/src/app/pages/reels/*` | 6-slot vertical storyboard editor, selective slot upscaling, silent `1080×1920` 30fps H.264 assembly, and timecoded Persian ElevenLabs narration prompt + RTL caption stubs. **Preserve all existing endpoints, defaults, and E2E flows.** |
 | **Layer B2**<br>*(Additive Extension Surface — Film Pre-Viz)* | **Scene Boards, Lookbooks, Shot Language & Animatics** | *New sibling slices:*<br>`Features/FilmStudio/*` (or `SceneBoards`, `PromptPresets`, `Animatics`)<br>`web/src/app/pages/{scene-boards,animatics}/*`<br>*Shared backward-compatible upgrades:*<br>`IMediaTool` / `ReelAssemblerService` output profiles (`16:9`, `2.39:1`, `1.85:1`, burn-in slate) | Film scenes, mood boards, character/location lookbooks, data-driven camera/lens/lighting preset packs, cinema aspect ratios (`24fps`), director timecode/shot burn-in overlays, and EDL / OpenTimelineIO (`.otio`) export for DaVinci Resolve & Premiere Pro. |
 
 ---
@@ -58,9 +58,9 @@ ComfyOrchestrator/
 ├── src/
 │   ├── ComfyOrchestrator.Domain/                   # Pure .NET 10 BCL domain layer (0 external dependencies)
 │   │   ├── Entities/                               # Aggregate-grouped EF Core entities (AssetEntities.cs, MaterialKitEntities.cs, ReelEntities.cs, etc.)
-│   │   ├── Enums/DomainEnums.cs                    # ShotArchetype, MaterialCategory, ReelDraftStatus, SequenceScaleMode, etc.
+│   │   ├── Enums/DomainEnums.cs                    # 12 engine/protocol C# enums (JobState, JobRunState, MediaType, TemplateKind, ClipStatus, etc.)
 │   │   ├── Services/                               # JobStateMachine.cs, BatchMatrixExpander.cs
-│   │   └── Catalogs/                               # ArchetypePromptLibrary.cs, BuiltInFilmPresetCatalog.cs, ReelRecipeCatalog.cs
+│   │   └── Catalogs/                               # ArchetypePromptLibrary.cs, BuiltInFilmPresetCatalog.cs, ReelRecipeCatalog.cs, TaxonomyBaseDefaults.cs
 │   ├── ComfyOrchestrator.Application/              # Use-case services, DTOs, ports, and options
 │   │   ├── Abstractions/                           # IStudioDbContext, IComfyGateway, IMediaTool, IStudioEventBus, IQueueWakeupSignal, IServerStatusMonitor, IAssetRemoteSyncService, IAssetTransferStrategy
 │   │   ├── Common/                                 # Result.cs, StoredFileResponse.cs, MediaTypeDetector.cs, StudioDefaults.cs
@@ -74,7 +74,8 @@ ComfyOrchestrator/
 │   │   │   ├── Configurations/                     # Per-aggregate IEntityTypeConfiguration<T> classes
 │   │   │   ├── SqlitePragmaInterceptor.cs          # journal_mode=WAL, synchronous=NORMAL, busy_timeout=5000, foreign_keys=ON
 │   │   │   ├── BuiltInFilmPresetSeeder.cs          # Seeds BuiltInFilmPresetCatalog on startup
-│   │   │   └── Migrations/                         # 9 additive migrations (InitialCreate -> AddOutputClipIngestedAtIdIndex)
+│   │   │   ├── TaxonomyBaseFeeder.cs               # Idempotent first-start feeder for TaxonomyItems (28) & ReelRecipes (5)
+│   │   │   └── Migrations/                         # Additive EF Core migrations (InitialCreate -> AddReelRecipes)
 │   │   ├── Queue/                                  # GpuWorker.cs, IngestPipeline.cs, QueueWakeupSignal.cs
 │   │   ├── Server/                                 # HeartbeatService.cs, ServerStatusMonitor.cs
 │   │   └── Storage/                                # StorageInitializer.cs, AssetTransferStrategies.cs
@@ -88,15 +89,15 @@ ComfyOrchestrator/
 │   ├── ComfyOrchestrator.Comfy/                    # ComfyUI client library (IComfyUiClient, HttpComfyUiClient, InMemoryFakeComfyUiClient)
 │   └── ComfyOrchestrator.MockComfy/                # Standalone (:8189) & in-proc ComfyUI HTTP/WS emulator
 ├── tests/
-│   ├── ComfyOrchestrator.UnitTests/                # 8 unit tests (JobStateMachine, PersistenceSchema, TemplateBinder)
-│   ├── ComfyOrchestrator.IntegrationTests/         # 16 full-pipeline integration tests against in-proc MockComfy
+│   ├── ComfyOrchestrator.UnitTests/                # 27 unit tests (JobStateMachine, PersistenceSchema, TemplateBinder, TaxonomyBaseFeeder)
+│   ├── ComfyOrchestrator.IntegrationTests/         # 31 full-pipeline integration tests against in-proc MockComfy
 │   └── fixtures/                                   # Synthetic sample.mp4 + mock_t2v / mock_i2v workflow & descriptor JSONs
 └── web/                                            # Angular 21 SPA (Standalone Components + Signals + OnPush, :4200)
     ├── src/app/
     │   ├── app.routes.ts                           # Lazy-loaded standalone page routes
-    │   ├── core/                                   # models.ts, studio-api.service.ts, studio-realtime.service.ts
-    │   └── pages/                                  # compose/, queue/, gallery/, library/, templates/, material-kits/, reels/
-    └── e2e/                                        # Playwright Chromium specs (m3-studio, m4-gallery, video-creation, reel-factory)
+    │   ├── core/                                   # models.ts, studio-api.service.ts, studio-realtime.service.ts, taxonomy-store.service.ts
+    │   └── pages/                                  # compose/, queue/, gallery/, library/, templates/, taxonomies/, material-kits/, reels/, scene-boards/, sequences/
+    └── e2e/                                        # 13 Playwright Chromium specs (24 E2E tests)
 ```
 
 ### End-to-End Runtime Data Flow
@@ -129,9 +130,9 @@ Every PR—whether core or filmmaking—must respect these guardrails:
 
 1. **Depth-1 Queue & Never Blindly Retry `POST /prompt`:** `HttpComfyUiClient` intentionally disables automatic HTTP retries on `POST /prompt`. On an ambiguous network failure, `GpuWorker.TryFindSubmittedPromptAsync` **must** reconcile against `GET /history/{id}` and `GET /queue` (matching `extra_data.orchestrator.jobRunId`) before re-queuing.
 2. **Zero Hardcoded ComfyUI Node IDs in C# or TypeScript:** Application code never assumes node `"3"` is a `KSampler` or node `"5"` is `VHS_VideoCombine`. All node addressing lives inside data-driven `WorkflowTemplateDescriptor` bindings (`ref: "{nodeId}.{inputKey}"` or `jsonPath`) and `outputs[]` selectors.
-3. **Additive-Only EF Core Migrations:** Always generate migrations via the repo-local tool (`dotnet tool run dotnet-ef migrations add <Name> --project src/ComfyOrchestrator.Infrastructure --startup-project src/ComfyOrchestrator.Api --output-dir Persistence/Migrations`). Keep `ShotArchetype` (`1..12`) and `MaterialCategory` enum values stable; any new columns on shared tables (`Assets`, `Jobs`, `OutputClips`) **must be nullable or carry safe defaults**.
+3. **Additive-Only EF Core Migrations:** Always generate migrations via the repo-local tool (`dotnet tool run dotnet-ef migrations add <Name> --project src/ComfyOrchestrator.Infrastructure --startup-project src/ComfyOrchestrator.Api --output-dir Persistence/Migrations`). Keep the 12 engine/protocol C# enums stable; creative taxonomies (`shot-archetype`, `material-category`, `preset-category`, `lookbook-kind`) and `ReelRecipes` are DB-backed (`TaxonomyItems`, `ReelRecipes`) and idempotently seeded by `TaxonomyBaseFeeder`; any new columns on shared tables (`Assets`, `Jobs`, `OutputClips`) **must be nullable or carry safe defaults**.
 4. **Preserve Existing Reel Silent-Video & Farsi Contracts:** `ReelAssemblerService` outputs audio-stripped (`-an`) H.264 `yuv420p` MP4s verified by `ffprobe` (`HasAudio == false`), defaulting to `1080×1920` @ 30fps for Instagram Reels, while `ReelCueSheetGenerator` serializes unescaped UTF-8 Persian via `JavaScriptEncoder.UnsafeRelaxedJsonEscaping`. Also note two implementation rules across the repo:
-   - Minimal API request DTOs accept enum inputs as `string?` and parse via `Enum.TryParse` so invalid strings return clean `400 BadRequest` payloads instead of framework binding failures.
+   - Minimal API request DTOs accept enum/taxonomy inputs as `string?`: engine enums parse via `Enum.TryParse` while dynamic taxonomies resolve via `ITaxonomyRegistry.ResolveCode` so invalid strings return clean `400 BadRequest` payloads instead of framework binding failures.
    - Any `ffmpeg`/`ffprobe` subprocess (`FfmpegMediaTool.cs`) **must** consume `StandardOutput.ReadToEndAsync()` and `StandardError.ReadToEndAsync()` concurrently *before* `WaitForExitAsync()` to prevent OS pipe-buffer deadlocks.
 5. **Deterministic Zero-GPU Automated Tests & Clean Repo Gate:** Automated tests **never** touch a real ComfyUI GPU server (`192.168.1.156:8188`). They run against `MockComfy` using tiny synthetic `lavfi` MP4 fixtures, use system Chrome (`channel: 'chrome'`) in Playwright, clean up `.e2e-tmp` / `test-results`, and must leave `scripts/check-clean.ps1` green.
 
@@ -186,7 +187,7 @@ To stop all background dev tabs/processes cleanly:
 Run these commands before opening any PR:
 
 ```powershell
-# 1. Backend Unit (8) + Integration (16) tests (uses in-proc MockComfy, ~10-15s)
+# 1. Backend Unit (27) + Integration (31) tests (uses in-proc MockComfy)
 dotnet test ComfyOrchestrator.slnx --nologo
 
 # 2. Frontend TypeScript strict check & production bundle build
@@ -240,7 +241,7 @@ Every recommendation below is **strictly additive**: existing `MaterialKit`s, `S
 
 ### 5.2 Extensible Shot Language, Lighting & Camera Presets
 
-- **What exists today:** `ShotArchetype` (`src/ComfyOrchestrator.Domain/Enums/DomainEnums.cs`) is a fixed `1..12` enum (`HookMacro` .. `DetailInstall`), and `src/ComfyOrchestrator.Domain/Catalogs/ArchetypePromptLibrary.cs` generates `9:16` material showcase prompts with `AntiArtifactSuffix`.
+- **What exists today:** `ShotArchetype`, `MaterialCategory`, `PresetCategory`, and `LookbookKind` are DB-backed in `TaxonomyItems` (seeded with the 28 built-in defaults by `TaxonomyBaseFeeder` and managed via `/taxonomies` or `/api/taxonomies/*`), while `ArchetypePromptLibrary` renders `9:16` material showcase prompts from `ShotArchetypeMeta` + `MaterialCategoryMeta`.
 - **How to extend cleanly:**
   - **Do not** mutate or renumber `ShotArchetype` `1..12`. Keep `ArchetypePromptLibrary` dedicated to Layer B1 (`MaterialKit` Reels).
   - Introduce a data-driven **`Features/Presets/` (`/api/presets`)** slice backed by a `PromptPreset` table (seeded with built-in film language packs + user-editable via UI/JSON import):
