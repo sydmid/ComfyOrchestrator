@@ -4,6 +4,7 @@ using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
 using ComfyOrchestrator.Application.Abstractions.Server;
 using ComfyOrchestrator.Application.Abstractions.Storage;
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Comfy;
 using ComfyOrchestrator.Infrastructure.Comfy;
@@ -12,6 +13,7 @@ using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Infrastructure.Queue;
 using ComfyOrchestrator.Infrastructure.Server;
 using ComfyOrchestrator.Infrastructure.Storage;
+using ComfyOrchestrator.Infrastructure.Taxonomies;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -34,6 +36,7 @@ public static class DependencyInjection
         services.Configure<QueueOptions>(configuration.GetSection(QueueOptions.SectionName));
 
         services.AddSingleton<SqlitePragmaInterceptor>();
+        services.AddSingleton<ITaxonomyRegistry, TaxonomyRegistryService>();
         services.AddSingleton<StorageInitializer>();
 
         services.AddDbContext<StudioDbContext>((sp, opts) =>

@@ -30,6 +30,7 @@ public interface IStudioDbContext
     DbSet<LookbookSubject> LookbookSubjects { get; }
     DbSet<FilmSequence> FilmSequences { get; }
     DbSet<FilmSequenceShot> FilmSequenceShots { get; }
+    DbSet<TaxonomyItem> TaxonomyItems { get; }
 
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken ct = default);

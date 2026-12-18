@@ -31,6 +31,7 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
     public DbSet<LookbookSubject> LookbookSubjects => Set<LookbookSubject>();
     public DbSet<FilmSequence> FilmSequences => Set<FilmSequence>();
     public DbSet<FilmSequenceShot> FilmSequenceShots => Set<FilmSequenceShot>();
+    public DbSet<TaxonomyItem> TaxonomyItems => Set<TaxonomyItem>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {

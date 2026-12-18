@@ -114,6 +114,7 @@ if (app.Environment.IsEnvironment("Testing"))
             DELETE FROM FilmSequenceShots;
             DELETE FROM FilmSequences;
             DELETE FROM PromptPresets;
+            DELETE FROM TaxonomyItems;
             DELETE FROM CollectionClips;
             DELETE FROM ClipTags;
             DELETE FROM AssetTags;

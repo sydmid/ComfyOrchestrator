@@ -1,3 +1,4 @@
+using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Infrastructure.Persistence;
@@ -10,6 +11,7 @@ namespace ComfyOrchestrator.Infrastructure.Storage;
 public sealed class StorageInitializer(
     IOptions<StorageOptions> storageOptions,
     TimeProvider timeProvider,
+    ITaxonomyRegistry taxonomyRegistry,
     ILogger<StorageInitializer> logger)
 {
     public static readonly Guid DefaultProjectId = Guid.Parse("01900000-0000-7000-8000-000000000001");
@@ -72,5 +74,8 @@ public sealed class StorageInitializer(
         }
 
         await BuiltInFilmPresetSeeder.EnsureSeededAsync(db, timeProvider, ct);
+        await TaxonomyBaseFeeder.EnsureSeededAsync(db, timeProvider, ct);
+        taxonomyRegistry.Invalidate();
+        await taxonomyRegistry.EnsureLoadedAsync(ct);
     }
 }
