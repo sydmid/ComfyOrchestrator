@@ -1,3 +1,4 @@
+using System.Text.Json;
 using ComfyOrchestrator.Domain.Catalogs;
 using ComfyOrchestrator.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
@@ -8,6 +9,7 @@ public sealed record TaxonomySeedResult(int AddedCount, int ExistingCount);
 
 public static class TaxonomyBaseFeeder
 {
+    private static readonly JsonSerializerOptions JsonOpts = new(JsonSerializerDefaults.Web);
     public static async Task<TaxonomySeedResult> EnsureSeededAsync(
         StudioDbContext db,
         TimeProvider timeProvider,
@@ -56,6 +58,40 @@ public static class TaxonomyBaseFeeder
             });
             existingSet.Add(key);
             added++;
+        }
+
+        var existingRecipes = await db.ReelRecipes
+            .AsNoTracking()
+            .Select(r => r.Slug)
+            .ToListAsync(ct);
+        var recipeSet = existingRecipes.Select(s => s.ToLowerInvariant()).ToHashSet();
+
+        var recipeOrder = 10;
+        foreach (var r in ReelRecipeCatalog.All)
+        {
+            if (!recipeSet.Contains(r.Id.ToLowerInvariant()))
+            {
+                db.ReelRecipes.Add(new ReelRecipeEntity
+                {
+                    Id = Guid.CreateVersion7(),
+                    Slug = r.Id,
+                    Name = r.Name,
+                    Description = r.Description,
+                    StepsJson = JsonSerializer.Serialize(r.Steps, JsonOpts),
+                    SortOrder = recipeOrder,
+                    IsSystem = true,
+                    IsActive = true,
+                    CreatedAt = now,
+                    UpdatedAt = now
+                });
+                recipeSet.Add(r.Id.ToLowerInvariant());
+                added++;
+            }
+            else
+            {
+                existing++;
+            }
+            recipeOrder += 10;
         }
 
         if (added > 0)

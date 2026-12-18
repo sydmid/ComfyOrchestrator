@@ -27,13 +27,159 @@ public sealed class ReelService(
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
-    public IReadOnlyList<ReelRecipeDto> GetRecipes() =>
-        ReelRecipeCatalog.All.Select(r => new ReelRecipeDto(
-            r.Id,
+    private static readonly JsonSerializerOptions RecipeJsonOpts = new(JsonSerializerDefaults.Web);
+
+    public async Task<IReadOnlyList<ReelRecipeDto>> GetRecipesAsync(CancellationToken ct = default)
+    {
+        var rows = await db.ReelRecipes.AsNoTracking()
+            .Where(r => r.IsActive)
+            .OrderBy(r => r.SortOrder)
+            .ThenBy(r => r.Name)
+            .ToListAsync(ct);
+
+        if (rows.Count == 0)
+        {
+            return ReelRecipeCatalog.All.Select(r => new ReelRecipeDto(
+                r.Id,
+                r.Name,
+                r.Description,
+                r.TotalDurationSec,
+                r.Steps.Select(s => new ReelRecipeStepDto(s.Archetype, s.DurationSec)).ToList())).ToList();
+        }
+
+        return rows.Select(ToRecipeDto).ToList();
+    }
+
+    public async Task<Result<ReelRecipeDto>> CreateRecipeAsync(UpsertReelRecipeRequest req, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(req.Name))
+            return Result<ReelRecipeDto>.Validation("Recipe Name is required.");
+        if (req.Steps is null || req.Steps.Count == 0)
+            return Result<ReelRecipeDto>.Validation("Recipe must contain at least one step.");
+
+        var resolvedSteps = new List<ReelRecipeStep>(req.Steps.Count);
+        for (var i = 0; i < req.Steps.Count; i++)
+        {
+            var s = req.Steps[i];
+            var arch = taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, s.Archetype);
+            if (arch is null)
+                return Result<ReelRecipeDto>.Validation($"Invalid ShotArchetype '{s.Archetype}' on step {i}.");
+            if (s.DurationSec is <= 0 or > 30)
+                return Result<ReelRecipeDto>.Validation($"Step {i} durationSec must be between 0.1 and 30.");
+            resolvedSteps.Add(new ReelRecipeStep(arch, Math.Round(s.DurationSec, 2)));
+        }
+
+        var slug = NormalizeRecipeSlug(string.IsNullOrWhiteSpace(req.Slug) ? req.Name : req.Slug);
+        if (await db.ReelRecipes.AnyAsync(r => r.Slug == slug, ct))
+            return Result<ReelRecipeDto>.Conflict($"Reel recipe '{slug}' already exists.");
+
+        var maxSort = await db.ReelRecipes.MaxAsync(r => (int?)r.SortOrder, ct) ?? 0;
+        var now = timeProvider.GetUtcNow();
+        var desc = string.IsNullOrWhiteSpace(req.Description)
+            ? string.Join(" → ", resolvedSteps.Select(s => s.Archetype))
+            : req.Description.Trim();
+
+        var entity = new ReelRecipeEntity
+        {
+            Id = Guid.CreateVersion7(),
+            Slug = slug,
+            Name = req.Name.Trim(),
+            Description = desc,
+            StepsJson = JsonSerializer.Serialize(resolvedSteps, RecipeJsonOpts),
+            SortOrder = req.SortOrder ?? (maxSort + 10),
+            IsSystem = false,
+            IsActive = req.IsActive ?? true,
+            CreatedAt = now,
+            UpdatedAt = now
+        };
+
+        db.ReelRecipes.Add(entity);
+        await db.SaveChangesAsync(ct);
+        return Result<ReelRecipeDto>.Ok(ToRecipeDto(entity));
+    }
+
+    public async Task<Result<ReelRecipeDto>> UpdateRecipeAsync(string slug, UpsertReelRecipeRequest req, CancellationToken ct = default)
+    {
+        var entity = await db.ReelRecipes.FirstOrDefaultAsync(r => r.Slug == slug, ct);
+        if (entity is null) return Result<ReelRecipeDto>.NotFound("Reel recipe not found.");
+
+        if (string.IsNullOrWhiteSpace(req.Name))
+            return Result<ReelRecipeDto>.Validation("Recipe Name is required.");
+        if (req.Steps is null || req.Steps.Count == 0)
+            return Result<ReelRecipeDto>.Validation("Recipe must contain at least one step.");
+
+        var resolvedSteps = new List<ReelRecipeStep>(req.Steps.Count);
+        for (var i = 0; i < req.Steps.Count; i++)
+        {
+            var s = req.Steps[i];
+            var arch = taxonomy.ResolveCode(TaxonomyGroups.ShotArchetype, s.Archetype);
+            if (arch is null)
+                return Result<ReelRecipeDto>.Validation($"Invalid ShotArchetype '{s.Archetype}' on step {i}.");
+            if (s.DurationSec is <= 0 or > 30)
+                return Result<ReelRecipeDto>.Validation($"Step {i} durationSec must be between 0.1 and 30.");
+            resolvedSteps.Add(new ReelRecipeStep(arch, Math.Round(s.DurationSec, 2)));
+        }
+
+        entity.Name = req.Name.Trim();
+        entity.Description = string.IsNullOrWhiteSpace(req.Description)
+            ? string.Join(" → ", resolvedSteps.Select(s => s.Archetype))
+            : req.Description.Trim();
+        entity.StepsJson = JsonSerializer.Serialize(resolvedSteps, RecipeJsonOpts);
+        if (req.SortOrder.HasValue) entity.SortOrder = req.SortOrder.Value;
+        if (req.IsActive.HasValue) entity.IsActive = req.IsActive.Value;
+        entity.UpdatedAt = timeProvider.GetUtcNow();
+
+        await db.SaveChangesAsync(ct);
+        return Result<ReelRecipeDto>.Ok(ToRecipeDto(entity));
+    }
+
+    public async Task<Result> DeleteRecipeAsync(string slug, CancellationToken ct = default)
+    {
+        var entity = await db.ReelRecipes.FirstOrDefaultAsync(r => r.Slug == slug, ct);
+        if (entity is null) return Result.NotFound("Reel recipe not found.");
+        if (entity.IsSystem) return Result.Validation("System default recipes cannot be deleted; deactivate instead.");
+
+        db.ReelRecipes.Remove(entity);
+        await db.SaveChangesAsync(ct);
+        return Result.Ok();
+    }
+
+    private async Task<ReelRecipe> ResolveRecipeAsync(string? recipeId, CancellationToken ct)
+    {
+        var targetSlug = recipeId?.Trim();
+        ReelRecipeEntity? row = null;
+        if (!string.IsNullOrWhiteSpace(targetSlug))
+            row = await db.ReelRecipes.AsNoTracking().FirstOrDefaultAsync(r => r.Slug == targetSlug && r.IsActive, ct);
+
+        row ??= await db.ReelRecipes.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.SortOrder).FirstOrDefaultAsync(ct);
+        if (row is not null)
+        {
+            var steps = JsonSerializer.Deserialize<List<ReelRecipeStep>>(row.StepsJson, RecipeJsonOpts) ?? [];
+            if (steps.Count > 0)
+                return new ReelRecipe(row.Slug, row.Name, row.Description, steps);
+        }
+        return ReelRecipeCatalog.GetOrDefault(recipeId);
+    }
+
+    private static ReelRecipeDto ToRecipeDto(ReelRecipeEntity r)
+    {
+        var steps = JsonSerializer.Deserialize<List<ReelRecipeStep>>(r.StepsJson, RecipeJsonOpts) ?? [];
+        var total = Math.Round(steps.Sum(s => s.DurationSec), 2);
+        return new ReelRecipeDto(
+            r.Slug,
             r.Name,
             r.Description,
-            r.TotalDurationSec,
-            r.Steps.Select(s => new ReelRecipeStepDto(s.Archetype.ToString(), s.DurationSec)).ToList())).ToList();
+            total,
+            steps.Select(s => new ReelRecipeStepDto(s.Archetype, s.DurationSec)).ToList());
+    }
+
+    private static string NormalizeRecipeSlug(string input)
+    {
+        var clean = new string(input.Trim().ToLowerInvariant().Select(ch => char.IsLetterOrDigit(ch) ? ch : '-').ToArray()).Trim('-');
+        while (clean.Contains("--", StringComparison.Ordinal))
+            clean = clean.Replace("--", "-", StringComparison.Ordinal);
+        return string.IsNullOrEmpty(clean) ? $"recipe-{Guid.NewGuid():N}"[..14] : clean;
+    }
 
     public async Task<Result<ReelDetailDto>> AutoDraftAsync(AutoDraftReelRequest req, CancellationToken ct = default)
     {
@@ -44,7 +190,7 @@ public sealed class ReelService(
             .Where(c => c.DeletedAt == null && c.MaterialKitId == req.MaterialKitId && c.ShotArchetype != null && c.DurationMs > 0)
             .ToListAsync(ct);
 
-        var recipe = ReelRecipeCatalog.GetOrDefault(req.RecipeId ?? kit.PreferredRecipeId);
+        var recipe = await ResolveRecipeAsync(req.RecipeId ?? kit.PreferredRecipeId, ct);
         var selected = new List<(string Arch, OutputClip Clip, double DesiredSec)>();
         var usedClipIds = new HashSet<Guid>();
 

@@ -113,6 +113,7 @@ if (app.Environment.IsEnvironment("Testing"))
             PRAGMA foreign_keys = OFF;
             DELETE FROM ReelSlots;
             DELETE FROM ReelDrafts;
+            DELETE FROM ReelRecipes;
             DELETE FROM FilmSequenceShots;
             DELETE FROM FilmSequences;
             DELETE FROM PromptPresets;

@@ -46,13 +46,14 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
         {
             await db.Database.MigrateAsync(ct);
 
+            var expectedSeeded = TaxonomyBaseDefaults.All.Count + ReelRecipeCatalog.All.Count;
             var first = await TaxonomyBaseFeeder.EnsureSeededAsync(db, TimeProvider.System, ct);
-            first.AddedCount.ShouldBe(TaxonomyBaseDefaults.All.Count);
+            first.AddedCount.ShouldBe(expectedSeeded);
             first.ExistingCount.ShouldBe(0);
 
             var second = await TaxonomyBaseFeeder.EnsureSeededAsync(db, TimeProvider.System, ct);
             second.AddedCount.ShouldBe(0);
-            second.ExistingCount.ShouldBe(TaxonomyBaseDefaults.All.Count);
+            second.ExistingCount.ShouldBe(expectedSeeded);
 
             // User customizes HookMacro prompt & label, deactivates TortureTest, and adds a 13th archetype
             var hook = await db.TaxonomyItems.FirstAsync(x => x.GroupKey == TaxonomyGroups.ShotArchetype && x.Code == "HookMacro", ct);
@@ -86,7 +87,7 @@ public sealed class TaxonomyBaseFeederTests : IDisposable
         {
             var third = await TaxonomyBaseFeeder.EnsureSeededAsync(db2, TimeProvider.System, ct);
             third.AddedCount.ShouldBe(0);
-            third.ExistingCount.ShouldBe(TaxonomyBaseDefaults.All.Count);
+            third.ExistingCount.ShouldBe(TaxonomyBaseDefaults.All.Count + ReelRecipeCatalog.All.Count);
 
             var hookAfter = await db2.TaxonomyItems.AsNoTracking()
                 .FirstAsync(x => x.GroupKey == TaxonomyGroups.ShotArchetype && x.Code == "HookMacro", ct);

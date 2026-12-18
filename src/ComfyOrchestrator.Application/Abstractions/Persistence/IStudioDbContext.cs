@@ -25,6 +25,7 @@ public interface IStudioDbContext
     DbSet<MaterialKit> MaterialKits { get; }
     DbSet<ReelDraft> ReelDrafts { get; }
     DbSet<ReelSlot> ReelSlots { get; }
+    DbSet<ReelRecipeEntity> ReelRecipes { get; }
     DbSet<PromptPreset> PromptPresets { get; }
     DbSet<SceneBoard> SceneBoards { get; }
     DbSet<LookbookSubject> LookbookSubjects { get; }

@@ -26,3 +26,16 @@ public sealed class ReelSlotConfiguration : IEntityTypeConfiguration<ReelSlot>
         e.HasOne(x => x.OutputClip).WithMany().HasForeignKey(x => x.OutputClipId).OnDelete(DeleteBehavior.Restrict);
     }
 }
+
+public sealed class ReelRecipeEntityConfiguration : IEntityTypeConfiguration<ReelRecipeEntity>
+{
+    public void Configure(EntityTypeBuilder<ReelRecipeEntity> e)
+    {
+        e.HasKey(x => x.Id);
+        e.Property(x => x.Slug).IsRequired().HasMaxLength(64);
+        e.Property(x => x.Name).IsRequired().HasMaxLength(160);
+        e.Property(x => x.Description).IsRequired().HasMaxLength(500);
+        e.Property(x => x.StepsJson).IsRequired().HasDefaultValue("[]");
+        e.HasIndex(x => x.Slug).IsUnique();
+    }
+}

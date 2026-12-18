@@ -35,6 +35,14 @@ public sealed record ReelRecipeDto(
     double TotalDurationSec,
     IReadOnlyList<ReelRecipeStepDto> Steps);
 
+public sealed record UpsertReelRecipeRequest(
+    string? Slug,
+    string Name,
+    string? Description,
+    List<ReelRecipeStepDto> Steps,
+    int? SortOrder = null,
+    bool? IsActive = null);
+
 public sealed record ReelSummaryDto(
     Guid Id,
     Guid MaterialKitId,

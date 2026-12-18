@@ -236,7 +236,7 @@ public sealed partial class MaterialKitService(
         var i2vCount = 0;
         var t2vCount = 0;
 
-        var targetArchetypes = ResolveTargetArchetypes(kit, req.RecipeId, req.Archetypes);
+        var targetArchetypes = await ResolveTargetArchetypesAsync(kit, req.RecipeId, req.Archetypes, ct);
 
         foreach (var arch in targetArchetypes)
         {
@@ -522,7 +522,7 @@ public sealed partial class MaterialKitService(
 
             var kitAssets = allAssets.Where(a => a.MaterialKitId == kitId).ToList();
             var covered = existingClipCov.Where(x => x.KitId == kitId).Select(x => x.Arch).ToHashSet();
-            var targetArchetypes = ResolveTargetArchetypes(kit, null, null);
+            var targetArchetypes = await ResolveTargetArchetypesAsync(kit, null, null, ct);
             var enqueuedForKit = 0;
 
             foreach (var arch in targetArchetypes)
@@ -681,10 +681,11 @@ public sealed partial class MaterialKitService(
         return images.FirstOrDefault(a => string.IsNullOrWhiteSpace(a.SuggestedArchetype) || string.Equals(a.SuggestedArchetype, "HookMacro", StringComparison.OrdinalIgnoreCase));
     }
 
-    public IReadOnlyList<string> ResolveTargetArchetypes(
+    public async Task<IReadOnlyList<string>> ResolveTargetArchetypesAsync(
         MaterialKit kit,
         string? recipeId,
-        IReadOnlyList<string>? explicitArchetypes)
+        IReadOnlyList<string>? explicitArchetypes,
+        CancellationToken ct = default)
     {
         if (explicitArchetypes is { Count: > 0 })
         {
@@ -696,6 +697,19 @@ public sealed partial class MaterialKitService(
                     parsed.Add(resolved);
             }
             if (parsed.Count > 0) return parsed;
+        }
+
+        var targetSlug = (recipeId ?? kit.PreferredRecipeId)?.Trim();
+        ReelRecipeEntity? row = null;
+        if (!string.IsNullOrWhiteSpace(targetSlug))
+            row = await db.ReelRecipes.AsNoTracking().FirstOrDefaultAsync(r => r.Slug == targetSlug && r.IsActive, ct);
+        row ??= await db.ReelRecipes.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.SortOrder).FirstOrDefaultAsync(ct);
+
+        if (row is not null)
+        {
+            var steps = JsonSerializer.Deserialize<List<ReelRecipeStep>>(row.StepsJson, new JsonSerializerOptions(JsonSerializerDefaults.Web));
+            if (steps is { Count: > 0 })
+                return steps.Select(s => s.Archetype).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
         }
 
         var recipe = ReelRecipeCatalog.GetOrDefault(recipeId ?? kit.PreferredRecipeId);

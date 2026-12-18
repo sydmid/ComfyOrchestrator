@@ -105,6 +105,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("SuggestedArchetype")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ThumbPath")
@@ -485,6 +486,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ShotArchetype")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ShotCode")
@@ -661,6 +663,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Kind")
                         .IsRequired()
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -711,6 +714,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                     b.Property<string>("Category")
                         .IsRequired()
                         .ValueGeneratedOnAdd()
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT")
                         .HasDefaultValue("Other");
 
@@ -870,6 +874,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ShotArchetype")
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ShotCode")
@@ -993,6 +998,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("Category")
                         .IsRequired()
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CreatedAt")
@@ -1087,6 +1093,58 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                     b.ToTable("ReelDrafts");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.ReelRecipeEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CreatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Description")
+                        .IsRequired()
+                        .HasMaxLength(500)
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsActive")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<bool>("IsSystem")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(160)
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Slug")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("SortOrder")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("StepsJson")
+                        .IsRequired()
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT")
+                        .HasDefaultValue("[]");
+
+                    b.Property<string>("UpdatedAt")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("Slug")
+                        .IsUnique();
+
+                    b.ToTable("ReelRecipes");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.ReelSlot", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1107,6 +1165,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
 
                     b.Property<string>("ShotArchetype")
                         .IsRequired()
+                        .HasMaxLength(64)
                         .HasColumnType("TEXT");
 
                     b.Property<double>("TrimEndSec")

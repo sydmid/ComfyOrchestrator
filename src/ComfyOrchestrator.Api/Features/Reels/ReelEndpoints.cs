@@ -9,8 +9,17 @@ public static class ReelEndpoints
     {
         var group = app.MapGroup("/api/reels");
 
-        group.MapGet("/recipes", (ReelService svc) =>
-            Results.Ok(svc.GetRecipes()));
+        group.MapGet("/recipes", async (ReelService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetRecipesAsync(ct)));
+
+        group.MapPost("/recipes", async (UpsertReelRecipeRequest req, ReelService svc, CancellationToken ct) =>
+            (await svc.CreateRecipeAsync(req, ct)).ToCreatedResult(r => $"/api/reels/recipes/{r.Id}"));
+
+        group.MapPut("/recipes/{slug}", async (string slug, UpsertReelRecipeRequest req, ReelService svc, CancellationToken ct) =>
+            (await svc.UpdateRecipeAsync(slug, req, ct)).ToHttpResult());
+
+        group.MapDelete("/recipes/{slug}", async (string slug, ReelService svc, CancellationToken ct) =>
+            (await svc.DeleteRecipeAsync(slug, ct)).ToHttpResult());
 
         group.MapPost("/auto-draft", async (AutoDraftReelRequest req, ReelService svc, CancellationToken ct) =>
             (await svc.AutoDraftAsync(req, ct)).ToCreatedResult(r => $"/api/reels/{r.Id}"));

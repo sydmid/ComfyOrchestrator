@@ -26,6 +26,7 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
     public DbSet<MaterialKit> MaterialKits => Set<MaterialKit>();
     public DbSet<ReelDraft> ReelDrafts => Set<ReelDraft>();
     public DbSet<ReelSlot> ReelSlots => Set<ReelSlot>();
+    public DbSet<ReelRecipeEntity> ReelRecipes => Set<ReelRecipeEntity>();
     public DbSet<PromptPreset> PromptPresets => Set<PromptPreset>();
     public DbSet<SceneBoard> SceneBoards => Set<SceneBoard>();
     public DbSet<LookbookSubject> LookbookSubjects => Set<LookbookSubject>();
