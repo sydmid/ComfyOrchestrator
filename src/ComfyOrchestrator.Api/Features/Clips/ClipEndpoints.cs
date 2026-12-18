@@ -52,6 +52,9 @@ public static class ClipEndpoints
         group.MapGet("/{id:guid}", async (Guid id, ClipService svc, CancellationToken ct) =>
             (await svc.GetByIdAsync(id, ct)).ToHttpResult());
 
+        group.MapPatch("/batch", async (BatchPatchClipsRequest req, ClipService svc, CancellationToken ct) =>
+            Results.Ok(await svc.BatchPatchAsync(req, ct)));
+
         group.MapPatch("/{id:guid}", async (Guid id, PatchClipRequest req, ClipService svc, CancellationToken ct) =>
             (await svc.PatchAsync(id, req, ct)).ToHttpResult());
 

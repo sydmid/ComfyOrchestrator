@@ -49,6 +49,7 @@ public sealed class OutputClip
     public string? CameraMetaJson { get; set; }
     public Guid? SceneBoardId { get; set; }
     public Guid? LookbookSubjectId { get; set; }
+    public string? LookbookSubjectIdsJson { get; set; }
     public string? ShotCode { get; set; }
 
     public JobRun? JobRun { get; set; }

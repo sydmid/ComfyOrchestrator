@@ -14,6 +14,12 @@ import { FormsModule } from '@angular/forms';
 import { OutputClip } from '../core/models';
 import { StudioApiService } from '../core/studio-api.service';
 import { StudioFeedbackService } from '../core/studio-feedback.service';
+import {
+  gridMinColumnPx,
+  inferClipAspectProfile,
+  normalizeAspectProfile,
+  shouldContainInFrame,
+} from './aspect-frame.utils';
 
 @Component({
   selector: 'app-clip-picker-modal',
@@ -44,6 +50,18 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
               [ngModel]="search()"
               (ngModelChange)="onSearch($event)"
               placeholder="Search prompts, shot codes, or notes..." />
+            <div class="picker-pills">
+              @if (sceneBoardId()) {
+                <button type="button" class="btn sm" [class.primary]="!filterByScene()" data-testid="clip-picker-all-scenes" (click)="setSceneFilter(false)">All Clips</button>
+                <button type="button" class="btn sm" [class.primary]="filterByScene()" data-testid="clip-picker-this-scene" (click)="setSceneFilter(true)">This Scene</button>
+              }
+              @if (!mediaType()) {
+                <button type="button" class="btn sm" [class.primary]="localMediaType() === ''" (click)="setMediaFilter('')">All Media</button>
+                <button type="button" class="btn sm" [class.primary]="localMediaType() === 'Image'" (click)="setMediaFilter('Image')">Stills</button>
+                <button type="button" class="btn sm" [class.primary]="localMediaType() === 'Video'" (click)="setMediaFilter('Video')">Video</button>
+              }
+              <button type="button" class="btn sm" [class.primary]="approvedOnly()" data-testid="clip-picker-approved" (click)="toggleApprovedOnly()">Approved Only</button>
+            </div>
           </div>
 
           @if (loading() && clips().length === 0) {
@@ -51,14 +69,14 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
           } @else if (clips().length === 0) {
             <div class="muted pad">No clips match your search.</div>
           } @else {
-            <div class="picker-grid">
+            <div class="picker-grid" [attr.data-aspect]="frameAspect()" [style.--picker-col.px]="pickerColPx()">
               @for (c of clips(); track c.id) {
                 <button
                   type="button"
                   class="picker-item"
                   [attr.data-testid]="'clip-picker-item-' + c.id"
                   (click)="pick(c)">
-                  <div class="thumb-box">
+                  <div class="thumb-box" [class.contain-media]="shouldContain(c)">
                     @if (c.mediaType === 'Image') {
                       <img [src]="c.mediaUrl || c.posterUrl" [alt]="c.prompt || 'Still'" loading="lazy" />
                     } @else {
@@ -71,6 +89,9 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
                   <div class="item-meta">
                     <div class="item-top">
                       <span class="badge sm" [class.ok]="c.status === 'Approved'">{{ c.status }}</span>
+                      @if (sceneBoardId() && c.sceneBoardId === sceneBoardId()) {
+                        <span class="badge sm accent">In Scene</span>
+                      }
                       @if (c.shotCode) {
                         <span class="badge sm accent">{{ c.shotCode }}</span>
                       }
@@ -108,9 +129,11 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
       overflow: hidden;
     }
     .picker-head { display: flex; justify-content: space-between; align-items: center; }
+    .picker-filters { display: flex; flex-direction: column; gap: 8px; }
+    .picker-pills { display: flex; flex-wrap: wrap; gap: 6px; }
     h3 { margin: 0; font-size: 16px; }
     .picker-grid {
-      display: grid; grid-template-columns: repeat(auto-fill, minmax(175px, 1fr)); gap: 10px;
+      display: grid; grid-template-columns: repeat(auto-fill, minmax(var(--picker-col, 175px), 1fr)); gap: 10px;
       overflow-y: auto; padding-right: 4px;
     }
     .picker-item {
@@ -119,7 +142,7 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
       &:hover { border-color: var(--accent); background: var(--surface-2); }
     }
     .thumb-box {
-      position: relative; width: 100%; aspect-ratio: 16 / 9; border-radius: 6px; overflow: hidden; background: #000;
+      position: relative; width: 100%; aspect-ratio: var(--media-aspect, 16 / 9); border-radius: 6px; overflow: hidden; background: #000;
       img { width: 100%; height: 100%; object-fit: cover; display: block; }
     }
     .type-badge { position: absolute; bottom: 5px; right: 5px; font-size: 10px; }
@@ -144,14 +167,19 @@ export class ClipPickerModalComponent implements OnDestroy {
   readonly open = input<boolean>(false);
   readonly title = input<string>('Select Clip');
   readonly materialKitId = input<string | undefined>(undefined);
+  readonly sceneBoardId = input<string | undefined>(undefined);
   readonly shotArchetype = input<string | undefined>(undefined);
   readonly mediaType = input<string | undefined>(undefined);
+  readonly targetAspect = input<string | undefined>(undefined);
   readonly limit = input<number>(48);
 
   readonly selected = output<OutputClip>();
   readonly closed = output<void>();
 
   readonly search = signal('');
+  readonly filterByScene = signal(false);
+  readonly localMediaType = signal('');
+  readonly approvedOnly = signal(false);
   readonly clips = signal<OutputClip[]>([]);
   readonly nextCursor = signal<string | null>(null);
   readonly hasMore = signal(false);
@@ -161,9 +189,27 @@ export class ClipPickerModalComponent implements OnDestroy {
     effect(() => {
       if (this.open()) {
         this.search.set('');
+        this.filterByScene.set(false);
+        this.localMediaType.set('');
+        this.approvedOnly.set(false);
         this.resetAndLoad();
       }
     });
+  }
+
+  setSceneFilter(onlyScene: boolean): void {
+    this.filterByScene.set(onlyScene);
+    this.resetAndLoad();
+  }
+
+  setMediaFilter(mt: string): void {
+    this.localMediaType.set(mt);
+    this.resetAndLoad();
+  }
+
+  toggleApprovedOnly(): void {
+    this.approvedOnly.update(v => !v);
+    this.resetAndLoad();
   }
 
   ngOnDestroy(): void {
@@ -192,23 +238,34 @@ export class ClipPickerModalComponent implements OnDestroy {
   private fetchPage(append: boolean, cursor?: string): void {
     const seq = ++this.requestSeq;
     this.loading.set(true);
+    const activeBoardId = this.sceneBoardId();
     this.api.getClipsPaged({
       q: this.search().trim() || undefined,
+      status: this.approvedOnly() ? 'Approved' : undefined,
       materialKitId: this.materialKitId() || undefined,
+      sceneBoardId: this.filterByScene() && activeBoardId ? activeBoardId : undefined,
       shotArchetype: this.shotArchetype() || undefined,
-      mediaType: this.mediaType() || undefined,
+      mediaType: this.mediaType() || this.localMediaType() || undefined,
       cursor,
       limit: this.limit(),
     }).subscribe({
       next: res => {
         if (seq !== this.requestSeq) return;
+        const sortByScene = (items: OutputClip[]) => {
+          if (!activeBoardId) return items;
+          return [...items].sort((a, b) => {
+            const am = a.sceneBoardId === activeBoardId ? 0 : 1;
+            const bm = b.sceneBoardId === activeBoardId ? 0 : 1;
+            return am - bm;
+          });
+        };
         if (append) {
           this.clips.update(prev => {
             const seen = new Set(prev.map(x => x.id));
-            return [...prev, ...res.items.filter(x => !seen.has(x.id))];
+            return sortByScene([...prev, ...res.items.filter(x => !seen.has(x.id))]);
           });
         } else {
-          this.clips.set(res.items);
+          this.clips.set(sortByScene(res.items));
         }
         this.nextCursor.set(res.nextCursor ?? null);
         this.hasMore.set(res.hasMore);
@@ -220,6 +277,24 @@ export class ClipPickerModalComponent implements OnDestroy {
         this.fb.error(this.fb.extractError(e, 'Failed to load clips'));
       },
     });
+  }
+
+  frameAspect(): string {
+    if (this.targetAspect()) return normalizeAspectProfile(this.targetAspect());
+    if (this.materialKitId()) return '9:16';
+    const first = this.clips()[0];
+    if (first && first.width > 0 && first.height > 0) {
+      return inferClipAspectProfile(first.width, first.height);
+    }
+    return '16:9';
+  }
+
+  pickerColPx(): number {
+    return this.frameAspect() === '9:16' ? 145 : Math.min(185, gridMinColumnPx(this.frameAspect()));
+  }
+
+  shouldContain(clip: OutputClip): boolean {
+    return shouldContainInFrame(clip.width, clip.height, this.frameAspect());
   }
 
   pick(clip: OutputClip): void {

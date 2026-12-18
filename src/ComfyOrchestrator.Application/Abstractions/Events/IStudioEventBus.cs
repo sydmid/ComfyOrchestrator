@@ -10,13 +10,25 @@ public sealed record ServerStatusEvent(
     string Mode,
     DateTimeOffset Ts);
 
+public sealed record QueuePauseDetailsDto(
+    Guid? FailedJobId,
+    Guid? TemplateId,
+    string? TemplateKey,
+    Guid? SceneBoardId,
+    string? ShotCode,
+    string? FailureKind,
+    string? LastError,
+    int ConsecutiveFailures,
+    DateTimeOffset PausedAtUtc);
+
 public sealed record QueueStateEvent(
     long Seq,
     bool Paused,
     string? Reason,
     int Pending,
     int Active,
-    int FailedRecent);
+    int FailedRecent,
+    QueuePauseDetailsDto? PauseDetails = null);
 
 public sealed record JobChangedEvent(
     long Seq,
@@ -26,7 +38,10 @@ public sealed record JobChangedEvent(
     int Attempt,
     string? FailureKind,
     string? Error,
-    long QueueOrder);
+    long QueueOrder,
+    Guid? SceneBoardId = null,
+    string? ShotCode = null,
+    string? Label = null);
 
 public sealed record JobProgressEvent(
     long Seq,
@@ -36,10 +51,19 @@ public sealed record JobProgressEvent(
     int Step,
     int MaxStep,
     double OverallPct,
-    double? EtaSec);
+    double? EtaSec,
+    Guid? SceneBoardId = null,
+    string? ShotCode = null);
 
 public sealed record QueueReorderedEvent(long Seq, IReadOnlyList<Guid> OrderedPendingIds);
-public sealed record ClipReadyEvent(long Seq, Guid ClipId, Guid JobId, string PosterUrl);
+public sealed record ClipReadyEvent(
+    long Seq,
+    Guid ClipId,
+    Guid JobId,
+    string PosterUrl,
+    Guid? SceneBoardId = null,
+    string? ShotCode = null,
+    string? MediaType = null);
 public sealed record StudioAlertEvent(long Seq, string Level, string Code, string Message);
 public sealed record ReelAssembledEvent(long Seq, Guid ReelId, Guid MaterialKitId, string Status, double? ActualDurationSec, string? VideoUrl);
 public sealed record ReelAssemblyFailedEvent(long Seq, Guid ReelId, Guid MaterialKitId, string Error);

@@ -460,6 +460,9 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("LookbookSubjectId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("LookbookSubjectIdsJson")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("MaterialKitId")
                         .HasColumnType("TEXT");
 
@@ -816,6 +819,9 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("LookbookSubjectId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("LookbookSubjectIdsJson")
                         .HasColumnType("TEXT");
 
                     b.Property<Guid?>("MaterialKitId")

@@ -153,3 +153,37 @@ button {
 .confirm-dialog h3 { margin: 0; font-size: 16px; }
 .confirm-msg { margin: 0; color: var(--muted); font-size: 13px; }
 .confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+
+/* Aspect-Aware Studio Framing Tokens */
+[data-aspect="16:9"]   { --media-aspect: 16 / 9; }
+[data-aspect="2.39:1"] { --media-aspect: 239 / 100; }
+[data-aspect="1.85:1"] { --media-aspect: 185 / 100; }
+[data-aspect="9:16"]   { --media-aspect: 9 / 16; }
+[data-aspect="1:1"]    { --media-aspect: 1 / 1; }
+
+.contain-media img,
+.contain-media video,
+img.contain-media,
+video.contain-media {
+  object-fit: contain !important;
+  background: #05070a;
+}
+
+.safe-guides-overlay {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 4;
+  &::before {
+    content: '';
+    position: absolute;
+    inset: 5%;
+    border: 1px dashed rgba(255, 255, 255, 0.24);
+  }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 10%;
+    border: 1px dotted rgba(34, 211, 238, 0.32);
+  }
+}

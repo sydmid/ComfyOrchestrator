@@ -3,85 +3,78 @@
 ## Solution Layout (`ComfyOrchestrator.slnx`)
 - `src/ComfyOrchestrator.Domain/` — Pure .NET 10 BCL domain layer: `Entities/`, `Enums/DomainEnums.cs` (12 engine/protocol C# enums), `Services/` (`JobStateMachine`, `BatchMatrixExpander`), `Catalogs/` (`ArchetypePromptLibrary`, `BuiltInFilmPresetCatalog`, `ReelRecipeCatalog`, `TaxonomyBaseDefaults`).
 - `src/ComfyOrchestrator.Application/` — Clean Architecture application layer: `Abstractions/` ports (`IStudioDbContext`, `IComfyGateway`, `IMediaTool`, `IStudioEventBus`, `IQueueWakeupSignal`, `IServerStatusMonitor`, `IAssetRemoteSyncService`, `IAssetTransferStrategy`), `Options/StudioOptions.cs`, `Common/` (`Result`, `StoredFileResponse`, `MediaTypeDetector`, `StudioDefaults`), and feature services/DTOs under `Features/`.
-- `src/ComfyOrchestrator.Infrastructure/` — Persistence (`Persistence/StudioDbContext.cs`, `Configurations/`, `Migrations/`, `SqlitePragmaInterceptor.cs`, `BuiltInFilmPresetSeeder.cs`), `Media/FfmpegMediaTool.cs`, `Comfy/ComfyGatewayAdapter.cs`, `Queue/` (`GpuWorker`, `IngestPipeline`, `QueueWakeupSignal`), `Server/` (`HeartbeatService`, `ServerStatusMonitor`), and `Storage/` (`StorageInitializer`, `AssetTransferStrategies`).
+- `src/ComfyOrchestrator.Infrastructure/` — Persistence (`Persistence/StudioDbContext.cs`, `Configurations/`, `Migrations/`, `SqlitePragmaInterceptor.cs`, `BuiltInFilmPresetSeeder.cs`, `TaxonomyBaseFeeder.cs`), `Media/FfmpegMediaTool.cs`, `Comfy/ComfyGatewayAdapter.cs`, `Queue/` (`GpuWorker`, `IngestPipeline`, `QueueWakeupSignal`), `Server/` (`HeartbeatService`, `ServerStatusMonitor`), `Storage/` (`StorageInitializer`, `AssetTransferStrategies`), and `Taxonomies/TaxonomyRegistryService.cs`.
 - `src/ComfyOrchestrator.Api/` — Thin ASP.NET Core `.NET 10` host (`Program.cs`), Minimal API endpoint adapters + `StudioHub` under `Features/`, `Common/ResultHttpExtensions.cs`, and `Infrastructure/Security/ApiKeyMiddleware.cs`.
 - `src/ComfyOrchestrator.Comfy/` — `IComfyUiClient`, `HttpComfyUiClient`, `InMemoryFakeComfyUiClient`, `ComfyUiOptions`, `ComfyModels.cs`.
-- `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default).
-- `tests/ComfyOrchestrator.UnitTests/` — 27 unit tests (architecture boundaries, migration integrity, state machine, schema, template binder, NLE timeline, `TaxonomyBaseFeeder` idempotency & legacy SQLite upgrade, audit regressions).
-- `tests/ComfyOrchestrator.IntegrationTests/` — 31 integration tests (OpenAPI/wire contract baseline, pipeline, gallery, Material Kits, I2V auto-binding, Reel assembly, selective upscaling, scale/CSV, v1.2 template toggle/cursor pagination/batch retry, dynamic taxonomies & DB-backed `ReelRecipes`).
+- `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default; `:8191` in Playwright E2E) with PascalCase `/object_info` dictionary (including `COMFY_DYNAMICCOMBO_V3` mock node schemas).
+- `tests/ComfyOrchestrator.UnitTests/` — **34 unit tests** across 8 test classes (`ArchitectureBoundaryTests`, `AuditRegressionUnitTests`, `JobStateMachineTests`, `MigrationIntegrityTests`, `NleTimelineExporterTests`, `PersistenceSchemaTests`, `TaxonomyBaseFeederTests`, `TemplateBinderTests`).
+- `tests/ComfyOrchestrator.IntegrationTests/` — **35 integration tests** across 15 test classes (`AuditRegressionIntegrationTests`, `ComfyUiClientContractTests`, `ContractBaselineTests`, `FilmSequenceIntegrationTests`, `GalleryAndTriageIntegrationTests`, `MaterialKitIntegrationTests`, `OrchestratorPipelineTests`, `PresetsIntegrationTests`, `ReelAssemblyIntegrationTests`, `ReelFactoryScaleIntegrationTests`, `SceneBoardsIntegrationTests`, `SequenceAssemblyAndImageMediaTests`, `ServerStatusIntegrationTests`, `TaxonomyIntegrationTests`, `V12UxApiIntegrationTests`).
 
-## Vertical Slices (`Api/Features/` + `Application/Features/` + `Domain/` + `Infrastructure/`)
-| Slice | Key Files (`Api` Endpoint / `Application` Service / `Domain` & `Infrastructure`) | Base Route |
+## Vertical Slices & Key Routes (`Api/Features/` + `Application/Features/`)
+> **OpenAPI Baseline Lockstep (`tests/ComfyOrchestrator.IntegrationTests/ContractBaselineTests.cs`):** Asserts the exact `StringComparer.Ordinal`-sorted `"METHOD /api/..."` route list from `/openapi/v1.json`. Update `expectedRoutes` whenever adding or modifying any endpoint (note ASCII sort order: `PATCH /api/clips/batch` sorts before `PATCH /api/clips/{id}`).
+
+| Slice | Key Files (`Api` / `Application` / `Infrastructure`) | Notable Routes & Contracts |
 |---|---|---|
-| `Assets` | `Api/Features/Assets/AssetEndpoints.cs`, `Application/Features/Assets/AssetService.cs`, `Infrastructure/Storage/AssetTransferStrategies.cs` | `/api/assets` |
-| `Batches` | `Api/Features/Batches/BatchEndpoints.cs`, `Application/Features/Batches/BatchService.cs`, `Domain/Services/BatchMatrixExpander.cs` | `/api/batches` |
-| `Clips` | `Api/Features/Clips/ClipEndpoints.cs`, `Application/Features/Clips/ClipService.cs` | `/api/clips` (incl. `/paged` keyset cursor) |
-| `Hub` | `Api/Features/Hub/StudioHub.cs`, `Application/Abstractions/Events/IStudioEventBus.cs` | `/hubs/studio` |
-| `Jobs` | `Api/Features/Jobs/JobEndpoints.cs`, `Application/Features/Jobs/{JobService,UpscaleCancellationHelper}.cs` | `/api/jobs` (incl. `POST /retry-failed`) |
-| `MaterialKits` | `Api/Features/MaterialKits/MaterialKitEndpoints.cs`, `Application/Features/MaterialKits/{MaterialKitService,MaterialKitCsvHelper}.cs`, `Domain/Catalogs/ArchetypePromptLibrary.cs` | `/api/material-kits` |
+| `Assets` | `Api/Features/Assets/AssetEndpoints.cs`, `Application/Features/Assets/AssetService.cs`, `Infrastructure/Storage/AssetTransferStrategies.cs` | `GET/POST /api/assets`, `POST /api/assets/from-clip`, `GET /api/assets/{id}/{content,thumb}`, `PATCH/DELETE /api/assets/{id}` |
+| `Batches` | `Api/Features/Batches/BatchEndpoints.cs`, `Application/Features/Batches/BatchService.cs`, `Domain/Services/BatchMatrixExpander.cs` | `POST /api/batches`, `POST /api/batches/preview`, `GET /api/batches/{id}`, `POST /api/batches/{id}/cancel` |
+| `Clips` | `Api/Features/Clips/ClipEndpoints.cs`, `Application/Features/Clips/{ClipService,ClipDtos}.cs` | `GET /api/clips`, `GET /api/clips/paged` (keyset cursor), `GET/PATCH/DELETE /api/clips/{id}`, **`PATCH /api/clips/batch`** (bulk status, `sceneBoardId`/`clearSceneBoard`, `shotCode`, or caller-ordered `autoNumberPrefix` + `autoNumberStart`/`autoNumberStep`, `addTag`, `collectionId`; `POST /api/clips/bulk` delegates to `BatchPatchAsync`), `POST /api/clips/{id}/{rerun,extract-frame,promote-asset}` |
+| `Hub` | `Api/Features/Hub/StudioHub.cs`, `Application/Abstractions/Events/IStudioEventBus.cs` | `/hubs/studio` SignalR real-time bus |
+| `Jobs` | `Api/Features/Jobs/JobEndpoints.cs`, `Application/Features/Jobs/{JobService,UpscaleCancellationHelper}.cs` | `POST /api/jobs`, `GET/DELETE /api/jobs/{id}`, `POST /api/jobs/{id}/{cancel,retry}`, `POST /api/jobs/retry-failed` |
+| `MaterialKits` | `Api/Features/MaterialKits/MaterialKitEndpoints.cs`, `Application/Features/MaterialKits/{MaterialKitService,MaterialKitCsvHelper}.cs` | `/api/material-kits` (`enqueue-kit`, `enqueue-bulk`, `import-csv`, `import-template.csv`) |
 | `Organization` | `Api/Features/Organization/OrganizationEndpoints.cs`, `Application/Features/Organization/OrganizationService.cs` | `/api/projects`, `/api/collections`, `/api/tags` |
-| `Presets` | `Api/Features/Presets/PresetEndpoints.cs`, `Application/Features/Presets/PresetService.cs`, `Domain/Catalogs/BuiltInFilmPresetCatalog.cs`, `Infrastructure/Persistence/BuiltInFilmPresetSeeder.cs` | `/api/presets` |
-| `Queue` | `Api/Features/Queue/QueueEndpoints.cs`, `Application/Features/Queue/QueueService.cs`, `Domain/Services/JobStateMachine.cs`, `Infrastructure/Queue/{GpuWorker,IngestPipeline,QueueWakeupSignal}.cs` | `/api/queue` |
-| `Reels` | `Api/Features/Reels/ReelEndpoints.cs`, `Application/Features/Reels/{ReelService,ReelAssemblerService,ReelCueSheetGenerator}.cs`, `Domain/Catalogs/ReelRecipeCatalog.cs` | `/api/reels` |
-| `SceneBoards` | `Api/Features/SceneBoards/SceneBoardEndpoints.cs`, `Application/Features/SceneBoards/SceneBoardService.cs` | `/api/scene-boards` |
-| `SequenceAssembly` | `Application/Features/SequenceAssembly/{SequenceAssemblerService,SequenceOutputProfile}.cs` | *(shared service)* |
-| `FilmSequences` | `Api/Features/FilmSequences/FilmSequenceEndpoints.cs`, `Application/Features/FilmSequences/{FilmSequenceService,NleTimelineExporter}.cs` | `/api/film-sequences` |
-| `Server` | `Api/Features/Server/ServerEndpoints.cs`, `Application/Features/Server/ServerService.cs`, `Infrastructure/Server/{HeartbeatService,ServerStatusMonitor}.cs` | `/api/server`, `/api/healthz`, `/api/readyz` |
-| `Templates` | `Api/Features/Templates/TemplateEndpoints.cs`, `Application/Features/Templates/{TemplateService,TemplateBinder,TemplateValidator,TemplateDescriptorModels}.cs` | `/api/templates` (incl. `PATCH /{id}/active`) |
-| `Taxonomies` | `Api/Features/Taxonomies/TaxonomyEndpoints.cs`, `Application/Features/Taxonomies/TaxonomyService.cs`, `Infrastructure/Taxonomies/TaxonomyRegistryService.cs`, `Infrastructure/Persistence/TaxonomyBaseFeeder.cs` | `/api/taxonomies` (incl. `seed-defaults`, `export`, `import`) |
+| `Presets` | `Api/Features/Presets/PresetEndpoints.cs`, `Application/Features/Presets/PresetService.cs`, `Infrastructure/Persistence/BuiltInFilmPresetSeeder.cs` | `GET/POST /api/presets`, `PUT/DELETE /api/presets/{id}`, `GET /api/presets/export`, `POST /api/presets/import` |
+| `Queue` | `Api/Features/Queue/QueueEndpoints.cs`, `Application/Features/Queue/{QueueService,QueueDtos}.cs`, `Infrastructure/Queue/{GpuWorker,IngestPipeline,QueueWakeupSignal}.cs` | `GET /api/queue` (returns `paused`, `pausedReason`, `pauseDetails`, and `JobSummaryDto` incl. `SceneBoardId`, `LookbookSubjectId`, `ShotCode`, `PresetKeys`), `POST /api/queue/{pause,resume,clear-pending,reorder}`, **`POST /api/queue/retry-and-resume`** (retries failed job + resets failure counter + clears pause metadata + wakes worker) |
+| `Reels` | `Api/Features/Reels/ReelEndpoints.cs`, `Application/Features/Reels/{ReelService,ReelAssemblerService,ReelCueSheetGenerator}.cs` | `/api/reels` (`auto-draft`, `upscale-clips`, `assemble`, `cue-sheet`, `recipes`) |
+| `SceneBoards` | `Api/Features/SceneBoards/SceneBoardEndpoints.cs`, `Application/Features/SceneBoards/{SceneBoardService,SceneBoardDtos}.cs` | `GET/POST /api/scene-boards`, `GET/PUT/DELETE /api/scene-boards/{id}`, `GET /api/scene-boards/lookbooks`, `POST /api/scene-boards/{id}/lookbooks`, `PUT/DELETE /api/scene-boards/lookbooks/{subjectId}`, **`POST /api/scene-boards/{id}/enqueue-exploration`** (supports structured `Beats[]` with per-beat `LookbookSubjectIds[]` & `PresetKeys[]`, plus `AutoIncrementShotCodes` `+10` numbering), **`POST /api/scene-boards/{id}/import-take`** (512 MB multipart image/video upload -> FFprobe + poster -> `OutputClip` take) |
+| `SequenceAssembly` | `Application/Features/SequenceAssembly/{SequenceAssemblerService,SequenceOutputProfile}.cs` | Shared FFmpeg multi-aspect (`16:9`, `2.39:1`, `1.85:1`, `9:16`) silent (`-an`) mixed Still+Video assembler with `FitLetterbox`/`FillCrop` & `BurnInSlate` |
+| `FilmSequences` | `Api/Features/FilmSequences/FilmSequenceEndpoints.cs`, `Application/Features/FilmSequences/{FilmSequenceService,NleTimelineExporter}.cs` | `GET/POST /api/film-sequences`, `GET /api/film-sequences/profiles`, `GET/PUT/DELETE /api/film-sequences/{id}`, `POST /api/film-sequences/{id}/{upscale-shots,assemble}`, `GET /api/film-sequences/{id}/export.otio` (`?uriMode=absolute\|relative`), `export.edl`, `export-shotlist.json`, `video` |
+| `Server` | `Api/Features/Server/ServerEndpoints.cs`, `Application/Features/Server/{ServerService,ServerDtos}.cs` | `GET /api/server/status` (includes `queuePaused`, `queuePausedReason`, `queuePauseDetails`), `POST /api/server/free`, `/api/healthz`, `/api/readyz` |
+| `Templates` | `Api/Features/Templates/TemplateEndpoints.cs`, `Application/Features/Templates/{TemplateService,TemplateBinder,TemplateValidator,TemplateDescriptorModels}.cs` | `GET /api/templates` (filters out `__external-import`), **`GET /api/templates/server-catalog`**, `GET /api/templates/{id,schema}`, `POST /api/templates/{validate,import}`, `PATCH /api/templates/{id}/active`, `POST /api/templates/{id}/{dry-run,check-server}`, **`POST /api/templates/{id}/smoke-test`** |
+| `Taxonomies` | `Api/Features/Taxonomies/TaxonomyEndpoints.cs`, `Application/Features/Taxonomies/TaxonomyService.cs`, `Infrastructure/Taxonomies/TaxonomyRegistryService.cs` | `/api/taxonomies` (`seed-defaults`, `export`, `import`, `/{groupKey}`, `PATCH /{groupKey}/{id}/active`) |
 
-## Database (`src/ComfyOrchestrator.Infrastructure/Persistence/StudioDbContext.cs` + SQLite WAL)
-- **Pragmas (`src/ComfyOrchestrator.Infrastructure/Persistence/SqlitePragmaInterceptor.cs`):** `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`.
-- **Converters & Configurations:** `DateTimeOffset` / `DateTimeOffset?` stored as UTC ISO-8601 `"O"` strings; all enums stored as strings; per-aggregate `IEntityTypeConfiguration<T>` classes in `src/ComfyOrchestrator.Infrastructure/Persistence/Configurations/`.
-- **EF Core CLI (`dotnet-ef`):** Always pass `--project src/ComfyOrchestrator.Infrastructure --startup-project src/ComfyOrchestrator.Api` (e.g., `dotnet tool run dotnet-ef migrations list --project src/ComfyOrchestrator.Infrastructure --startup-project src/ComfyOrchestrator.Api --no-build`).
-- **Migrations (`src/ComfyOrchestrator.Infrastructure/Persistence/Migrations/`):**
-  - `20261202075147_InitialCreate`
-  - `20261203153538_AddReelFactory`
-  - `20261203165946_AddReelFactoryScale`
-  - `20261203190156_AddClipUpscaling`
-  - `AddOutputClipMediaType` (`OutputClip.MediaType`, `MimeType`)
-  - `AddPromptPresets` (`PromptPresets`, plus nullable `PresetKeysJson`, `CameraMetaJson`)
-  - `AddSceneBoardsAndLookbooks` (`SceneBoards`, `LookbookSubjects`, plus nullable `SceneBoardId`, `LookbookSubjectId`, `ShotCode`)
-  - `AddFilmSequences` (`FilmSequences`, `FilmSequenceShots`)
-  - `AddOutputClipIngestedAtIdIndex` (`OutputClips (IngestedAt DESC, Id DESC)` composite index for keyset cursor pagination)
-  - `AddDynamicTaxonomies` (`TaxonomyItems` table with `(GroupKey, Code)` unique index; idempotently seeded by `TaxonomyBaseFeeder`)
-  - `AddReelRecipes` (`ReelRecipes` table with `Slug` unique index; idempotently seeded with 5 built-in recipes)
+## Database (`StudioDbContext.cs` + SQLite WAL)
+- **Pragmas (`SqlitePragmaInterceptor.cs`):** `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`.
+- **Tolerant `JobState` Converter & Startup Normalization:**
+  - `JobConfiguration.ParseJobState` (`Infrastructure/Persistence/Configurations/JobQueueConfigurations.cs`) maps legacy `'Succeeded'` (case-insensitive) to `JobState.Completed` and unknown strings to `JobState.Failed` so `GET /api/queue` can never throw a 500 enum parse exception on older DB rows.
+  - `StorageInitializer.InitializeAsync` (`Infrastructure/Storage/StorageInitializer.cs`) runs `UPDATE Jobs SET State = 'Completed' WHERE State = 'Succeeded'` at startup.
+- **Hidden System Provenance (`__external-import`):**
+  - `SceneBoardService.ImportExternalTakeAsync` ensures an idempotent inactive `WorkflowTemplate` with `Key = TemplateService.ExternalImportTemplateKey` (`"__external-import"`) and creates a completed synthetic `Job`/`JobRun` row so imported external takes satisfy `OutputClips` foreign keys without a destructive SQLite table rebuild.
+  - `TemplateService.ListAsync` excludes `"__external-import"` from all template listings, and `ClipService.RerunAsync` rejects re-running `__external-import` clips with a clean validation error.
+- **EF Core Migrations (`src/ComfyOrchestrator.Infrastructure/Persistence/Migrations/`):**
+  1. `20261202075147_InitialCreate`
+  2. `20261203153538_AddReelFactory`
+  3. `20261203165946_AddReelFactoryScale`
+  4. `20261203190156_AddClipUpscaling`
+  5. `20261213121344_AddOutputClipMediaType` (`OutputClip.MediaType`, `MimeType`)
+  6. `20261213122141_AddPromptPresets` (`PromptPresets`, `PresetKeysJson`, `CameraMetaJson`)
+  7. `20261213122429_AddSceneBoardsAndLookbooks` (`SceneBoards`, `LookbookSubjects`, `SceneBoardId`, `LookbookSubjectId`, `ShotCode`)
+  8. `20261213122756_AddFilmSequences` (`FilmSequences`, `FilmSequenceShots`)
+  9. `20261214191729_AddOutputClipIngestedAtIdIndex` (`OutputClips (IngestedAt DESC, Id DESC)`)
+  10. `20261218102127_AddDynamicTaxonomies` (`TaxonomyItems` `(GroupKey, Code)` UQ)
+  11. `20261218103301_AddReelRecipes` (`ReelRecipes` `Slug` UQ)
+  12. `20261218184514_AddMultiLookbookBindings` (nullable `LookbookSubjectIdsJson` on `Jobs` and `OutputClips`; verified zero-row-loss upgrade in `TaxonomyBaseFeederTests.Legacy_Sqlite_Database_Upgrades_With_Zero_Row_Loss`)
 
 ### Core Entities (`src/ComfyOrchestrator.Domain/Entities/`)
 | Entity | Key Columns & Relationships |
 |---|---|
-| `Project` / `Collection` / `Tag` | Default project ID `01900000-0000-7000-8000-000000000001` (`StorageInitializer.DefaultProjectId`) |
-| `Asset` | `Id`, `MediaType`, `StoragePath`, `Sha256` (UQ), `MaterialKitId?`, `SuggestedArchetype?`, `IsReusableMotionRef` (default `false`) |
-| `AssetRemoteCopy` | `(AssetId, ServerKey)` PK; avoids collisions between Mock and live servers |
-| `WorkflowTemplate` | `Id`, `(Key, Version)` UQ, `Kind` (`T2v\|I2v\|R2v\|Other`), `WorkflowJson`, `DescriptorJson`, `IsActive` |
-| `Batch` | `Id`, `ProjectId`, `TemplateId`, `MatrixJson`, `JobCount` |
-| `Job` | `Id`, `State`, `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?`, `SourceClipIdForUpscale?` |
-| `JobRun` | `Id`, `JobId`, `PromptId` (UQ), `(JobId, AttemptNo)` UQ, `ResolvedWorkflowJson`, `HistoryJson` |
-| `OutputClip` | `Id`, `JobRunId` (UQ), `Status` (`Inbox\|Starred\|Approved\|Published\|Archived`), `StoragePath`, `PosterPath`, `MaterialKitId?`, `ShotArchetype?`, `VisualCueSummary?`, `UpscaledFilePath?`, `UpscaledWidth?`, `UpscaledHeight?`, `UpscaleStatus` (`None`), `UpscaleJobId?` |
-| `MaterialKit` | `Id`, `NameEn`, `NameFa`, `Slug` (UQ), `Category`, `PreferredRecipeId?`, `SellingPointsJson`, `HookClaimFa?`, `DurabilityClaimFa?`, `UseCaseClaimFa?`, `LuxuryClaimFa?`, `ComparisonClaimFa?`, `CtaTextFa?`, `DefaultAspectRatio` (`"9:16"`) |
-| `ReelDraft` | `Id`, `MaterialKitId` (Cascade), `Title`, `TargetDurationSec` (`15.0`), `FarsiWordsPerSec` (`2.6`), `Status`, `OutputMp4Path?`, `CueSheetJsonPath?`, `ElevenLabsPromptPath?`, `ActualDurationSec?` |
-| `ReelSlot` | `Id`, `ReelDraftId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotArchetype`, `TrimStartSec`, `TrimEndSec`, `VisualCueOverride?`, `SellingPointIndex?` |
-| `PromptPreset` | `Id`, `PackKey`, `Category` (`Framing\|CameraMove\|LightingStock\|Custom`), `Key`, `Label`, `PromptFragment`, `CameraMetaJson?`, `IsBuiltIn` |
-| `SceneBoard` | `Id`, `ProjectId`, `Title`, `SceneNumber`, `Slug` (UQ), `Synopsis?`, `TimeOfDay?`, `DefaultOutputProfile` (`"16:9"`), `TargetFps` (`24.0`) |
-| `LookbookSubject` | `Id`, `ProjectId`, `SceneBoardId?`, `Kind` (`Character\|Location\|Prop\|LightingRig`), `Name`, `PromptAnchorText`, `PrimaryReferenceAssetId?` |
-| `FilmSequence` | `Id`, `ProjectId`, `SceneBoardId?`, `Title`, `OutputProfile`, `ScaleMode`, `TargetFps`, `BurnInSlate`, `PreferUpscaled`, `Status`, `OutputMp4Path?` |
-| `FilmSequenceShot` | `Id`, `FilmSequenceId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotCode?`, `DirectorNote?`, `TrimStartSec`, `TrimEndSec`, `HoldDurationSec` |
-| `TaxonomyItem` | `Id`, `Domain`, `GroupKey`, `Code` (`(GroupKey, Code)` UQ), `LegacyName?`, `LegacyIntId?`, `DisplayNameEn`, `DisplayNameFa?`, `ShortLabel?`, `BadgeColor?`, `SortOrder`, `IsSystem`, `IsActive`, `MetadataJson` |
-| `ReelRecipeEntity` | `Id`, `Slug` (UQ), `Name`, `Description`, `StepsJson`, `SortOrder`, `IsSystem`, `IsActive` |
-
-### Enums (`src/ComfyOrchestrator.Domain/Enums/DomainEnums.cs`)
-- `ShotArchetype`: `HookMacro = 1`, `HeroLuxury = 2`, `PovDemo = 3`, `EdgeStrength = 4`, `SwatchGrid = 5`, `AmbientCloser = 6`, `DramaticReveal = 7`, `TortureTest = 8`, `MaterialCompare = 9`, `BeforeAfterSpace = 10`, `HandPickSwatch = 11`, `DetailInstall = 12`.
-- `MaterialCategory`: `Glass = 1`, `StoneAndMarble = 2`, `WoodAndFluted = 3`, `WallPanel = 4`, `Flooring = 5`, `MetalAndHardware = 6`, `FabricAndAcoustic = 7`, `Other = 99`.
-- `ReelDraftStatus`: `Draft`, `Assembling`, `Ready`, `Failed`, `Published`.
-- `ClipUpscaleStatus`: `None = 0`, `Queued = 1`, `Running = 2`, `Ready = 3`, `Failed = 4`.
+| `Project` / `Collection` / `Tag` / `StudioSetting` | Default project ID `01900000-0000-7000-8000-000000000001`; `StudioSettings` stores `queue.paused`, `queue.pausedReason`, `queue.pausedMetaJson` |
+| `Asset` / `AssetRemoteCopy` | `MediaType` (`Image\|Video\|Audio`), `Sha256` (UQ), `MaterialKitId?`, `SuggestedArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `ShotCode?`; `AssetRemoteCopy` `(AssetId, ServerKey)` PK |
+| `WorkflowTemplate` | `(Key, Version)` UQ, `Kind` (`T2v\|I2v\|R2v\|Other`), `WorkflowJson`, `DescriptorJson`, `IsActive` (`"__external-import"` reserved inactive system key) |
+| `Job` / `JobRun` | `State` (tolerant `JobConfiguration.ParseJobState`), `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `LookbookSubjectIdsJson?`, `ShotCode?`, `PresetKeysJson?`, `SourceClipIdForUpscale?` |
+| `OutputClip` | `JobRunId` (UQ), `Status` (`Inbox\|Starred\|Approved\|Published\|Archived`), `MediaType`, `MimeType`, `MaterialKitId?`, `ShotArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `LookbookSubjectIdsJson?`, `ShotCode?`, `PresetKeysJson?`, `UpscaleStatus`, `UpscaledFilePath?` |
+| `MaterialKit` / `ReelDraft` / `ReelSlot` / `ReelRecipeEntity` | Layer B1 Reel Factory catalog, 6-slot vertical storyboard drafts, and DB-backed rotating recipes |
+| `PromptPreset` | `PackKey`, `Category` (`Framing\|CameraMove\|LightingStock\|Custom`), `Key`, `Label`, `PromptFragment`, `CameraMetaJson?`, `IsBuiltIn` (17 seeded presets) |
+| `SceneBoard` / `LookbookSubject` | `SceneNumber`, `Slug` (UQ), `Synopsis?`, `LocationNotes?`, `TimeOfDay?`, `MoodPaletteNotes?`, `DefaultOutputProfile` (`"16:9"`), `TargetFps` (`24.0`); `LookbookSubject` (`Kind`: `Character\|Location\|Prop\|LightingRig`, `PromptAnchorText`, `PrimaryReferenceAssetId?`) |
+| `FilmSequence` / `FilmSequenceShot` | `SceneBoardId?`, `OutputProfile` (`16:9\|2.39:1\|1.85:1\|9:16`), `ScaleMode` (`FitLetterbox\|FillCrop`), `TargetFps`, `BurnInSlate`, `PreferUpscaled`, `Status`; shots store `ShotCode?`, `DirectorNote?`, `TrimStartSec`, `TrimEndSec`, `HoldDurationSec` |
+| `TaxonomyItem` | `(GroupKey, Code)` UQ across `shot-archetype`, `material-category`, `preset-category`, `lookbook-kind` |
 
 ## SignalR Hub (`/hubs/studio`, `StudioHub.cs`)
-- All events include monotonic `Seq` (`IStudioEventBus.NextSeq()`).
-- Events: `ServerStatus`, `QueueState`, `JobChanged`, `JobProgress`, `QueueReordered`, `ClipReady`, `ClipUpscaled`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`, `FilmSequenceAssembled`, `FilmSequenceAssemblyFailed`.
+- All events carry monotonic `seq` (`IStudioEventBus.NextSeq()`).
+- Events: `ServerStatus`, `QueueState` (includes `paused`, `reason`, `pauseDetails`), `JobChanged`, `JobProgress` (includes `step`, `maxStep`, `overallPct`, step-based `etaSec`, `sceneBoardId`, `shotCode`), `QueueReordered`, `ClipReady` (includes `clipId`, `jobId`, `sceneBoardId`, `shotCode`, `mediaType`), `ClipUpscaled`, `Alert`, `ReelAssembled`, `ReelAssemblyFailed`, `FilmSequenceAssembled`, `FilmSequenceAssemblyFailed`.
 
-## Configuration Keys (`src/ComfyOrchestrator.Application/Options/StudioOptions.cs` & `appsettings*.json`)
-- `ComfyUi`: `Provider` (`Http`\|`InMemoryFake`), `BaseUrl` (`192.168.1.156:8188` in `appsettings.Development.json`; `127.0.0.1:8189` in `appsettings.json`), `HeartbeatSeconds`, `RequestTimeoutSeconds`, `AssetTransfer` (`Http`\|`SharedPath`), `Capabilities`, `Free:Policy` (`OnOomAndIdle`).
+## Configuration Keys (`StudioOptions.cs` & `appsettings*.json`)
+- `ComfyUi`: `Provider` (`Http`\|`InMemoryFake`), `BaseUrl` (`192.168.1.156:8188` in `appsettings.Development.json`; `127.0.0.1:8189` in `appsettings.json`), `HeartbeatSeconds`, `RequestTimeoutSeconds`, `AssetTransfer`, `Free:Policy` (`OnOomAndIdle`).
 - `Queue`: `MaxOomRetries`, `MaxAttempts`, `JobTimeoutSeconds`, `AutoPauseAfterConsecutiveFailures`, `MaxBatchSize` (`500`), `PollIntervalMs`, `IdleWakeMs`.
-- `Storage:MediaRoot`: `./.data` (dev) — stores `db/`, `backups/`, `assets/`, `clips/`, `upscaled/`, `reels/`, `tmp/`.
-- `Media`: `FfmpegPath`, `FfprobePath` (`FfmpegMediaTool.ResolveTool` in `src/ComfyOrchestrator.Infrastructure/Media/FfmpegMediaTool.cs` walks up for configured relative paths and falls back to `Path.GetFileName` on `PATH`).
+- `Storage:MediaRoot`: `./.data` (dev) — stores `db/`, `backups/`, `assets/`, `clips/`, `upscaled/`, `reels/`, `sequences/`, `tmp/`.
+- `Media`: `FfmpegPath`, `FfprobePath` (`FfmpegMediaTool.ResolveTool` checks `tools/ffmpeg/` and falls back to `PATH`).
 - `Security:ApiKey`: optional `X-Api-Key` header / `access_token` query (`ApiKeyMiddleware.cs`).

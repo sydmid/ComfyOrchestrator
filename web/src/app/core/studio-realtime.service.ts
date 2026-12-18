@@ -1,7 +1,7 @@
 import { Injectable, inject, signal } from '@angular/core';
 import * as signalR from '@microsoft/signalr';
 import { Subject } from 'rxjs';
-import { JobProgressEvent, ServerStatus, StudioAlertEvent } from './models';
+import { JobProgressEvent, QueuePauseDetails, ServerStatus, StudioAlertEvent } from './models';
 import { StudioApiService } from './studio-api.service';
 
 @Injectable({ providedIn: 'root' })
@@ -20,7 +20,7 @@ export class StudioRealtimeService {
   readonly hubConnected = signal(false);
 
   readonly queueDirty$ = new Subject<void>();
-  readonly clipReady$ = new Subject<{ clipId: string; jobId: string }>();
+  readonly clipReady$ = new Subject<{ clipId: string; jobId: string; sceneBoardId?: string | null; shotCode?: string | null; mediaType?: string | null }>();
   readonly reelAssembled$ = new Subject<{ reelId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
   readonly reelFailed$ = new Subject<{ reelId: string; error: string }>();
   readonly clipUpscaled$ = new Subject<{ clipId: string; upscaleStatus: string; upscaledWidth?: number; upscaledHeight?: number }>();
@@ -54,12 +54,13 @@ export class StudioRealtimeService {
       }));
     });
 
-    this.connection.on('QueueState', (ev: { seq: number; paused: boolean; reason?: string }) => {
+    this.connection.on('QueueState', (ev: { seq: number; paused: boolean; reason?: string; pauseDetails?: QueuePauseDetails | null }) => {
       this.trackSeq(ev.seq);
       this.serverStatus.update(prev => ({
         ...prev,
         queuePaused: ev.paused,
         queuePausedReason: ev.reason ?? null,
+        queuePauseDetails: ev.paused ? (ev.pauseDetails ?? prev.queuePauseDetails ?? null) : null,
       }));
       this.queueDirty$.next();
     });
@@ -86,9 +87,15 @@ export class StudioRealtimeService {
       this.queueDirty$.next();
     });
 
-    this.connection.on('ClipReady', (ev: { seq: number; clipId: string; jobId: string }) => {
+    this.connection.on('ClipReady', (ev: { seq: number; clipId: string; jobId: string; sceneBoardId?: string | null; shotCode?: string | null; mediaType?: string | null }) => {
       this.trackSeq(ev.seq);
-      this.clipReady$.next({ clipId: ev.clipId, jobId: ev.jobId });
+      this.clipReady$.next({
+        clipId: ev.clipId,
+        jobId: ev.jobId,
+        sceneBoardId: ev.sceneBoardId,
+        shotCode: ev.shotCode,
+        mediaType: ev.mediaType,
+      });
     });
 
     this.connection.on('Alert', (ev: StudioAlertEvent) => {

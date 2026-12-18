@@ -158,4 +158,79 @@ public sealed class GalleryAndTriageIntegrationTests : IAsyncLifetime
         (await _http.DeleteAsync($"/api/clips/{allIds[2]}")).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await _http.GetAsync($"/api/clips/{allIds[2]}")).StatusCode.ShouldBe(HttpStatusCode.NotFound);
     }
+
+    [Fact]
+    public async Task E4_BatchPatch_Status_SceneBoard_And_Ordered_AutoNumbering_Works()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var tplResp = await _http.PostAsJsonAsync("/api/templates/import", new
+        {
+            workflowJson = LoadFixture("mock_t2v.api.json"),
+            descriptorJson = LoadFixture("mock_t2v.descriptor.json"),
+            activate = true
+        }, ct);
+        tplResp.EnsureSuccessStatusCode();
+        var tplId = Guid.Parse((await tplResp.Content.ReadFromJsonAsync<JsonObject>(ct))!["id"]!.GetValue<string>());
+
+        var sbResp = await _http.PostAsJsonAsync("/api/scene-boards", new
+        {
+            sceneNumber = "SC14",
+            title = "Batch Triage Test",
+            defaultOutputProfile = "9:16"
+        }, ct);
+        sbResp.EnsureSuccessStatusCode();
+        var sbId = Guid.Parse((await sbResp.Content.ReadFromJsonAsync<JsonObject>(ct))!["id"]!.GetValue<string>());
+
+        var batchResp = await _http.PostAsJsonAsync("/api/batches", new
+        {
+            templateId = tplId,
+            mode = "cartesian",
+            @base = new { steps = 4 },
+            axes = new { prompt = new[] { "shot alpha", "shot beta", "shot gamma" }, seed = new { @fixed = new[] { 21L } } }
+        }, ct);
+        batchResp.EnsureSuccessStatusCode();
+        var batchId = Guid.Parse((await batchResp.Content.ReadFromJsonAsync<JsonObject>(ct))!["id"]!.GetValue<string>());
+
+        var deadline = DateTimeOffset.UtcNow.AddSeconds(25);
+        while (DateTimeOffset.UtcNow < deadline)
+        {
+            var b = await _http.GetFromJsonAsync<JsonObject>($"/api/batches/{batchId}", ct);
+            if ((b!["counts"]?["Completed"]?.GetValue<int>() ?? 0) == 3) break;
+            await Task.Delay(100, ct);
+        }
+
+        var list = await _http.GetFromJsonAsync<JsonObject>("/api/clips?limit=10", ct);
+        var orderedIds = list!["items"]!.AsArray()
+            .Take(3)
+            .Select(x => Guid.Parse(x!["id"]!.GetValue<string>()))
+            .Reverse()
+            .ToArray();
+
+        var patchReq = new HttpRequestMessage(HttpMethod.Patch, "/api/clips/batch")
+        {
+            Content = JsonContent.Create(new
+            {
+                ids = orderedIds,
+                status = "Approved",
+                sceneBoardId = sbId,
+                autoNumberPrefix = "SC14",
+                autoNumberStart = 10,
+                autoNumberStep = 10,
+                addTag = "dailies-select"
+            })
+        };
+        var patchResp = await _http.SendAsync(patchReq, ct);
+        patchResp.EnsureSuccessStatusCode();
+        var patchBody = await patchResp.Content.ReadFromJsonAsync<JsonObject>(ct);
+        patchBody!["updated"]!.GetValue<int>().ShouldBe(3);
+
+        for (var i = 0; i < orderedIds.Length; i++)
+        {
+            var c = (await _http.GetFromJsonAsync<JsonObject>($"/api/clips/{orderedIds[i]}", ct))!["clip"]!.AsObject();
+            c["status"]!.GetValue<string>().ShouldBe("Approved");
+            c["sceneBoardId"]!.GetValue<string>().ShouldBe(sbId.ToString());
+            c["shotCode"]!.GetValue<string>().ShouldBe($"SC14_{(10 + i * 10):D3}");
+            c["tags"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldContain("dailies-select");
+        }
+    }
 }

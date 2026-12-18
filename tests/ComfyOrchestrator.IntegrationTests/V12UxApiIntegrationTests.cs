@@ -239,4 +239,78 @@ public sealed class V12UxApiIntegrationTests : IAsyncLifetime
         retriedJobs.All(j => j.State == JobState.Pending).ShouldBeTrue();
         retriedJobs[1].QueueOrder.ShouldBeGreaterThan(retriedJobs[0].QueueOrder);
     }
+
+    [Fact]
+    public async Task E2_Template_ServerCatalog_DeepValidator_And_SmokeTest_Work_EndToEnd()
+    {
+        (await _http.PostAsync("/api/__test/reset", null)).EnsureSuccessStatusCode();
+
+        // 1. Server catalog introspects MockComfy /object_info
+        var cat = await _http.GetFromJsonAsync<JsonObject>("/api/templates/server-catalog");
+        cat.ShouldNotBeNull();
+        cat!["isMockServer"]!.GetValue<bool>().ShouldBeTrue();
+        cat["detectedPipelines"]!.AsArray().Select(x => x!.GetValue<string>()).ShouldContain("mock-t2v");
+        cat["unets"]!.AsArray().Select(x => x!.GetValue<string>()).ShouldContain("mock_minimax_h3.safetensors");
+
+        // 2. Deep CheckServer flags COMFY_DYNAMICCOMBO_V3 object shape and missing model filenames
+        var badWf = """
+        {
+          "1": { "class_type": "MockUNETLoader", "inputs": { "unet_name": "nonexistent_model.safetensors" } },
+          "2": { "class_type": "MockDecodeAndSaveVideo", "inputs": { "filename_prefix": "orch", "tiling": { "tiling": "disabled" } } }
+        }
+        """;
+        var badDesc = """
+        {
+          "schemaVersion": 1,
+          "key": "bad-v3-combo",
+          "kind": "t2v",
+          "displayName": "Bad V3 Combo",
+          "bindings": [
+            { "name": "prompt", "type": "string", "targets": [{ "ref": "2.filename_prefix" }] }
+          ],
+          "outputs": [{ "name": "video", "mediaType": "Video", "node": { "id": "2" }, "primary": true }]
+        }
+        """;
+        var impBad = await _http.PostAsJsonAsync("/api/templates/import", new { workflowJson = badWf, descriptorJson = badDesc, activate = false });
+        impBad.EnsureSuccessStatusCode();
+        var badId = Guid.Parse((await impBad.Content.ReadFromJsonAsync<JsonObject>())!["id"]!.GetValue<string>());
+
+        var checkRes = await _http.PostAsJsonAsync($"/api/templates/{badId}/check-server", new { });
+        checkRes.EnsureSuccessStatusCode();
+        var checkJson = await checkRes.Content.ReadFromJsonAsync<JsonObject>();
+        checkJson!["compatible"]!.GetValue<bool>().ShouldBeFalse();
+        checkJson["isMockTemplate"]!.GetValue<bool>().ShouldBeTrue();
+        checkJson["missingInputs"]!.AsArray().Any(x => x!.GetValue<string>().Contains("COMFY_DYNAMICCOMBO_V3")).ShouldBeTrue();
+        checkJson["missingModels"]!.AsArray().Any(x => x!.GetValue<string>().Contains("nonexistent_model.safetensors")).ShouldBeTrue();
+
+        // 3. Smoke test schedules front-of-queue clamped 4-step job, never mutates template, and ingests as Archived + smoke-test tag
+        var tplId = await ImportTemplateAsync();
+        var smokeRes = await _http.PostAsJsonAsync($"/api/templates/{tplId}/smoke-test", new { maxSteps = 4 });
+        smokeRes.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var smokeJson = await smokeRes.Content.ReadFromJsonAsync<JsonObject>();
+        smokeJson!["clampedParameters"]!["steps"]!.GetValue<int>().ShouldBe(4);
+        var smokeJobId = Guid.Parse(smokeJson["jobId"]!.GetValue<string>());
+
+        for (var i = 0; i < 100; i++)
+        {
+            var cur = await _http.GetFromJsonAsync<JsonObject>($"/api/jobs/{smokeJobId}");
+            if (cur!["state"]!.GetValue<string>() == "Completed") break;
+            await Task.Delay(100);
+        }
+
+        // Default template steps (10) in saved descriptor must remain unmutated
+        var savedDetail = await _http.GetFromJsonAsync<JsonObject>($"/api/templates/{tplId}");
+        var stepsBinding = savedDetail!["descriptor"]!["bindings"]!.AsArray()
+            .First(b => b!["name"]!.GetValue<string>() == "steps");
+        stepsBinding!["default"]!.GetValue<int>().ShouldBe(10);
+
+        // Clip ingested as Archived with tag 'smoke-test' (not polluting Inbox)
+        var inboxClips = await _http.GetFromJsonAsync<JsonObject>("/api/clips?status=Inbox");
+        inboxClips!["items"]!.AsArray().Count.ShouldBe(0);
+
+        var archivedClips = await _http.GetFromJsonAsync<JsonObject>("/api/clips?status=Archived");
+        archivedClips!["items"]!.AsArray().Count.ShouldBe(1);
+        var smokeClip = archivedClips["items"]![0]!.AsObject();
+        smokeClip["tags"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldContain("smoke-test");
+    }
 }

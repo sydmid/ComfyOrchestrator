@@ -158,13 +158,14 @@ public sealed class IngestPipeline(
             File.Move(tmpPart, absVideoPath, overwrite: true);
 
             // 6. Commit OutputClip + Job.Completed in a single transaction
+            var isSmokeTest = job.Label?.StartsWith("Smoke Test ·", StringComparison.Ordinal) == true;
             var clip = new OutputClip
             {
                 Id = clipId,
                 JobRunId = run.Id,
                 JobId = job.Id,
                 ProjectId = job.ProjectId,
-                Status = ClipStatus.Inbox,
+                Status = isSmokeTest ? ClipStatus.Archived : ClipStatus.Inbox,
                 StatusChangedAt = now,
                 StoragePath = relVideoPath,
                 PosterPath = relPosterPath,
@@ -194,11 +195,22 @@ public sealed class IngestPipeline(
                 CameraMetaJson = job.CameraMetaJson,
                 SceneBoardId = job.SceneBoardId,
                 LookbookSubjectId = job.LookbookSubjectId,
+                LookbookSubjectIdsJson = job.LookbookSubjectIdsJson,
                 ShotCode = job.ShotCode,
                 IngestedAt = now
             };
 
             db.OutputClips.Add(clip);
+            if (isSmokeTest)
+            {
+                var smokeTag = await db.Tags.FirstOrDefaultAsync(t => t.Name == "smoke-test", ct);
+                if (smokeTag is null)
+                {
+                    smokeTag = new Tag { Id = Guid.CreateVersion7(), Name = "smoke-test" };
+                    db.Tags.Add(smokeTag);
+                }
+                db.ClipTags.Add(new ClipTag { ClipId = clip.Id, TagId = smokeTag.Id });
+            }
             run.State = JobRunState.Succeeded;
             run.FinishedAt ??= now;
             if (run.StartedAt.HasValue && run.ExecMs is null)
@@ -212,7 +224,10 @@ public sealed class IngestPipeline(
                 eventBus.NextSeq(),
                 clip.Id,
                 job.Id,
-                $"/api/clips/{clip.Id}/poster"), ct);
+                $"/api/clips/{clip.Id}/poster",
+                clip.SceneBoardId,
+                clip.ShotCode,
+                clip.MediaType.ToString()), ct);
 
             await eventBus.PublishJobChangedAsync(new JobChangedEvent(
                 eventBus.NextSeq(),
@@ -222,7 +237,10 @@ public sealed class IngestPipeline(
                 job.AttemptCount,
                 null,
                 null,
-                job.QueueOrder), ct);
+                job.QueueOrder,
+                job.SceneBoardId,
+                job.ShotCode,
+                job.Label), ct);
         }
         catch (Exception ex)
         {

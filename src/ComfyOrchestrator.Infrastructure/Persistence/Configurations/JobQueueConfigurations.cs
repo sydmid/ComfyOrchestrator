@@ -1,6 +1,8 @@
 using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Metadata.Builders;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace ComfyOrchestrator.Infrastructure.Persistence.Configurations;
 
@@ -16,10 +18,24 @@ public sealed class BatchConfiguration : IEntityTypeConfiguration<Batch>
 
 public sealed class JobConfiguration : IEntityTypeConfiguration<Job>
 {
+    public static JobState ParseJobState(string? raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+            return JobState.Failed;
+        if (string.Equals(raw, "Succeeded", StringComparison.OrdinalIgnoreCase))
+            return JobState.Completed;
+        return Enum.TryParse<JobState>(raw, ignoreCase: true, out var parsed)
+            ? parsed
+            : JobState.Failed;
+    }
+
     public void Configure(EntityTypeBuilder<Job> e)
     {
         e.HasKey(x => x.Id);
-        e.Property(x => x.State).HasConversion<string>();
+        var stateConverter = new ValueConverter<JobState, string>(
+            v => v.ToString(),
+            raw => ParseJobState(raw));
+        e.Property(x => x.State).HasConversion(stateConverter);
         e.Property(x => x.FailureKind).HasConversion<string?>();
         e.Property(x => x.ShotArchetype).HasMaxLength(64);
         e.HasIndex(x => new { x.State, x.QueueOrder });

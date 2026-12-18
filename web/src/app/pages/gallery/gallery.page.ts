@@ -20,6 +20,7 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
+import { aspectCssRatio, shouldContainInFrame } from '../../shared/aspect-frame.utils';
 
 @Component({
   selector: 'app-gallery-page',
@@ -117,6 +118,8 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
                       <option value="9:16">9:16 Vertical</option>
                       <option value="auto">Auto Aspect</option>
                       <option value="16:9">16:9 Widescreen</option>
+                      <option value="2.39:1">2.39:1 CinemaScope</option>
+                      <option value="1.85:1">1.85:1 Flat</option>
                     </select>
                   </div>
                 </div>
@@ -173,7 +176,7 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
         <div class="clip-grid" data-testid="clip-grid">
           @for (c of clips(); track c.id; let idx = $index) {
             <article class="clip-card card" [attr.data-testid]="'clip-card-' + c.id">
-              <div class="video-wrap" [style.aspect-ratio]="cardAspectRatio(c)" (click)="openTheatre(idx)">
+              <div class="video-wrap" [class.contain-media]="shouldContainCard(c)" [style.aspect-ratio]="cardAspectRatio(c)" (click)="openTheatre(idx)">
                 @if (c.mediaType === 'Image') {
                   <img
                     class="clip-image"
@@ -503,9 +506,15 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
 
   cardAspectRatio(clip: OutputClip): string {
     const mode = this.aspectMode();
-    if (mode === '16:9') return '16 / 9';
     if (mode === 'auto' && clip.width > 0 && clip.height > 0) return `${clip.width} / ${clip.height}`;
-    return '9 / 16';
+    if (mode === 'auto') return '9 / 16';
+    return aspectCssRatio(mode);
+  }
+
+  shouldContainCard(clip: OutputClip): boolean {
+    const mode = this.aspectMode();
+    if (mode === 'auto') return false;
+    return shouldContainInFrame(clip.width, clip.height, mode);
   }
 
   openCollectionForm(): void {

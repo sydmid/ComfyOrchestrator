@@ -1,16 +1,22 @@
 import { DatePipe, JsonPipe } from '@angular/common';
-import { ChangeDetectionStrategy, Component, inject, input, output, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, OnDestroy, computed, effect, inject, input, output, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
-import { Asset, DescriptorBinding, TemplateDetail, WorkflowTemplate } from '../../core/models';
+import { Subscription } from 'rxjs';
+import { Asset, DescriptorBinding, OutputClip, TemplateDetail, WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
+import { StudioRealtimeService } from '../../core/studio-realtime.service';
 
 interface ServerCheckState {
   loading: boolean;
   compatible?: boolean;
   requiredCount?: number;
   missingClasses?: string[];
+  missingInputs?: string[];
+  missingModels?: string[];
+  isMockTemplate?: boolean;
+  serverMode?: string;
   error?: string;
 }
 
@@ -32,6 +38,13 @@ interface DryRunWrite {
           <strong>{{ template().displayName }}</strong>
           <span class="badge">{{ template().key }} v{{ template().version }}</span>
           <span class="badge">{{ template().kind }}</span>
+          @if (isLikelyMockTemplate()) {
+            <span class="badge warn" data-testid="tpl-mock-trust-badge">
+              {{ isLiveRemoteMode() ? '⚠ Mock Only (Incompatible w/ Live)' : 'Mock Emulator' }}
+            </span>
+          } @else if (serverCheck()?.compatible) {
+            <span class="badge ok" data-testid="tpl-verified-badge">✓ Server Verified</span>
+          }
           @if (template().isActive) {
             <span class="badge ok">Active</span>
           } @else {
@@ -56,9 +69,18 @@ interface DryRunWrite {
           <button
             type="button"
             class="btn sm"
+            data-testid="tpl-check-server-btn"
             [disabled]="serverCheck()?.loading"
             (click)="checkServer()">
             {{ serverCheck()?.loading ? 'Checking…' : 'Check Server' }}
+          </button>
+          <button
+            type="button"
+            class="btn sm"
+            data-testid="tpl-smoke-test-btn"
+            [disabled]="smokeRunning()"
+            (click)="runSmokeTest()">
+            {{ smokeRunning() ? 'Testing…' : '▶ Smoke Test (4-step)' }}
           </button>
           <button type="button" class="btn sm" (click)="toggleInspect()">
             {{ inspectOpen() ? 'Hide Inspect' : 'Inspect' }}
@@ -84,19 +106,50 @@ interface DryRunWrite {
 
       @if (serverCheck(); as sc) {
         @if (!sc.loading) {
-          <div class="sc-banner" [class.ok]="sc.compatible" [class.err]="!sc.compatible">
+          <div class="sc-banner" data-testid="tpl-server-check-banner" [class.ok]="sc.compatible" [class.err]="!sc.compatible">
             @if (sc.error) {
               <span>{{ sc.error }}</span>
             } @else if (sc.compatible) {
-              <span>Compatible with connected ComfyUI server ({{ sc.requiredCount }} node classes verified).</span>
+              <span>Compatible with connected ComfyUI server ({{ sc.requiredCount }} node classes &amp; inputs verified).</span>
             } @else {
-              <div>
-                <strong>Missing ComfyUI nodes:</strong> {{ sc.missingClasses?.join(', ') }}
-                <div class="muted">Install the corresponding custom node pack(s) on your ComfyUI server and restart it.</div>
+              <div class="sc-issues">
+                @if (sc.missingClasses?.length) {
+                  <div><strong>Missing ComfyUI nodes:</strong> {{ sc.missingClasses!.join(', ') }}</div>
+                }
+                @if (sc.missingInputs?.length) {
+                  <div><strong>Input schema mismatch:</strong> {{ sc.missingInputs!.join(' · ') }}</div>
+                }
+                @if (sc.missingModels?.length) {
+                  <div><strong>Missing models on server:</strong> {{ sc.missingModels!.join(' · ') }}</div>
+                }
               </div>
             }
           </div>
         }
+      }
+
+      @if (smokeStatusMsg() || smokeClip()) {
+        <div class="smoke-box" data-testid="tpl-smoke-panel">
+          <div class="panel-head">
+            <strong>Live Smoke Test</strong>
+            <div class="panel-actions">
+              <span class="muted">{{ smokeStatusMsg() }}</span>
+              <button type="button" class="btn sm" (click)="clearSmokePreview()">Dismiss</button>
+            </div>
+          </div>
+          @if (smokeClip(); as scClip) {
+            <div class="smoke-preview" data-testid="tpl-smoke-preview">
+              @if (scClip.mediaType === 'Image') {
+                <img [src]="scClip.mediaUrl || scClip.posterUrl" alt="Smoke test still" />
+              } @else {
+                <video [src]="scClip.videoUrl" [poster]="scClip.posterUrl" controls autoplay muted loop playsinline></video>
+              }
+              <div class="muted">
+                Ingested as <code>Archived</code> (tag: <code>smoke-test</code>) · {{ scClip.width }}×{{ scClip.height }}
+              </div>
+            </div>
+          }
+        </div>
       }
 
       <details class="bindings-details" data-testid="tpl-bindings-summary">
@@ -308,6 +361,15 @@ interface DryRunWrite {
       border: 1px solid var(--border); background: var(--surface);
     }
     .sc-banner.ok { border-color: rgba(34, 197, 94, 0.45); color: #86efac; }
+    .sc-issues { display: flex; flex-direction: column; gap: 4px; }
+    .smoke-box {
+      border: 1px solid rgba(34, 211, 238, 0.4); border-radius: 8px; padding: 10px;
+      background: rgba(34, 211, 238, 0.06); display: flex; flex-direction: column; gap: 8px;
+    }
+    .smoke-preview {
+      display: flex; flex-direction: column; gap: 6px;
+      img, video { max-height: 220px; max-width: 100%; object-fit: contain; border-radius: 6px; background: #000; }
+    }
     .sc-banner.err { border-color: rgba(239, 68, 68, 0.45); color: #fca5a5; }
     .bindings-details { font-size: 12px; summary { cursor: pointer; color: var(--muted); } }
     .bindings-list { display: flex; flex-wrap: wrap; gap: 6px; padding-top: 6px; }
@@ -347,15 +409,63 @@ interface DryRunWrite {
     .sw-tab.active { background: var(--surface-2); color: var(--text); border-color: var(--cyan); }
   `],
 })
-export class TemplateCardComponent {
+export class TemplateCardComponent implements OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly fb = inject(StudioFeedbackService);
+  private readonly rt = inject(StudioRealtimeService);
+  private readonly subs: Subscription[] = [];
 
   readonly template = input.required<WorkflowTemplate>();
+  readonly initialSmokeJobId = input<string | null>(null);
   readonly toggleActive = output<WorkflowTemplate>();
   readonly loadIntoImporter = output<TemplateDetail>();
 
   readonly serverCheck = signal<ServerCheckState | null>(null);
+  readonly smokeRunning = signal(false);
+  readonly smokeJobId = signal<string | null>(null);
+  readonly smokeStatusMsg = signal('');
+  readonly smokeClip = signal<OutputClip | null>(null);
+
+  readonly isLikelyMockTemplate = computed(() => {
+    const sc = this.serverCheck();
+    if (sc?.isMockTemplate !== undefined) return sc.isMockTemplate;
+    const t = this.template();
+    return t.key.toLowerCase().startsWith('mock-') || t.displayName.toLowerCase().startsWith('mock ');
+  });
+
+  readonly isLiveRemoteMode = computed(() => this.rt.serverStatus().mode === 'RemoteLan');
+
+  constructor() {
+    effect(() => {
+      const initJobId = this.initialSmokeJobId();
+      if (initJobId && this.smokeJobId() !== initJobId) {
+        this.trackSmokeJob(initJobId);
+      }
+    });
+
+    this.subs.push(
+      this.rt.clipReady$.subscribe(ev => {
+        if (this.smokeJobId() && ev.jobId === this.smokeJobId()) {
+          this.smokeRunning.set(false);
+          this.smokeStatusMsg.set('Smoke test succeeded ✓');
+          this.api.getClipDetail(ev.clipId).subscribe({
+            next: res => this.smokeClip.set(res.clip),
+            error: () => { /* ignore */ },
+          });
+        }
+      }),
+      this.rt.queueDirty$.subscribe(() => {
+        const jid = this.smokeJobId();
+        if (jid && this.smokeRunning()) {
+          this.reconcileSmokeJob(jid);
+        }
+      })
+    );
+  }
+
+  ngOnDestroy(): void {
+    for (const s of this.subs) s.unsubscribe();
+  }
 
   readonly dryRunOpen = signal(false);
   readonly dryRunLoading = signal(false);
@@ -380,6 +490,10 @@ export class TemplateCardComponent {
           compatible: res.compatible,
           requiredCount: res.requiredClasses?.length ?? 0,
           missingClasses: res.missingClasses,
+          missingInputs: res.missingInputs ?? [],
+          missingModels: res.missingModels ?? [],
+          isMockTemplate: res.isMockTemplate,
+          serverMode: res.serverMode,
         });
       },
       error: err => {
@@ -390,6 +504,62 @@ export class TemplateCardComponent {
         });
       },
     });
+  }
+
+  runSmokeTest(): void {
+    this.smokeRunning.set(true);
+    this.smokeClip.set(null);
+    this.smokeStatusMsg.set('Queuing 4-step smoke test…');
+    this.api.smokeTestTemplate(this.template().id, { maxSteps: 4 }).subscribe({
+      next: res => {
+        this.trackSmokeJob(res.jobId);
+        this.fb.ok(`Queued smoke test for "${this.template().displayName}"`);
+      },
+      error: err => {
+        this.smokeRunning.set(false);
+        const msg = this.fb.extractError(err, 'Failed to start smoke test');
+        this.smokeStatusMsg.set(msg);
+        this.fb.error(msg);
+      },
+    });
+  }
+
+  private trackSmokeJob(jobId: string): void {
+    this.smokeJobId.set(jobId);
+    this.smokeRunning.set(true);
+    this.smokeStatusMsg.set('Running on GPU queue…');
+    this.reconcileSmokeJob(jobId);
+  }
+
+  private reconcileSmokeJob(jobId: string): void {
+    this.api.getClips({ status: 'Archived', tag: 'smoke-test', limit: 20 }).subscribe({
+      next: res => {
+        const found = res.items.find(c => c.jobId === jobId);
+        if (found) {
+          this.smokeRunning.set(false);
+          this.smokeStatusMsg.set('Smoke test succeeded ✓');
+          this.smokeClip.set(found);
+          return;
+        }
+        this.api.getQueue().subscribe({
+          next: q => {
+            const match = q.items.find(x => x.id === jobId);
+            if (match?.state === 'Failed') {
+              this.smokeRunning.set(false);
+              this.smokeStatusMsg.set(`Smoke test failed: ${match.lastError || match.failureKind || 'Error'}`);
+            }
+          },
+          error: () => { /* ignore */ },
+        });
+      },
+      error: () => { /* ignore */ },
+    });
+  }
+
+  clearSmokePreview(): void {
+    this.smokeJobId.set(null);
+    this.smokeClip.set(null);
+    this.smokeStatusMsg.set('');
   }
 
   onDryRunClick(): void {

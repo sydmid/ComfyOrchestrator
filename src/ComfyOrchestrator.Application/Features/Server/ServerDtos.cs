@@ -1,4 +1,5 @@
 using ComfyOrchestrator.Application.Abstractions.Comfy;
+using ComfyOrchestrator.Application.Abstractions.Events;
 
 namespace ComfyOrchestrator.Application.Features.Server;
 
@@ -15,6 +16,7 @@ public sealed record ServerStatusResponseDto(
     string? LastError,
     ComfyGatewayCapabilities Capabilities,
     bool QueuePaused,
-    string? QueuePausedReason);
+    string? QueuePausedReason,
+    QueuePauseDetailsDto? QueuePauseDetails = null);
 
 public sealed record FreeServerResponseDto(bool Freed);

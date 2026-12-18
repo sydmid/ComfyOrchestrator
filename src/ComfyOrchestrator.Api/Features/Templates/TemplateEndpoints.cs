@@ -12,6 +12,9 @@ public static class TemplateEndpoints
         group.MapGet("/schema", (TemplateService svc) =>
             Results.Content(svc.GetSchema(), "application/schema+json"));
 
+        group.MapGet("/server-catalog", async (TemplateService svc, CancellationToken ct) =>
+            Results.Ok(await svc.GetServerCatalogAsync(ct)));
+
         group.MapPost("/validate", (ImportTemplateRequest req, TemplateService svc) =>
             Results.Ok(svc.Validate(req)));
 
@@ -35,6 +38,9 @@ public static class TemplateEndpoints
 
         group.MapPost("/{id:guid}/check-server", async (Guid id, TemplateService svc, CancellationToken ct) =>
             (await svc.CheckServerAsync(id, ct)).ToHttpResult());
+
+        group.MapPost("/{id:guid}/smoke-test", async (Guid id, SmokeTestTemplateRequest? req, TemplateService svc, CancellationToken ct) =>
+            (await svc.SmokeTestAsync(id, req, ct)).ToCreatedResult(r => $"/api/jobs/{r.JobId}"));
 
         return app;
     }

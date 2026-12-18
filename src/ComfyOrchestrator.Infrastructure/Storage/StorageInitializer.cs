@@ -51,6 +51,9 @@ public sealed class StorageInitializer(
     {
         await db.Database.MigrateAsync(ct);
 
+        // P0 hygiene: normalize any legacy/imported Jobs rows carrying JobRunState 'Succeeded'
+        await db.Database.ExecuteSqlRawAsync("UPDATE Jobs SET State = 'Completed' WHERE State = 'Succeeded'", ct);
+
         if (!await db.Projects.AnyAsync(ct))
         {
             db.Projects.Add(new Project

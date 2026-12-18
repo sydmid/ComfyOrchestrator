@@ -1,27 +1,45 @@
 import { ChangeDetectionStrategy, Component, HostListener, OnDestroy, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { Subscription } from 'rxjs';
 import {
+  Asset,
   FilmSequenceSummary,
-  LookbookKind,
   LookbookSubject,
   MaterialKit,
   OutputClip,
   PromptPreset,
+  QueueJob,
   SceneBoard,
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
-import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { ClipAbCompareComponent } from '../../shared/clip-ab-compare.component';
 import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
+import { SceneBeatComposerComponent } from './scene-beat-composer.component';
+import { SceneCutSequenceDrawerComponent } from './scene-cut-sequence-drawer.component';
+import { SceneImportTakeModalComponent } from './scene-import-take-modal.component';
+import { SceneLookbookStripComponent } from './scene-lookbook-strip.component';
+import { SceneTakeBoardComponent } from './scene-take-board.component';
+
+const IN_FLIGHT_STATES = new Set(['Pending', 'PreparingAssets', 'Submitted', 'Running', 'Ingesting']);
 
 @Component({
   selector: 'app-scene-boards-page',
   standalone: true,
-  imports: [FormsModule, ClipTheatreComponent],
+  imports: [
+    FormsModule,
+    RouterLink,
+    ClipAbCompareComponent,
+    ClipTheatreComponent,
+    SceneBeatComposerComponent,
+    SceneCutSequenceDrawerComponent,
+    SceneImportTakeModalComponent,
+    SceneLookbookStripComponent,
+    SceneTakeBoardComponent,
+  ],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="sb-layout">
@@ -30,10 +48,10 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
         <section class="card list-panel">
           <div class="head-row">
             <h3>Scenes ({{ boards().length }})</h3>
-            <button type="button" class="btn sm primary" data-testid="new-scene-btn" (click)="openDrawer()">+ New Scene</button>
+            <button type="button" class="btn sm primary" data-testid="new-scene-btn" (click)="openCreateDrawer()">+ New Scene</button>
           </div>
           @if (boards().length === 0) {
-            <p class="muted">No scene boards yet.</p>
+            <p class="muted">No scene boards yet. Create your first scene to organize lookbooks and shot explorations.</p>
           } @else {
             <div class="board-list">
               @for (b of boards(); track b.id) {
@@ -58,192 +76,147 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
         </section>
       </aside>
 
-      <!-- Right: Active Scene Workspace -->
+      <!-- Right: Active Scene Workbench -->
       <main class="sb-main">
-        @if (msg()) { <div class="badge ok" data-testid="sb-msg">{{ msg() }}</div> }
-        @if (err()) { <div class="badge err">{{ err() }}</div> }
+        @if (msg()) {
+          <div class="feedback-bar">
+            <span class="badge ok" data-testid="sb-msg">{{ msg() }}</span>
+            @if (lastQueuedCount() > 0) {
+              <a routerLink="/queue" class="btn sm" data-testid="sb-view-queue-link">View in Queue ↗</a>
+            }
+          </div>
+        }
+        @if (err()) { <div class="badge err" data-testid="sb-err">{{ err() }}</div> }
 
         @if (!activeBoard()) {
-          <div class="card empty">Create or select a Scene Board to manage lookbooks, mood boards, and shot explorations.</div>
+          <div class="card empty">
+            <h3>Film Studio — Scene Boards</h3>
+            <p class="muted">Create or select a Scene Board to lock lookbook references, explore shots, and cut animatic sequences.</p>
+          </div>
         } @else {
           @let board = activeBoard()!;
+
+          <!-- 1. Rich Scene Header Bar -->
           <section class="card board-head">
-            <div>
-              <h2>{{ board.sceneNumber }} — {{ board.title }}</h2>
-              <div class="meta-row">
+            <div class="board-head-info">
+              <div class="title-row">
+                <h2>{{ board.sceneNumber }} — {{ board.title }}</h2>
                 <span class="badge accent">{{ board.defaultOutputProfile }} · {{ board.targetFps }}fps</span>
                 @if (board.timeOfDay) { <span class="badge">{{ board.timeOfDay }}</span> }
+                @if (board.locationNotes) { <span class="badge">{{ board.locationNotes }}</span> }
+                @if (board.moodPaletteNotes) { <span class="badge">{{ board.moodPaletteNotes }}</span> }
                 <span class="badge">{{ board.totalClips }} takes</span>
               </div>
               @if (board.synopsis) {
                 <p class="synopsis">{{ board.synopsis }}</p>
               }
-            </div>
-            <button type="button" class="btn danger sm" (click)="deleteBoard(board.id)">Delete Scene</button>
-          </section>
-
-          <!-- Lookbook Subjects Tray -->
-          <section class="card">
-            <div class="head-row">
-              <h3>Lookbook Subjects (Characters / Locations / Props / Lighting)</h3>
-            </div>
-            <div class="lookbook-form">
-              <select class="input" aria-label="Lookbook kind" data-testid="lb-kind-select" [ngModel]="lbKind()" (ngModelChange)="lbKind.set($event)">
-                @for (k of lookbookKinds(); track k.value) {
-                  <option [value]="k.value">{{ k.label }}</option>
-                }
-              </select>
-              <input class="input" data-testid="lb-name-input" [ngModel]="lbName()" (ngModelChange)="lbName.set($event)" placeholder="Name (e.g. Detective Mara)" />
-              <input class="input" data-testid="lb-anchor-input" [ngModel]="lbAnchor()" (ngModelChange)="lbAnchor.set($event)" placeholder="Prompt anchor (e.g. woman in trenchcoat, silver bob)" />
-              <label class="btn sm">
-                {{ lbRefFile() ? lbRefFile()!.name : '+ Ref Image' }}
-                <input type="file" hidden accept="image/*" data-testid="lb-ref-input" (change)="onLookbookFile($event)" />
-              </label>
-              <button type="button" class="btn primary sm" data-testid="lb-add-btn" (click)="addLookbook()">Add Lookbook</button>
-            </div>
-
-            @if (lookbooks().length > 0) {
-              <div class="lookbook-grid" data-testid="lookbook-grid">
-                @for (lb of lookbooks(); track lb.id) {
-                  <div class="lb-card" [attr.data-testid]="'lb-card-' + lb.id">
-                    @if (lb.primaryReferenceThumbUrl) {
-                      <img [src]="lb.primaryReferenceThumbUrl" [alt]="lb.name" />
-                    }
-                    <div class="lb-body">
-                      <div class="b-top">
-                        <span class="badge accent">{{ lb.kind }}</span>
-                        <button type="button" class="btn sm danger" aria-label="Remove lookbook subject" (click)="removeLookbook(lb.id)">×</button>
-                      </div>
-                      <strong>{{ lb.name }}</strong>
-                      <div class="muted">{{ lb.promptAnchorText }}</div>
-                    </div>
-                  </div>
-                }
-              </div>
-            }
-          </section>
-
-          <!-- Exploration Queue Launcher -->
-          <section class="card">
-            <h3>Shot & Mood-Board Exploration</h3>
-            <div class="explore-grid">
-              <div class="field">
-                <label for="exp-tpl">Base Workflow (T2I / T2V)</label>
-                <select id="exp-tpl" class="input" data-testid="exp-tpl-select" [ngModel]="expTplId()" (ngModelChange)="expTplId.set($event)">
-                  @for (t of templates(); track t.id) {
-                    <option [value]="t.id">{{ t.displayName }} ({{ t.kind }})</option>
+              @if (sceneSequences().length > 0) {
+                <div class="linked-seqs" data-testid="sb-linked-sequences">
+                  <span class="muted">Sequences:</span>
+                  @for (seq of sceneSequences(); track seq.id) {
+                    <a [routerLink]="['/sequences', seq.id]" class="badge accent seq-pill">
+                      {{ seq.title }} ({{ seq.shotCount }} shots · {{ seq.status }}) ↗
+                    </a>
                   }
-                </select>
-              </div>
-              <div class="field">
-                <label for="exp-i2v">Optional I2V / Ref Template</label>
-                <select id="exp-i2v" class="input" data-testid="exp-i2v-select" [ngModel]="expI2vTplId()" (ngModelChange)="expI2vTplId.set($event)">
-                  <option value="">(None — use base template)</option>
-                  @for (t of templates(); track t.id) {
-                    <option [value]="t.id">{{ t.displayName }} ({{ t.kind }})</option>
-                  }
-                </select>
-              </div>
-              <div class="field">
-                <label for="exp-lb">Lookbook Subject</label>
-                <select id="exp-lb" class="input" data-testid="exp-lb-select" [ngModel]="expLookbookId()" (ngModelChange)="expLookbookId.set($event)">
-                  <option value="">(None)</option>
-                  @for (lb of lookbooks(); track lb.id) {
-                    <option [value]="lb.id">{{ lb.kind }}: {{ lb.name }}</option>
-                  }
-                </select>
-              </div>
-              <div class="field">
-                <label for="exp-shotcode">Shot Code</label>
-                <input id="exp-shotcode" class="input" data-testid="exp-shotcode-input" [ngModel]="expShotCode()" (ngModelChange)="expShotCode.set($event)" placeholder="SC01_010A" />
-              </div>
-            </div>
-
-            <div class="field" style="margin-top: 8px;">
-              <label for="exp-prompts">Shot / Beat Prompts (one per line)</label>
-              <textarea id="exp-prompts" class="input" rows="3" data-testid="exp-prompts-input" [ngModel]="expPromptsText()" (ngModelChange)="expPromptsText.set($event)" placeholder="wide wet alley entrance&#10;medium close-up under neon diner sign"></textarea>
-            </div>
-
-            <div class="preset-row">
-              @for (p of displayedPresets(); track p.id) {
-                <button
-                  type="button"
-                  class="btn sm"
-                  [class.primary]="expPresetKeys().includes(p.key)"
-                  (click)="toggleExpPreset(p.key)">
-                  {{ p.label }}
-                </button>
-              }
-              @if (presets().length > 12) {
-                <button
-                  type="button"
-                  class="btn sm"
-                  data-testid="sb-toggle-presets-btn"
-                  (click)="showAllPresets.set(!showAllPresets())">
-                  {{ showAllPresets() ? 'Show fewer' : 'Show all (' + presets().length + ')' }}
-                </button>
+                </div>
               }
             </div>
 
-            <div class="explore-actions">
-              <label class="inline-check">
-                <input type="checkbox" [ngModel]="expUseRef()" (ngModelChange)="expUseRef.set($event)" />
-                Auto-bind Lookbook Ref Image
-              </label>
-              <label class="inline-check">
-                Seeds/prompt:
-                <input type="number" class="input sm-num" min="1" max="10" [ngModel]="expSeeds()" (ngModelChange)="expSeeds.set(+$event)" />
-              </label>
-              <button type="button" class="btn primary" data-testid="exp-enqueue-btn" [disabled]="!expTplId()" (click)="enqueueExploration()">
-                Queue Scene Exploration
+            <div class="board-head-actions">
+              <button
+                type="button"
+                class="btn sm"
+                data-testid="sb-import-take-btn"
+                (click)="importTakeModalOpen.set(true)">
+                ⬆ Import External Take
               </button>
+              <button
+                type="button"
+                class="btn sm primary"
+                data-testid="sb-cut-sequence-btn"
+                (click)="cutSequenceFromScene(board.id)">
+                Cut Sequence from Scene ↗
+              </button>
+              <button type="button" class="btn sm" data-testid="sb-edit-btn" (click)="openEditDrawer(board)">Edit Scene</button>
+              <button type="button" class="btn danger sm" (click)="deleteBoard(board.id)">Delete Scene</button>
             </div>
           </section>
 
-          <!-- Mood Board Grid -->
-          <section class="card">
-            <div class="head-row">
-              <h3>Mood Board & Takes ({{ clips().length }})</h3>
-            </div>
-            @if (clips().length === 0) {
-              <p class="muted">No takes for this scene yet. Queue an exploration batch above.</p>
-            } @else {
-              <div class="mood-grid" data-testid="sb-mood-grid">
-                @for (c of clips(); track c.id) {
-                  <article class="mood-card" [attr.data-testid]="'sb-clip-' + c.id">
-                    <div class="mood-media clickable" (click)="openTheatre(c.id)">
-                      @if (c.mediaType === 'Image') {
-                        <img [src]="c.mediaUrl || c.videoUrl" [alt]="c.prompt" />
-                      } @else {
-                        <video [src]="c.videoUrl" [poster]="c.posterUrl" muted loop playsinline preload="metadata"></video>
-                      }
-                      <span class="badge status-tag">{{ c.status }}</span>
-                    </div>
-                    <div class="mood-meta">
-                      <div class="b-top">
-                        @if (c.shotCode) { <span class="badge accent">{{ c.shotCode }}</span> }
-                        <span class="muted">{{ c.width }}×{{ c.height }}</span>
-                      </div>
-                      <div class="clip-prompt">{{ c.prompt }}</div>
-                      <div class="mood-btns">
-                        <button type="button" class="btn sm" (click)="setStatus(c, 'Starred')">★</button>
-                        <button type="button" class="btn sm primary" (click)="setStatus(c, 'Approved')">✓ Approve</button>
-                      </div>
-                    </div>
-                  </article>
-                }
-              </div>
-            }
-          </section>
+          <!-- 2. Visual Lookbook Strip -->
+          <app-scene-lookbook-strip
+            [sceneBoardId]="board.id"
+            [lookbooks]="lookbooks()"
+            [sceneAssets]="sceneAssets()"
+            (changed)="onBoardDataChanged()"
+            (useInPrompt)="onUseLookbookInPrompt($event)"
+            (statusMessage)="msg.set($event)" />
+
+          <!-- 3. Shot-First Collapsible Beat Bar & Full Beat Sheet -->
+          <app-scene-beat-composer
+            [board]="board"
+            [lookbooks]="lookbooks()"
+            [templates]="templates()"
+            [presets]="presets()"
+            [nextShotNumberHint]="nextShotNumberHint()"
+            [(expanded)]="composerExpanded"
+            [(selectedLookbookId)]="expLookbookId"
+            [(expTplId)]="expTplId"
+            [(expI2vTplId)]="expI2vTplId"
+            (presetsChanged)="presets.set($event)"
+            (queued)="onExplorationQueued($event)"
+            (queueError)="err.set($event)" />
+
+          <!-- 4. Visual Shot & Take Board (Ascending Story Lanes + Live Rendering Placeholders + Bulk Triage) -->
+          <app-scene-take-board
+            [sceneNumber]="board.sceneNumber"
+            [aspectProfile]="board.defaultOutputProfile"
+            [clips]="clips()"
+            [activeJobs]="activeSceneJobs()"
+            [progressByJob]="rt.progressByJob()"
+            [sceneAssets]="sceneAssets()"
+            [sequences]="sequences()"
+            (openTheatre)="openTheatre($event)"
+            (clipUpdated)="onTheatreClipUpdated($event)"
+            (batchChanged)="onBoardDataChanged()"
+            (compareTakes)="openAbCompare($event)"
+            (cutSequenceWithIds)="openCutSequenceDrawer($event)"
+            (animateStill)="animateStillClip($event)"
+            (sequenceUpdated)="loadSequences()" />
         }
       </main>
     </div>
+
+    @if (cutSeqDrawerOpen() && activeBoard(); as board) {
+      <app-scene-cut-sequence-drawer
+        [board]="board"
+        [clips]="clips()"
+        [preselectedClipIds]="cutSeqPreselectedIds()"
+        (created)="onSequenceCreatedFromScene($event.id)"
+        (closed)="cutSeqDrawerOpen.set(false)" />
+    }
+
+    @if (abCompareCandidates().length >= 2 && activeBoard(); as board) {
+      <app-clip-ab-compare
+        [candidates]="abCompareCandidates()"
+        [aspectProfile]="board.defaultOutputProfile"
+        (clipsUpdated)="onAbCompareUpdated($event)"
+        (closed)="abCompareCandidates.set([])" />
+    }
+
+    @if (importTakeModalOpen() && activeBoard(); as board) {
+      <app-scene-import-take-modal
+        [sceneBoardId]="board.id"
+        [defaultShotCode]="nextDefaultShotCode()"
+        [lookbooks]="lookbooks()"
+        (imported)="onExternalTakeImported($event)"
+        (closed)="importTakeModalOpen.set(false)" />
+    }
 
     @if (drawerOpen()) {
       <div class="drawer-backdrop" (click)="closeDrawer()">
         <aside class="card drawer-panel" role="dialog" aria-modal="true" aria-labelledby="sb-drawer-title" data-testid="sb-form-drawer" (click)="$event.stopPropagation()">
           <div class="head-row">
-            <h2 id="sb-drawer-title">New Scene Board</h2>
+            <h2 id="sb-drawer-title">{{ editingBoardId() ? 'Edit Scene Board' : 'New Scene Board' }}</h2>
             <button type="button" class="btn sm" aria-label="Close drawer" (click)="closeDrawer()">✕</button>
           </div>
           <div class="two-col">
@@ -265,22 +238,49 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
             <label for="sb-title">Scene Title</label>
             <input id="sb-title" class="input" data-testid="sb-title-input" [ngModel]="title()" (ngModelChange)="title.set($event)" placeholder="Neon Diner Rain Exterior" />
           </div>
-          <div class="field">
-            <label for="sb-tod">Time of Day / Location</label>
-            <input id="sb-tod" class="input" [ngModel]="timeOfDay()" (ngModelChange)="timeOfDay.set($event)" placeholder="Night · Wet Asphalt Alley" />
+          <div class="two-col">
+            <div class="field">
+              <label for="sb-tod">Time of Day</label>
+              <input id="sb-tod" class="input" [ngModel]="timeOfDay()" (ngModelChange)="timeOfDay.set($event)" placeholder="Night Exterior" />
+            </div>
+            <div class="field">
+              <label for="sb-fps">Target FPS</label>
+              <input id="sb-fps" type="number" step="0.5" min="12" max="60" class="input" [ngModel]="targetFps()" (ngModelChange)="targetFps.set(+$event)" />
+            </div>
           </div>
           <div class="field">
             <label for="sb-synopsis">Synopsis / Visual Notes</label>
             <textarea id="sb-synopsis" class="input" rows="3" data-testid="sb-synopsis-input" [ngModel]="synopsis()" (ngModelChange)="synopsis.set($event)" placeholder="Detective waits beneath flickering sodium streetlight..."></textarea>
           </div>
+          <details class="adv-details">
+            <summary>Location, Palette & Slug (optional)</summary>
+            <div class="adv-body">
+              <div class="field">
+                <label for="sb-location">Location Notes</label>
+                <input id="sb-location" class="input" [ngModel]="locationNotes()" (ngModelChange)="locationNotes.set($event)" placeholder="Wet asphalt alley behind diner" />
+              </div>
+              <div class="field">
+                <label for="sb-mood">Mood & Palette Notes</label>
+                <input id="sb-mood" class="input" [ngModel]="moodPaletteNotes()" (ngModelChange)="moodPaletteNotes.set($event)" placeholder="Amber sodium + cyan neon reflections" />
+              </div>
+              <div class="field">
+                <label for="sb-slug">Custom Slug</label>
+                <input id="sb-slug" class="input" [ngModel]="slug()" (ngModelChange)="slug.set($event)" placeholder="auto-generated if blank" />
+              </div>
+            </div>
+          </details>
           <div class="drawer-actions">
-            <button type="button" class="btn primary" data-testid="sb-create-btn" (click)="createBoard()">Create Scene Board</button>
+            <button type="button" class="btn primary" data-testid="sb-create-btn" (click)="saveBoardDrawer()">
+              {{ editingBoardId() ? 'Save Scene Changes' : 'Create Scene Board' }}
+            </button>
             <button type="button" class="btn" (click)="closeDrawer()">Cancel</button>
           </div>
         </aside>
       </div>
     }
+
     <app-clip-theatre
+      domainContext="film"
       [clips]="clips()"
       [activeClipId]="theatreClipId()"
       [materialKits]="materialKits()"
@@ -291,13 +291,14 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
       (clipUpdated)="onTheatreClipUpdated($event)" />
   `,
   styles: [`
-    .sb-layout { display: grid; grid-template-columns: 320px 1fr; gap: 16px; align-items: start; }
+    .sb-layout { display: grid; grid-template-columns: 300px 1fr; gap: 16px; align-items: start; }
     @media (max-width: 980px) { .sb-layout { grid-template-columns: 1fr; } }
     .sb-sidebar, .sb-main { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
     h2, h3 { margin: 0; font-size: 16px; }
     .two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
     .field { display: flex; flex-direction: column; gap: 4px; margin-bottom: 8px; label { font-size: 11px; color: var(--muted); font-weight: 600; } }
-    .head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+    .head-row { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; }
+    .feedback-bar { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
     .board-list { display: flex; flex-direction: column; gap: 6px; }
     .board-item {
       text-align: left; padding: 10px; border-radius: 8px; border: 1px solid var(--border);
@@ -306,52 +307,29 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
     }
     .b-top { display: flex; justify-content: space-between; align-items: center; gap: 6px; }
     .b-sub { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
-    .board-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; }
-    .meta-row { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 6px; }
+    .board-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; flex-wrap: wrap; }
+    .board-head-info { flex: 1; min-width: 240px; }
+    .board-head-actions { display: flex; gap: 6px; flex-wrap: wrap; }
+    .title-row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .synopsis { margin: 8px 0 0; font-size: 13px; color: var(--muted); }
-    .lookbook-form { display: grid; grid-template-columns: 130px 1fr 1.5fr auto auto; gap: 8px; align-items: center; }
-    @media (max-width: 900px) { .lookbook-form { grid-template-columns: 1fr; } }
-    .lookbook-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-top: 10px; }
-    .lb-card {
-      border: 1px solid var(--border); border-radius: 8px; padding: 8px; background: var(--bg);
-      display: flex; gap: 8px; align-items: center;
-      img { width: 52px; height: 52px; object-fit: cover; border-radius: 6px; flex-shrink: 0; }
-    }
-    .lb-body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; font-size: 12px; }
-    .explore-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 8px; }
-    .preset-row { display: flex; flex-wrap: wrap; gap: 5px; margin: 6px 0 10px; }
-    .explore-actions { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
-    .inline-check { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; }
-    .sm-num { width: 64px; }
-    .mood-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }
-    .mood-card { border: 1px solid var(--border); border-radius: 8px; overflow: hidden; background: var(--bg); display: flex; flex-direction: column; }
-    .mood-media {
-      position: relative; aspect-ratio: 16 / 9; background: #000;
-      &.clickable { cursor: pointer; }
-      img, video { width: 100%; height: 100%; object-fit: cover; display: block; }
-    }
-    .status-tag { position: absolute; top: 6px; left: 6px; }
-    .mood-meta { padding: 8px; display: flex; flex-direction: column; gap: 6px; }
-    .clip-prompt { font-size: 12px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-    .mood-btns { display: flex; gap: 6px; }
+    .linked-seqs { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+    .seq-pill { text-decoration: none; }
+    .adv-details { border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: var(--bg); summary { cursor: pointer; font-size: 12px; font-weight: 600; color: var(--muted); } }
+    .adv-body { margin-top: 8px; }
     .muted { color: var(--muted); font-size: 12px; }
     .empty { text-align: center; padding: 36px; color: var(--muted); }
-    .drawer-backdrop {
-      position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 85;
-      display: flex; justify-content: flex-end;
-    }
+    .drawer-backdrop { position: fixed; inset: 0; background: rgba(0, 0, 0, 0.65); z-index: 85; display: flex; justify-content: flex-end; }
     .drawer-panel {
-      width: min(420px, 100vw); height: 100%; border-radius: 0; border-right: 0;
+      width: min(440px, 100vw); height: 100%; border-radius: 0; border-right: 0;
       overflow-y: auto; display: flex; flex-direction: column; gap: 10px; padding: 18px;
     }
-    .drawer-actions { display: flex; gap: 8px; }
+    .drawer-actions { display: flex; gap: 8px; margin-top: 6px; }
   `],
 })
 export class SceneBoardsPage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
-  private readonly rt = inject(StudioRealtimeService);
+  readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
-  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -359,46 +337,96 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   readonly boards = signal<SceneBoard[]>([]);
   readonly activeBoard = signal<SceneBoard | null>(null);
   readonly lookbooks = signal<LookbookSubject[]>([]);
+  readonly sceneAssets = signal<Asset[]>([]);
   readonly clips = signal<OutputClip[]>([]);
+  readonly queueJobs = signal<QueueJob[]>([]);
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly presets = signal<PromptPreset[]>([]);
   readonly materialKits = signal<MaterialKit[]>([]);
   readonly sequences = signal<FilmSequenceSummary[]>([]);
-  readonly showAllPresets = signal(false);
   readonly theatreClipId = signal<string | null>(null);
-  readonly displayedPresets = computed(() =>
-    this.showAllPresets() ? this.presets() : this.presets().slice(0, 12)
-  );
+  readonly importTakeModalOpen = signal(false);
+  readonly cutSeqDrawerOpen = signal(false);
+  readonly cutSeqPreselectedIds = signal<string[]>([]);
+  readonly abCompareCandidates = signal<OutputClip[]>([]);
 
-  // New board form
+  // Create / Edit board drawer
+  readonly drawerOpen = signal(false);
+  readonly editingBoardId = signal<string | null>(null);
   readonly sceneNumber = signal('SC01');
   readonly defaultAspect = signal('16:9');
   readonly title = signal('');
   readonly timeOfDay = signal('');
+  readonly targetFps = signal(24);
   readonly synopsis = signal('');
+  readonly locationNotes = signal('');
+  readonly moodPaletteNotes = signal('');
+  readonly slug = signal('');
 
-  // Lookbook form
-  readonly lookbookKinds = this.taxonomies.activeLookbookKinds;
-  readonly lbKind = signal<LookbookKind>('Character');
-  readonly lbName = signal('');
-  readonly lbAnchor = signal('');
-  readonly lbRefFile = signal<File | null>(null);
-
-  // Exploration form
+  // Shared exploration bindings
+  readonly composerExpanded = signal(true);
   readonly expTplId = signal('');
   readonly expI2vTplId = signal('');
   readonly expLookbookId = signal('');
-  readonly expShotCode = signal('');
-  readonly expPromptsText = signal('');
-  readonly expPresetKeys = signal<string[]>([]);
-  readonly expUseRef = signal(true);
-  readonly expSeeds = signal(1);
+  readonly lastQueuedCount = signal(0);
 
-  readonly drawerOpen = signal(false);
   readonly msg = signal('');
   readonly err = signal('');
 
-  openDrawer(): void {
+  readonly sceneSequences = computed(() => {
+    const id = this.activeBoard()?.id;
+    return id ? this.sequences().filter(s => s.sceneBoardId === id) : [];
+  });
+
+  readonly activeSceneJobs = computed(() => {
+    const id = this.activeBoard()?.id;
+    if (!id) return [];
+    return this.queueJobs().filter(j => j.sceneBoardId === id && IN_FLIGHT_STATES.has(j.state));
+  });
+
+  readonly nextShotNumberHint = computed(() => {
+    let maxNum = 0;
+    for (const c of this.clips()) {
+      const m = /_(\d+)[A-Za-z]?$/.exec(c.shotCode ?? '');
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+    for (const j of this.activeSceneJobs()) {
+      const m = /_(\d+)[A-Za-z]?$/.exec(j.shotCode ?? '');
+      if (m) maxNum = Math.max(maxNum, parseInt(m[1], 10));
+    }
+    return maxNum === 0 ? 10 : Math.ceil((maxNum + 1) / 10) * 10;
+  });
+
+  readonly nextDefaultShotCode = computed(() => {
+    const sn = this.activeBoard()?.sceneNumber ?? 'SC01';
+    return `${sn}_${String(this.nextShotNumberHint()).padStart(3, '0')}`;
+  });
+
+  openCreateDrawer(): void {
+    this.editingBoardId.set(null);
+    this.sceneNumber.set('SC01');
+    this.defaultAspect.set('16:9');
+    this.title.set('');
+    this.timeOfDay.set('');
+    this.targetFps.set(24);
+    this.synopsis.set('');
+    this.locationNotes.set('');
+    this.moodPaletteNotes.set('');
+    this.slug.set('');
+    this.drawerOpen.set(true);
+  }
+
+  openEditDrawer(board: SceneBoard): void {
+    this.editingBoardId.set(board.id);
+    this.sceneNumber.set(board.sceneNumber);
+    this.defaultAspect.set(board.defaultOutputProfile);
+    this.title.set(board.title);
+    this.timeOfDay.set(board.timeOfDay ?? '');
+    this.targetFps.set(board.targetFps);
+    this.synopsis.set(board.synopsis ?? '');
+    this.locationNotes.set(board.locationNotes ?? '');
+    this.moodPaletteNotes.set(board.moodPaletteNotes ?? '');
+    this.slug.set(board.slug);
     this.drawerOpen.set(true);
   }
 
@@ -413,28 +441,41 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.loadBoards();
+    this.loadQueueJobs();
     this.api.getTemplates(true).subscribe(list => {
-      this.templates.set(list);
-      if (list.length > 0 && !this.expTplId()) this.expTplId.set(list[0].id);
+      const visible = list.filter(t => t.key !== '__external-import');
+      this.templates.set(visible);
+      if (visible.length > 0 && !this.expTplId()) this.expTplId.set(visible[0].id);
     });
     this.api.getPresets().subscribe(list => this.presets.set(list));
     this.api.getMaterialKits().subscribe(list => this.materialKits.set(list));
-    this.api.getFilmSequences().subscribe(list => this.sequences.set(list));
+    this.loadSequences();
     this.subs.push(
       this.route.paramMap.subscribe(pm => {
         const id = pm.get('id');
         if (id) this.loadBoardDetail(id);
       }),
+      this.rt.queueDirty$.subscribe(() => {
+        this.loadQueueJobs();
+      }),
       this.rt.clipReady$.subscribe(() => {
         const active = this.activeBoard();
-        if (active) this.loadBoardDetail(active.id);
+        if (active) this.loadBoardDetail(active.id, true);
         this.loadBoards();
+        this.loadQueueJobs();
       })
     );
   }
 
   ngOnDestroy(): void {
     for (const s of this.subs) s.unsubscribe();
+  }
+
+  loadQueueJobs(): void {
+    this.api.getQueue().subscribe({
+      next: res => this.queueJobs.set(res.items),
+      error: () => { /* queue banner handles errors */ },
+    });
   }
 
   loadBoards(): void {
@@ -446,41 +487,95 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
     });
   }
 
+  loadSequences(): void {
+    this.api.getFilmSequences().subscribe(list => this.sequences.set(list));
+  }
+
   openBoard(id: string): void {
     this.router.navigate(['/scene-boards', id]);
   }
 
-  loadBoardDetail(id: string): void {
+  loadBoardDetail(id: string, preserveComposerOpen = false): void {
+    const prevId = this.activeBoard()?.id;
     this.api.getSceneBoard(id).subscribe(res => {
       this.activeBoard.set(res.board);
       this.lookbooks.set(res.lookbooks);
+      this.sceneAssets.set(res.assets);
       this.clips.set(res.clips);
-      if (!this.expShotCode()) this.expShotCode.set(`${res.board.sceneNumber}_010`);
+      if (!preserveComposerOpen && prevId !== res.board.id) {
+        // Auto-expand when empty (takes === 0) so first-take flow & E2E selectors are immediate; auto-collapse when dailies exist
+        this.composerExpanded.set(res.clips.length === 0);
+      }
     });
   }
 
-  createBoard(): void {
+  onBoardDataChanged(): void {
+    const active = this.activeBoard();
+    if (active) this.loadBoardDetail(active.id, true);
+    this.loadBoards();
+  }
+
+  onUseLookbookInPrompt(lbId: string): void {
+    this.expLookbookId.set(lbId);
+    this.composerExpanded.set(true);
+  }
+
+  onExplorationQueued(res: { enqueuedCount: number; i2vCount: number; t2vCount: number; jobIds: string[] }): void {
+    this.err.set('');
+    this.lastQueuedCount.set(res.enqueuedCount);
+    this.msg.set(`Queued ${res.enqueuedCount} exploration job(s) [${res.i2vCount} I2V, ${res.t2vCount} base]`);
+    this.loadQueueJobs();
+  }
+
+  onExternalTakeImported(clip: OutputClip): void {
+    this.importTakeModalOpen.set(false);
+    this.msg.set(`Imported external take ${clip.shotCode || ''} (${clip.width}×${clip.height})`);
+    const active = this.activeBoard();
+    if (active) this.loadBoardDetail(active.id, true);
+    this.loadBoards();
+  }
+
+  saveBoardDrawer(): void {
     const t = this.title().trim();
     if (!t) return;
     this.err.set('');
     this.msg.set('');
-    this.api.createSceneBoard({
+    const editId = this.editingBoardId();
+    const payload = {
       title: t,
       sceneNumber: this.sceneNumber().trim() || 'SC01',
+      slug: this.slug().trim() || undefined,
       timeOfDay: this.timeOfDay().trim() || undefined,
       synopsis: this.synopsis().trim() || undefined,
+      locationNotes: this.locationNotes().trim() || undefined,
+      moodPaletteNotes: this.moodPaletteNotes().trim() || undefined,
       defaultOutputProfile: this.defaultAspect(),
-    }).subscribe({
-      next: created => {
-        this.title.set('');
-        this.synopsis.set('');
-        this.drawerOpen.set(false);
-        this.msg.set(`Created scene ${created.sceneNumber} — ${created.title}`);
-        this.loadBoards();
-        this.openBoard(created.id);
-      },
-      error: e => this.err.set(e?.error?.error ?? 'Failed to create scene board'),
-    });
+      targetFps: this.targetFps() > 0 ? this.targetFps() : 24,
+    };
+
+    if (editId) {
+      this.api.updateSceneBoard(editId, payload).subscribe({
+        next: updated => {
+          this.drawerOpen.set(false);
+          this.msg.set(`Updated scene ${updated.sceneNumber} — ${updated.title}`);
+          this.loadBoards();
+          this.loadBoardDetail(updated.id, true);
+        },
+        error: e => this.err.set(e?.error?.error ?? 'Failed to update scene board'),
+      });
+    } else {
+      this.api.createSceneBoard(payload).subscribe({
+        next: created => {
+          this.title.set('');
+          this.synopsis.set('');
+          this.drawerOpen.set(false);
+          this.msg.set(`Created scene ${created.sceneNumber} — ${created.title}`);
+          this.loadBoards();
+          this.openBoard(created.id);
+        },
+        error: e => this.err.set(e?.error?.error ?? 'Failed to create scene board'),
+      });
+    }
   }
 
   async deleteBoard(id: string): Promise<void> {
@@ -497,6 +592,7 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
         this.fb.ok('Scene board deleted');
         this.activeBoard.set(null);
         this.lookbooks.set([]);
+        this.sceneAssets.set([]);
         this.clips.set([]);
         this.loadBoards();
         this.router.navigate(['/scene-boards']);
@@ -505,91 +601,54 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
     });
   }
 
-  onLookbookFile(ev: Event): void {
-    const input = ev.target as HTMLInputElement;
-    const f = input.files?.[0] ?? null;
-    this.lbRefFile.set(f);
+  animateStillClip(clip: OutputClip): void {
+    const board = this.activeBoard();
+    this.api.promoteClipToAsset(clip.id).subscribe({
+      next: asset => {
+        this.fb.ok(`Promoted still to asset — opening Compose`);
+        this.router.navigate(['/compose'], {
+          queryParams: {
+            startAssetId: asset.id,
+            templateId: this.expI2vTplId() || undefined,
+            sceneBoardId: board?.id || clip.sceneBoardId || undefined,
+            shotCode: clip.shotCode || undefined,
+            lookbookSubjectId: clip.lookbookSubjectId || this.expLookbookId() || undefined,
+          },
+        });
+      },
+      error: e => this.fb.error(this.fb.extractError(e, 'Failed to promote still for I2V')),
+    });
   }
 
-  addLookbook(): void {
-    const board = this.activeBoard();
-    const name = this.lbName().trim();
-    if (!board || !name) return;
-    this.err.set('');
-    this.msg.set('');
-
-    const file = this.lbRefFile();
-    const submitSubject = (refAssetId?: string) => {
-      this.api.createLookbookSubject(board.id, {
-        kind: this.lbKind(),
-        name,
-        promptAnchorText: this.lbAnchor().trim(),
-        primaryReferenceAssetId: refAssetId,
-      }).subscribe({
-        next: created => {
-          this.lbName.set('');
-          this.lbAnchor.set('');
-          this.lbRefFile.set(null);
-          this.msg.set(`Added lookbook ${created.kind}: ${created.name}`);
-          this.loadBoardDetail(board.id);
-        },
-        error: e => this.err.set(e?.error?.error ?? 'Failed to add lookbook'),
-      });
-    };
-
-    if (file) {
-      this.api.uploadAsset(file, { sceneBoardId: board.id }).subscribe({
-        next: asset => submitSubject(asset.id),
-        error: e => this.err.set(e?.error?.error ?? 'Reference upload failed'),
-      });
-    } else {
-      submitSubject();
+  cutSequenceFromScene(boardId: string): void {
+    if (this.clips().length === 0) {
+      this.router.navigate(['/sequences'], { queryParams: { createForSceneBoard: boardId } });
+      return;
     }
+    this.cutSeqPreselectedIds.set([]);
+    this.cutSeqDrawerOpen.set(true);
   }
 
-  removeLookbook(subjectId: string): void {
-    const board = this.activeBoard();
-    const lb = this.lookbooks().find(x => x.id === subjectId);
-    this.api.deleteLookbookSubject(subjectId).subscribe({
-      next: () => {
-        this.fb.ok(`Removed lookbook "${lb?.name ?? 'subject'}"`);
-        if (board) this.loadBoardDetail(board.id);
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to remove lookbook subject')),
-    });
+  openCutSequenceDrawer(ids: string[]): void {
+    this.cutSeqPreselectedIds.set(ids);
+    this.cutSeqDrawerOpen.set(true);
   }
 
-  toggleExpPreset(key: string): void {
-    this.expPresetKeys.update(cur => cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key]);
+  onSequenceCreatedFromScene(seqId: string): void {
+    this.cutSeqDrawerOpen.set(false);
+    this.loadSequences();
+    this.router.navigate(['/sequences', seqId]);
   }
 
-  enqueueExploration(): void {
-    const board = this.activeBoard();
-    if (!board || !this.expTplId()) return;
-    this.err.set('');
-    this.msg.set('');
+  openAbCompare(candidates: OutputClip[]): void {
+    this.abCompareCandidates.set(candidates);
+  }
 
-    const prompts = this.expPromptsText()
-      .split(/\r?\n/)
-      .map(s => s.trim())
-      .filter(Boolean);
-
-    this.api.enqueueSceneExploration(board.id, {
-      workflowTemplateId: this.expTplId(),
-      i2vTemplateId: this.expI2vTplId() || undefined,
-      lookbookSubjectId: this.expLookbookId() || undefined,
-      shotCode: this.expShotCode().trim() || undefined,
-      prompts,
-      presetKeys: this.expPresetKeys(),
-      seedsPerPrompt: Math.max(1, this.expSeeds()),
-      aspectRatio: board.defaultOutputProfile,
-      useLookbookReference: this.expUseRef(),
-    }).subscribe({
-      next: res => {
-        this.msg.set(`Queued ${res.enqueuedCount} exploration job(s) [${res.i2vCount} I2V, ${res.t2vCount} base]`);
-      },
-      error: e => this.err.set(e?.error?.error ?? 'Failed to queue exploration'),
-    });
+  onAbCompareUpdated(updatedList: OutputClip[]): void {
+    for (const u of updatedList) {
+      this.onTheatreClipUpdated(u);
+    }
+    this.onBoardDataChanged();
   }
 
   openTheatre(clipId: string): void {
@@ -598,14 +657,5 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
 
   onTheatreClipUpdated(updated: OutputClip): void {
     this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-  }
-
-  setStatus(clip: OutputClip, status: OutputClip['status']): void {
-    this.api.patchClip(clip.id, { status }).subscribe({
-      next: updated => {
-        this.clips.update(list => list.map(c => c.id === updated.id ? updated : c));
-      },
-      error: e => this.fb.error(this.fb.extractError(e, 'Failed to update clip status')),
-    });
   }
 }

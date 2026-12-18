@@ -68,14 +68,30 @@ app.MapGet("/system_stats", (MockComfyState state, IOptionsMonitor<MockComfyOpti
 app.MapGet("/object_info", (MockComfyState state) =>
 {
     var uploadedList = state.UploadedInputs.Keys.OrderBy(x => x).ToArray();
-    return Results.Ok(new
+    return Results.Ok(new Dictionary<string, object>
     {
-        MockTextEncode = new { input = new { required = new { text = new object[] { "STRING", new { multiline = true } } } } },
-        MockSampler = new { input = new { required = new { seed = new object[] { "INT" }, steps = new object[] { "INT" } } } },
-        MockLoadImage = new { input = new { required = new { image = new object[] { uploadedList } } } },
-        MockEmptyLatentVideo = new { input = new { required = new { width = new object[] { "INT" }, height = new object[] { "INT" }, length = new object[] { "INT" } } } },
-        MockSaveVideo = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } },
-        MockSaveImage = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } }
+        ["MockTextEncode"] = new { input = new { required = new { text = new object[] { "STRING", new { multiline = true } } } } },
+        ["MockSampler"] = new { input = new { required = new { seed = new object[] { "INT" }, steps = new object[] { "INT" } } } },
+        ["MockLoadImage"] = new { input = new { required = new { image = new object[] { uploadedList } } } },
+        ["MockEmptyLatentVideo"] = new { input = new { required = new { width = new object[] { "INT" }, height = new object[] { "INT" }, length = new object[] { "INT" } } } },
+        ["MockSaveVideo"] = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } },
+        ["MockSaveImage"] = new { input = new { required = new { filename_prefix = new object[] { "STRING" } } } },
+        ["MockUNETLoader"] = new { input = new { required = new { unet_name = new object[] { new[] { "mock_minimax_h3.safetensors", "mock_flux_dev.safetensors" } } } } },
+        ["MockDecodeAndSaveVideo"] = new
+        {
+            input = new
+            {
+                required = new
+                {
+                    filename_prefix = new object[] { "STRING" },
+                    tiling = new object[]
+                    {
+                        "COMFY_DYNAMICCOMBO_V3",
+                        new { options = new object[] { new { key = "disabled" }, new { key = "enabled" } } }
+                    }
+                }
+            }
+        }
     });
 });
 
