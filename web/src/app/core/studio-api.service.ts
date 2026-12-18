@@ -21,9 +21,13 @@ import {
   RetryFailedJobsRequest,
   RetryFailedJobsResponse,
   SceneBoard,
+  SeedDefaultsResponse,
   ServerStatus,
   SetTemplateActiveResponse,
   ShotArchetype,
+  TaxonomyItemDto,
+  TaxonomyPackDto,
+  UpsertTaxonomyItemRequest,
   WorkflowTemplate,
 } from './models';
 
@@ -595,5 +599,46 @@ export class StudioApiService {
 
   assembleFilmSequence(id: string, body?: { preferUpscaled?: boolean; burnInSlate?: boolean }): Observable<FilmSequenceDetail> {
     return this.http.post<FilmSequenceDetail>(`/api/film-sequences/${id}/assemble`, body ?? {});
+  }
+
+  // Dynamic Taxonomies
+  getTaxonomies(opts?: { domain?: string; groupKey?: string; includeInactive?: boolean }): Observable<TaxonomyItemDto[]> {
+    let params = new HttpParams();
+    if (opts?.domain) params = params.set('domain', opts.domain);
+    if (opts?.groupKey) params = params.set('groupKey', opts.groupKey);
+    if (opts?.includeInactive) params = params.set('includeInactive', 'true');
+    return this.http.get<TaxonomyItemDto[]>('/api/taxonomies', { params });
+  }
+
+  createTaxonomyItem(groupKey: string, body: UpsertTaxonomyItemRequest): Observable<TaxonomyItemDto> {
+    return this.http.post<TaxonomyItemDto>(`/api/taxonomies/${groupKey}`, body);
+  }
+
+  updateTaxonomyItem(groupKey: string, id: string, body: UpsertTaxonomyItemRequest): Observable<TaxonomyItemDto> {
+    return this.http.put<TaxonomyItemDto>(`/api/taxonomies/${groupKey}/${id}`, body);
+  }
+
+  setTaxonomyItemActive(groupKey: string, id: string, isActive: boolean): Observable<{ id: string; isActive: boolean; updatedAtUtc: string }> {
+    return this.http.patch<{ id: string; isActive: boolean; updatedAtUtc: string }>(`/api/taxonomies/${groupKey}/${id}/active`, { isActive });
+  }
+
+  deleteTaxonomyItem(groupKey: string, id: string): Observable<void> {
+    return this.http.delete<void>(`/api/taxonomies/${groupKey}/${id}`);
+  }
+
+  seedTaxonomyDefaults(): Observable<SeedDefaultsResponse> {
+    return this.http.post<SeedDefaultsResponse>('/api/taxonomies/seed-defaults', {});
+  }
+
+  exportTaxonomies(domain?: string): Observable<TaxonomyPackDto> {
+    const params = domain ? new HttpParams().set('domain', domain) : undefined;
+    return this.http.get<TaxonomyPackDto>('/api/taxonomies/export', { params });
+  }
+
+  importTaxonomies(items: unknown[], overwriteExisting = false): Observable<{ createdCount: number; updatedCount: number; skippedCount: number }> {
+    return this.http.post<{ createdCount: number; updatedCount: number; skippedCount: number }>('/api/taxonomies/import', {
+      items,
+      overwriteExisting,
+    });
   }
 }

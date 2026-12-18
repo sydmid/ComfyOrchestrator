@@ -14,10 +14,11 @@ import {
 import { FormsModule } from '@angular/forms';
 import { Subscription } from 'rxjs';
 import { HasDirtyState } from '../../core/dirty-guard';
-import { FilmSequenceSummary, MaterialKit, OutputClip, SceneBoard, SHOT_ARCHETYPES } from '../../core/models';
+import { FilmSequenceSummary, MaterialKit, OutputClip, SceneBoard } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
 
 @Component({
@@ -105,7 +106,7 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
                     <label for="gal-arch">Shot Archetype</label>
                     <select id="gal-arch" class="input" aria-label="Filter by shot archetype" [ngModel]="archetypeFilter()" (ngModelChange)="setArchetypeFilter($event)">
                       <option value="">All Archetypes</option>
-                      @for (a of archetypes; track a.value) {
+                      @for (a of archetypes(); track a.value) {
                         <option [value]="a.value">{{ a.label }}</option>
                       }
                     </select>
@@ -282,6 +283,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
 
   @ViewChildren('clipVideo') videoEls!: QueryList<ElementRef<HTMLVideoElement>>;
 
@@ -316,7 +318,7 @@ export class GalleryPage implements OnInit, AfterViewInit, OnDestroy, HasDirtySt
   readonly materialKits = signal<MaterialKit[]>([]);
   readonly sceneBoards = signal<SceneBoard[]>([]);
   readonly sequences = signal<FilmSequenceSummary[]>([]);
-  readonly archetypes = SHOT_ARCHETYPES;
+  readonly archetypes = this.taxonomies.shotArchetypes;
   readonly selectedIds = signal<string[]>([]);
 
   readonly theatreClipId = signal<string | null>(null);

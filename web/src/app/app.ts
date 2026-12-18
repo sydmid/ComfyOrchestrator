@@ -5,6 +5,7 @@ import { formatEta } from './core/format-eta';
 import { StudioApiService } from './core/studio-api.service';
 import { StudioFeedbackService } from './core/studio-feedback.service';
 import { StudioRealtimeService } from './core/studio-realtime.service';
+import { TaxonomyStoreService } from './core/taxonomy-store.service';
 
 type WorkspaceKey = 'studio' | 'reels' | 'film';
 
@@ -67,6 +68,7 @@ type WorkspaceKey = 'studio' | 'reels' | 'film';
                 <a routerLink="/compose" routerLinkActive="active" (click)="closeMobileNav()">Compose</a>
                 <a routerLink="/library" routerLinkActive="active" (click)="closeMobileNav()">Library</a>
                 <a routerLink="/templates" routerLinkActive="active" (click)="closeMobileNav()">Templates</a>
+                <a routerLink="/taxonomies" routerLinkActive="active" (click)="closeMobileNav()">Taxonomies</a>
               } @else if (activeWorkspace() === 'reels') {
                 <a routerLink="/material-kits" routerLinkActive="active" (click)="closeMobileNav()">Material Kits</a>
                 <a routerLink="/reels" routerLinkActive="active" (click)="closeMobileNav()">Reels</a>
@@ -326,6 +328,7 @@ export class App implements OnInit, OnDestroy {
   protected readonly rt = inject(StudioRealtimeService);
   protected readonly fb = inject(StudioFeedbackService);
   private readonly api = inject(StudioApiService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly router = inject(Router);
   private navSub?: Subscription;
 
@@ -351,6 +354,7 @@ export class App implements OnInit, OnDestroy {
 
   ngOnInit(): void {
     this.rt.start();
+    void this.taxonomies.loadAll();
     this.syncWorkspaceFromUrl(this.router.url);
     this.navSub = this.router.events
       .pipe(filter((e): e is NavigationEnd => e instanceof NavigationEnd))
@@ -366,7 +370,7 @@ export class App implements OnInit, OnDestroy {
       this.activeWorkspace.set('reels');
     } else if (url.startsWith('/scene-boards') || url.startsWith('/sequences')) {
       this.activeWorkspace.set('film');
-    } else if (url.startsWith('/compose') || url.startsWith('/library') || url.startsWith('/templates')) {
+    } else if (url.startsWith('/compose') || url.startsWith('/library') || url.startsWith('/templates') || url.startsWith('/taxonomies')) {
       this.activeWorkspace.set('studio');
     }
   }

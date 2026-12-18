@@ -214,19 +214,7 @@ export interface StudioAlertEvent {
   message: string;
 }
 
-export type ShotArchetype =
-  | 'HookMacro'
-  | 'HeroLuxury'
-  | 'PovDemo'
-  | 'EdgeStrength'
-  | 'SwatchGrid'
-  | 'AmbientCloser'
-  | 'DramaticReveal'
-  | 'TortureTest'
-  | 'MaterialCompare'
-  | 'BeforeAfterSpace'
-  | 'HandPickSwatch'
-  | 'DetailInstall';
+export type ShotArchetype = string;
 
 export const SHOT_ARCHETYPES: { value: ShotArchetype; shortLabel: string; label: string }[] = [
   { value: 'HookMacro', shortLabel: 'Hook', label: '1. Hook Macro' },
@@ -243,15 +231,7 @@ export const SHOT_ARCHETYPES: { value: ShotArchetype; shortLabel: string; label:
   { value: 'DetailInstall', shortLabel: 'Detail', label: '12. Detail Install' },
 ];
 
-export type MaterialCategory =
-  | 'Glass'
-  | 'StoneAndMarble'
-  | 'WoodAndFluted'
-  | 'WallPanel'
-  | 'Flooring'
-  | 'MetalAndHardware'
-  | 'FabricAndAcoustic'
-  | 'Other';
+export type MaterialCategory = string;
 
 export const MATERIAL_CATEGORIES: { value: MaterialCategory; label: string }[] = [
   { value: 'Glass', label: 'Glass' },
@@ -395,7 +375,7 @@ export interface ReelCueSheetResponse {
   elevenLabsPromptMarkdown: string;
 }
 
-export type PresetCategory = 'Framing' | 'CameraMove' | 'LightingStock' | 'Custom';
+export type PresetCategory = string;
 
 export interface PromptPreset {
   id: string;
@@ -411,7 +391,55 @@ export interface PromptPreset {
   createdAt: string;
 }
 
-export type LookbookKind = 'Character' | 'Location' | 'Prop' | 'LightingRig';
+export type LookbookKind = string;
+
+export type TaxonomyGroupKey =
+  | 'shot-archetype'
+  | 'material-category'
+  | 'preset-category'
+  | 'lookbook-kind';
+
+export interface TaxonomyItemDto {
+  id: string;
+  domain: string;
+  groupKey: TaxonomyGroupKey | string;
+  code: string;
+  legacyName?: string | null;
+  legacyIntId?: number | null;
+  displayNameEn: string;
+  displayNameFa?: string | null;
+  shortLabel?: string | null;
+  badgeColor?: string | null;
+  sortOrder: number;
+  isSystem: boolean;
+  isActive: boolean;
+  metadata: Record<string, unknown>;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface UpsertTaxonomyItemRequest {
+  domain?: string;
+  code?: string;
+  displayNameEn: string;
+  displayNameFa?: string | null;
+  shortLabel?: string | null;
+  badgeColor?: string | null;
+  sortOrder?: number | null;
+  isActive?: boolean | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface SeedDefaultsResponse {
+  addedCount: number;
+  existingCount: number;
+}
+
+export interface TaxonomyPackDto {
+  schemaVersion: number;
+  exportedAtUtc: string;
+  items: TaxonomyItemDto[];
+}
 
 export interface SceneBoard {
   id: string;

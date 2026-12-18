@@ -14,6 +14,7 @@ import {
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
+import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
 import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
 
@@ -88,10 +89,9 @@ import { ClipTheatreComponent } from '../../shared/clip-theatre.component';
             </div>
             <div class="lookbook-form">
               <select class="input" aria-label="Lookbook kind" data-testid="lb-kind-select" [ngModel]="lbKind()" (ngModelChange)="lbKind.set($event)">
-                <option value="Character">Character</option>
-                <option value="Location">Location</option>
-                <option value="Prop">Prop</option>
-                <option value="LightingRig">Lighting Rig</option>
+                @for (k of lookbookKinds(); track k.value) {
+                  <option [value]="k.value">{{ k.label }}</option>
+                }
               </select>
               <input class="input" data-testid="lb-name-input" [ngModel]="lbName()" (ngModelChange)="lbName.set($event)" placeholder="Name (e.g. Detective Mara)" />
               <input class="input" data-testid="lb-anchor-input" [ngModel]="lbAnchor()" (ngModelChange)="lbAnchor.set($event)" placeholder="Prompt anchor (e.g. woman in trenchcoat, silver bob)" />
@@ -351,6 +351,7 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
@@ -377,6 +378,7 @@ export class SceneBoardsPage implements OnInit, OnDestroy {
   readonly synopsis = signal('');
 
   // Lookbook form
+  readonly lookbookKinds = this.taxonomies.activeLookbookKinds;
   readonly lbKind = signal<LookbookKind>('Character');
   readonly lbName = signal('');
   readonly lbAnchor = signal('');

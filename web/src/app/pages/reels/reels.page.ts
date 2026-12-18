@@ -12,12 +12,12 @@ import {
   ReelDraftSummary,
   ReelRecipe,
   ReelSlotDto,
-  SHOT_ARCHETYPES,
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
 import { StudioRealtimeService } from '../../core/studio-realtime.service';
+import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 
 @Component({
   selector: 'app-reels-page',
@@ -376,11 +376,12 @@ export class ReelsPage implements OnInit, OnDestroy, HasDirtyState {
   private readonly api = inject(StudioApiService);
   private readonly rt = inject(StudioRealtimeService);
   private readonly fb = inject(StudioFeedbackService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly route = inject(ActivatedRoute);
   private readonly router = inject(Router);
   private readonly subs: Subscription[] = [];
 
-  readonly archetypes = SHOT_ARCHETYPES;
+  readonly archetypes = this.taxonomies.activeShotArchetypes;
   readonly recipes = signal<ReelRecipe[]>([]);
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly selectedRecipeId = signal('discovery');

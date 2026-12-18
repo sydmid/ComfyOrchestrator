@@ -19,11 +19,11 @@ import {
   FilmSequenceSummary,
   MaterialKit,
   OutputClip,
-  SHOT_ARCHETYPES,
   SceneBoard,
 } from '../core/models';
 import { StudioApiService } from '../core/studio-api.service';
 import { StudioFeedbackService } from '../core/studio-feedback.service';
+import { TaxonomyStoreService } from '../core/taxonomy-store.service';
 
 @Component({
   selector: 'app-clip-theatre',
@@ -139,7 +139,7 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
               </select>
               <select class="input" aria-label="Clip Shot Archetype" [ngModel]="archetypeDraft()" (ngModelChange)="archetypeDraft.set($event)">
                 <option value="">(None)</option>
-                @for (a of archetypes; track a.value) {
+                @for (a of archetypes(); track a.value) {
                   <option [value]="a.value">{{ a.label }}</option>
                 }
               </select>
@@ -221,6 +221,7 @@ import { StudioFeedbackService } from '../core/studio-feedback.service';
 export class ClipTheatreComponent {
   private readonly api = inject(StudioApiService);
   private readonly fb = inject(StudioFeedbackService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly router = inject(Router);
 
   @ViewChildren('theatreVideo') theatreVideoEls!: QueryList<ElementRef<HTMLVideoElement>>;
@@ -238,7 +239,7 @@ export class ClipTheatreComponent {
   readonly metadataSaved = output<OutputClip>();
   readonly dirtyChange = output<boolean>();
 
-  readonly archetypes = SHOT_ARCHETYPES;
+  readonly archetypes = this.taxonomies.shotArchetypes;
   readonly provenance = signal<Record<string, unknown> | null>(null);
   readonly tagsDraft = signal('');
   readonly noteDraft = signal('');

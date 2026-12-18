@@ -3,16 +3,15 @@ import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, inj
 import { FormsModule } from '@angular/forms';
 import { Router } from '@angular/router';
 import {
-  MATERIAL_CATEGORIES,
   MaterialCategory,
   MaterialKit,
   ReelRecipe,
-  SHOT_ARCHETYPES,
   ShotArchetype,
   WorkflowTemplate,
 } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
+import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 
 @Component({
   selector: 'app-material-kits-page',
@@ -61,7 +60,7 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
           placeholder="Search kits (EN / FA)..." />
         <select class="input sm-w" aria-label="Filter by category" data-testid="kit-category-filter" [ngModel]="categoryFilter()" (ngModelChange)="categoryFilter.set($event)">
           <option value="">All Categories</option>
-          @for (c of categories; track c.value) {
+          @for (c of categories(); track c.value) {
             <option [value]="c.value">{{ c.label }}</option>
           }
         </select>
@@ -141,7 +140,7 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
 
               <!-- 12-Archetype Readiness Pill Bar (highlights active recipe's required archetypes) -->
               <div class="arch-bar" data-testid="archetype-bar">
-                @for (arch of archetypes; track arch.value) {
+                @for (arch of archetypes(); track arch.value) {
                   <div
                     class="arch-pill"
                     [class.ready]="(kit.coverage[arch.value] || 0) > 0"
@@ -160,7 +159,7 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
               <div class="kit-footer">
                 <div class="upload-inline">
                   <select class="input sm-w" aria-label="Suggested archetype" [ngModel]="getUploadArchetype(kit.id)" (ngModelChange)="setUploadArchetype(kit.id, $event)">
-                    @for (arch of archetypes; track arch.value) {
+                    @for (arch of archetypes(); track arch.value) {
                       <option [value]="arch.value">{{ arch.label }}</option>
                     }
                   </select>
@@ -228,7 +227,7 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
             <div class="field">
               <label for="kit-category">Category</label>
               <select id="kit-category" class="input" data-testid="kit-category" [ngModel]="category()" (ngModelChange)="category.set($event)">
-                @for (c of categories; track c.value) {
+                @for (c of categories(); track c.value) {
                   <option [value]="c.value">{{ c.label }}</option>
                 }
               </select>
@@ -394,10 +393,11 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
 export class MaterialKitsPage implements OnInit {
   private readonly api = inject(StudioApiService);
   private readonly fb = inject(StudioFeedbackService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly router = inject(Router);
 
-  readonly archetypes = SHOT_ARCHETYPES;
-  readonly categories = MATERIAL_CATEGORIES;
+  readonly archetypes = this.taxonomies.activeShotArchetypes;
+  readonly categories = this.taxonomies.activeMaterialCategories;
   readonly kits = signal<MaterialKit[]>([]);
   readonly templates = signal<WorkflowTemplate[]>([]);
   readonly recipes = signal<ReelRecipe[]>([]);

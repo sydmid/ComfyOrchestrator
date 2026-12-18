@@ -5,6 +5,7 @@ import { ComposeDraftService } from '../../core/compose-draft.service';
 import { Asset, DescriptorBinding, PresetCategory, PromptPreset, WorkflowTemplate } from '../../core/models';
 import { StudioApiService } from '../../core/studio-api.service';
 import { StudioFeedbackService } from '../../core/studio-feedback.service';
+import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 
 @Component({
   selector: 'app-compose-page',
@@ -106,10 +107,9 @@ import { StudioFeedbackService } from '../../core/studio-feedback.service';
                 @if (showCustomPreset()) {
                   <div class="custom-preset-form" data-testid="custom-preset-form">
                     <select class="input" aria-label="Custom preset category" [ngModel]="customCategory()" (ngModelChange)="customCategory.set($event)">
-                      <option value="Framing">Framing</option>
-                      <option value="CameraMove">Camera Move</option>
-                      <option value="LightingStock">Lighting / Stock</option>
-                      <option value="Custom">Custom</option>
+                      @for (cat of presetCategories(); track cat.value) {
+                        <option [value]="cat.value">{{ cat.label }}</option>
+                      }
                     </select>
                     <input class="input" data-testid="preset-custom-label" [ngModel]="customLabel()" (ngModelChange)="customLabel.set($event)" placeholder="Label (e.g. Moody Rain Neon)" />
                     <input class="input" data-testid="preset-custom-fragment" [ngModel]="customFragment()" (ngModelChange)="customFragment.set($event)" placeholder="Prompt fragment..." />
@@ -324,6 +324,7 @@ export class ComposePage implements OnInit {
   private readonly api = inject(StudioApiService);
   private readonly fb = inject(StudioFeedbackService);
   private readonly draft = inject(ComposeDraftService);
+  private readonly taxonomies = inject(TaxonomyStoreService);
   private readonly route = inject(ActivatedRoute);
 
   readonly mode = this.draft.mode;
@@ -348,15 +349,14 @@ export class ComposePage implements OnInit {
   readonly customLabel = signal('');
   readonly customFragment = signal('');
 
+  readonly presetCategories = this.taxonomies.activePresetCategories;
   readonly presetGroups = computed(() => {
     const all = this.presets();
-    const defs: { category: PresetCategory; label: string }[] = [
-      { category: 'Framing', label: 'Framing & Lens' },
-      { category: 'CameraMove', label: 'Camera Movement' },
-      { category: 'LightingStock', label: 'Lighting & Film Stock' },
-      { category: 'Custom', label: 'Custom Presets' },
-    ];
-    return defs.map(d => ({ ...d, items: all.filter(p => p.category === d.category) }));
+    return this.taxonomies.presetCategories().map(d => ({
+      category: d.value,
+      label: d.label,
+      items: all.filter(p => p.category === d.value),
+    }));
   });
 
   readonly selectedTemplate = computed(() =>
