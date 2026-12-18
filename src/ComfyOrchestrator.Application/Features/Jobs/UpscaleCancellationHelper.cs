@@ -3,7 +3,7 @@ using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
-namespace ComfyOrchestrator.Infrastructure.Queue;
+namespace ComfyOrchestrator.Application.Features.Jobs;
 
 public static class UpscaleCancellationHelper
 {

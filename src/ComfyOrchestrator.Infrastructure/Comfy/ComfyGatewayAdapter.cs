@@ -10,6 +10,9 @@ public sealed class ComfyGatewayAdapter(
     IComfyUiClient client,
     IOptionsMonitor<ComfyUiOptions> comfyOptions) : IComfyGateway
 {
+    public string BaseUrl => comfyOptions.CurrentValue.BaseUrl;
+    public string AssetTransfer => comfyOptions.CurrentValue.AssetTransfer;
+
     public ComfyGatewayCapabilities Capabilities
     {
         get

@@ -7,6 +7,7 @@ using System.Text.Json.Nodes;
 using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Infrastructure.Storage;
+using ComfyOrchestrator.Application.Features.MaterialKits;
 using ComfyOrchestrator.Domain.Catalogs;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
@@ -73,7 +74,7 @@ public sealed class ReelFactoryScaleIntegrationTests : IAsyncLifetime
     {
         // 1. Verify all 12 archetypes generate distinct category-aware prompts
         var sampleKit = new MaterialKit { NameEn = "Fluted Oak", Category = MaterialCategory.WoodAndFluted };
-        var prompts = MaterialKitEndpoints.AllArchetypes
+        var prompts = MaterialKitService.AllArchetypes
             .Select(a => ArchetypePromptLibrary.Generate(sampleKit, a))
             .ToList();
         prompts.Count.ShouldBe(12);

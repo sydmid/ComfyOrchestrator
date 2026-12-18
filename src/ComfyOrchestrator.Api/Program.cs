@@ -11,13 +11,11 @@ using ComfyOrchestrator.Api.Features.Presets;
 using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Reels;
 using ComfyOrchestrator.Api.Features.SceneBoards;
-using ComfyOrchestrator.Api.Features.SequenceAssembly;
 using ComfyOrchestrator.Api.Features.Server;
 using ComfyOrchestrator.Api.Features.Templates;
 using ComfyOrchestrator.Api.Infrastructure.Security;
 using ComfyOrchestrator.Application;
 using ComfyOrchestrator.Application.Abstractions.Events;
-using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Infrastructure;
 using ComfyOrchestrator.Infrastructure.Persistence;
@@ -65,10 +63,6 @@ builder.Services.AddCors(o => o.AddDefaultPolicy(p =>
      .AllowCredentials()));
 
 builder.Services.AddSingleton<IStudioEventBus, StudioHubNotifier>();
-builder.Services.AddScoped<AssetService>();
-builder.Services.AddScoped<IAssetRemoteSyncService>(sp => sp.GetRequiredService<AssetService>());
-builder.Services.AddScoped<SequenceAssemblerService>();
-builder.Services.AddScoped<ReelAssemblerService>();
 
 if (string.IsNullOrEmpty(builder.Configuration["urls"]) &&
     string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNETCORE_URLS")))

@@ -1,12 +1,12 @@
 using System.Globalization;
 using System.Text;
 using ComfyOrchestrator.Application.Abstractions.Media;
-using ComfyOrchestrator.Application.Features.SequenceAssembly;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Enums;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace ComfyOrchestrator.Api.Features.SequenceAssembly;
+namespace ComfyOrchestrator.Application.Features.SequenceAssembly;
 
 public sealed record SequenceSlotInput(
     int OrderIndex,

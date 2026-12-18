@@ -1,7 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk.Web">
   <ItemGroup>
     <ProjectReference Include="..\ComfyOrchestrator.Application\ComfyOrchestrator.Application.csproj" />
-    <ProjectReference Include="..\ComfyOrchestrator.Comfy\ComfyOrchestrator.Comfy.csproj" />
     <ProjectReference Include="..\ComfyOrchestrator.Infrastructure\ComfyOrchestrator.Infrastructure.csproj" />
   </ItemGroup>
   <ItemGroup>

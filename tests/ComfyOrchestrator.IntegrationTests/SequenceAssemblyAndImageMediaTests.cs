@@ -2,7 +2,6 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json.Nodes;
-using ComfyOrchestrator.Api.Features.SequenceAssembly;
 using ComfyOrchestrator.Infrastructure.Media;
 using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Media;

@@ -89,6 +89,8 @@ public sealed class ComfyGatewayValidationException(string message, JsonObject? 
 
 public interface IComfyGateway
 {
+    string BaseUrl { get; }
+    string AssetTransfer { get; }
     ComfyGatewayCapabilities Capabilities { get; }
     Task<ComfySystemStats> GetSystemStatsAsync(CancellationToken ct = default);
     Task<JsonObject> GetObjectInfoAsync(CancellationToken ct = default);

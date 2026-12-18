@@ -3,6 +3,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Storage;
+using ComfyOrchestrator.Application.Features.Jobs;
 using ComfyOrchestrator.Application.Features.Templates;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Comfy;

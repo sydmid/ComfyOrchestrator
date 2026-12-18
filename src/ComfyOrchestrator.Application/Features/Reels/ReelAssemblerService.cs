@@ -1,12 +1,10 @@
-using ComfyOrchestrator.Api.Features.SequenceAssembly;
-using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Application.Features.SequenceAssembly;
 using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.Extensions.Options;
 
-namespace ComfyOrchestrator.Api.Features.Reels;
+namespace ComfyOrchestrator.Application.Features.Reels;
 
 public sealed record ReelAssemblyResult(
     string RelMp4Path,
