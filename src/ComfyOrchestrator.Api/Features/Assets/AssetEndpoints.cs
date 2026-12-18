@@ -1,6 +1,8 @@
 using ComfyOrchestrator.Api.Infrastructure.Media;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Options;

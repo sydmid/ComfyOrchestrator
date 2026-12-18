@@ -6,6 +6,8 @@ using ComfyOrchestrator.Api.Infrastructure.Media;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Api.Infrastructure.Storage;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Data.Sqlite;

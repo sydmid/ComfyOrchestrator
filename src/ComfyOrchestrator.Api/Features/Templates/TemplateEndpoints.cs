@@ -4,6 +4,8 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Comfy;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComfyOrchestrator.Api.Features.Templates;

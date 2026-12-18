@@ -1,5 +1,7 @@
 using System.Text.RegularExpressions;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComfyOrchestrator.Api.Features.Presets;

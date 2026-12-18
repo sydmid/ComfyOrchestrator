@@ -3,15 +3,10 @@ using System.Text;
 using ComfyOrchestrator.Api.Infrastructure.Media;
 using ComfyOrchestrator.Api.Infrastructure.Options;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Api.Features.SequenceAssembly;
-
-public enum SequenceScaleMode
-{
-    FillCrop,
-    FitLetterbox
-}
 
 public sealed record SequenceOutputProfile(
     string Id,

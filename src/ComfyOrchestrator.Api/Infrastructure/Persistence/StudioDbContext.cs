@@ -1,3 +1,5 @@
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 

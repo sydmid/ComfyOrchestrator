@@ -1,6 +1,7 @@
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 
-namespace ComfyOrchestrator.Api.Features.MaterialKits;
+namespace ComfyOrchestrator.Domain.Catalogs;
 
 public sealed record ArchetypePromptResult(string Prompt, string VisualCueSummary);
 

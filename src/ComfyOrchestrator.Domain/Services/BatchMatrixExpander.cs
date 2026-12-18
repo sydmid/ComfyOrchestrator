@@ -1,7 +1,6 @@
-using System.Text.Json;
 using System.Text.Json.Nodes;
 
-namespace ComfyOrchestrator.Api.Features.Batches;
+namespace ComfyOrchestrator.Domain.Services;
 
 public sealed class BatchMatrixRequest
 {

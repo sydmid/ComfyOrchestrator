@@ -1,4 +1,6 @@
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;

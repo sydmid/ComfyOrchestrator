@@ -5,6 +5,8 @@ using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
 using ComfyOrchestrator.Api.Features.SequenceAssembly;
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 
 namespace ComfyOrchestrator.Api.Features.FilmSequences;
 

@@ -1,6 +1,7 @@
-using ComfyOrchestrator.Api.Infrastructure.Persistence;
+using ComfyOrchestrator.Domain.Entities;
+using ComfyOrchestrator.Domain.Enums;
 
-namespace ComfyOrchestrator.Api.Features.Queue;
+namespace ComfyOrchestrator.Domain.Services;
 
 public static class JobStateMachine
 {

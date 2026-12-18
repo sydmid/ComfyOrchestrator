@@ -1,5 +1,6 @@
 using ComfyOrchestrator.Api.Infrastructure.Persistence;
 using ComfyOrchestrator.Api.Infrastructure.Storage;
+using ComfyOrchestrator.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
 namespace ComfyOrchestrator.Api.Features.Organization;
