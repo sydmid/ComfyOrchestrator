@@ -28,6 +28,7 @@
 | `FilmSequences` | `Api/Features/FilmSequences/FilmSequenceEndpoints.cs`, `Application/Features/FilmSequences/{FilmSequenceService,NleTimelineExporter}.cs` | `/api/film-sequences` |
 | `Server` | `Api/Features/Server/ServerEndpoints.cs`, `Application/Features/Server/ServerService.cs`, `Infrastructure/Server/{HeartbeatService,ServerStatusMonitor}.cs` | `/api/server`, `/api/healthz`, `/api/readyz` |
 | `Templates` | `Api/Features/Templates/TemplateEndpoints.cs`, `Application/Features/Templates/{TemplateService,TemplateBinder,TemplateValidator,TemplateDescriptorModels}.cs` | `/api/templates` (incl. `PATCH /{id}/active`) |
+| `Taxonomies` | `Api/Features/Taxonomies/TaxonomyEndpoints.cs`, `Application/Features/Taxonomies/TaxonomyService.cs`, `Infrastructure/Taxonomies/TaxonomyRegistryService.cs`, `Infrastructure/Persistence/TaxonomyBaseFeeder.cs` | `/api/taxonomies` (incl. `seed-defaults`, `export`, `import`) |
 
 ## Database (`src/ComfyOrchestrator.Infrastructure/Persistence/StudioDbContext.cs` + SQLite WAL)
 - **Pragmas (`src/ComfyOrchestrator.Infrastructure/Persistence/SqlitePragmaInterceptor.cs`):** `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`.
@@ -43,6 +44,8 @@
   - `AddSceneBoardsAndLookbooks` (`SceneBoards`, `LookbookSubjects`, plus nullable `SceneBoardId`, `LookbookSubjectId`, `ShotCode`)
   - `AddFilmSequences` (`FilmSequences`, `FilmSequenceShots`)
   - `AddOutputClipIngestedAtIdIndex` (`OutputClips (IngestedAt DESC, Id DESC)` composite index for keyset cursor pagination)
+  - `AddDynamicTaxonomies` (`TaxonomyItems` table with `(GroupKey, Code)` unique index; idempotently seeded by `TaxonomyBaseFeeder`)
+  - `AddReelRecipes` (`ReelRecipes` table with `Slug` unique index; idempotently seeded with 5 built-in recipes)
 
 ### Core Entities (`src/ComfyOrchestrator.Domain/Entities/`)
 | Entity | Key Columns & Relationships |
@@ -63,6 +66,8 @@
 | `LookbookSubject` | `Id`, `ProjectId`, `SceneBoardId?`, `Kind` (`Character\|Location\|Prop\|LightingRig`), `Name`, `PromptAnchorText`, `PrimaryReferenceAssetId?` |
 | `FilmSequence` | `Id`, `ProjectId`, `SceneBoardId?`, `Title`, `OutputProfile`, `ScaleMode`, `TargetFps`, `BurnInSlate`, `PreferUpscaled`, `Status`, `OutputMp4Path?` |
 | `FilmSequenceShot` | `Id`, `FilmSequenceId` (Cascade), `OrderIndex`, `OutputClipId` (Restrict), `ShotCode?`, `DirectorNote?`, `TrimStartSec`, `TrimEndSec`, `HoldDurationSec` |
+| `TaxonomyItem` | `Id`, `Domain`, `GroupKey`, `Code` (`(GroupKey, Code)` UQ), `LegacyName?`, `LegacyIntId?`, `DisplayNameEn`, `DisplayNameFa?`, `ShortLabel?`, `BadgeColor?`, `SortOrder`, `IsSystem`, `IsActive`, `MetadataJson` |
+| `ReelRecipeEntity` | `Id`, `Slug` (UQ), `Name`, `Description`, `StepsJson`, `SortOrder`, `IsSystem`, `IsActive` |
 
 ### Enums (`src/ComfyOrchestrator.Domain/Enums/DomainEnums.cs`)
 - `ShotArchetype`: `HookMacro = 1`, `HeroLuxury = 2`, `PovDemo = 3`, `EdgeStrength = 4`, `SwatchGrid = 5`, `AmbientCloser = 6`, `DramaticReveal = 7`, `TortureTest = 8`, `MaterialCompare = 9`, `BeforeAfterSpace = 10`, `HandPickSwatch = 11`, `DetailInstall = 12`.

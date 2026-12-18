@@ -9,6 +9,7 @@
   - `core/studio-feedback.service.ts` — Global toast stack (with 5s Undo support), promise-based `confirm()` modal for permanent destructive actions, and `extractError()` helper.
   - `core/compose-draft.service.ts` — Root-scoped `ComposePage` draft persistence across tab switches.
   - `core/dirty-guard.ts` — `unsavedChangesGuard` (`CanDeactivateFn`) protecting `gallery`, `reels`, and `sequences` routes when `isDirty()` is true.
+  - `core/taxonomy-store.service.ts` — Root-scoped signal store caching `/api/taxonomies?includeInactive=true` for dynamic dropdowns/pills across both Reel Factory and Film Studio.
   - `core/format-eta.ts` — Shared `formatEta()` helper for topbar live job pill and `QueuePage`.
 - **Shared Components (`shared/`):**
   - `shared/clip-picker-modal.component.ts` (`ClipPickerModalComponent`) — Visual thumbnail picker modal using `getClipsPaged` (`limit: 48`, `Load more` cursor pagination, `250ms` debounced search), media/status/duration badges, and `Escape`/backdrop close.
@@ -20,6 +21,7 @@
   - `/gallery` (`pages/gallery/gallery.page.ts`) — 1-click status tabs, compact Row 1 (`Search`, `Media Type` toggle, `Filters (N)` popover, active filter chips, inline `+ Collection`), bulk triage, and shared `ClipTheatreComponent`.
   - `/library` (`pages/library/library.page.ts`) — Reusable asset manager with `250ms` debounced search and delete confirmation.
   - `/templates` (`pages/templates/templates.page.ts`) — Loads active & inactive templates (`includeInactive=true`), workflow/descriptor `.json` drag-and-drop & file picker, `Activate`/`Deactivate` toggle (`PATCH /api/templates/{id}/active`), validation, dry-run diff, server compatibility check, collapsible `Bindings Summary`, and `Use in Compose →` link.
+  - `/taxonomies` (`pages/taxonomies/taxonomies.page.ts`) — Dynamic Taxonomy Manager inside the **Studio** workspace for `ShotArchetype`, `MaterialCategory`, `PresetCategory`, and `LookbookKind` (CRUD, prompt template editing, activate/deactivate, `Sync Defaults`, JSON export/import).
   - `/material-kits` (`pages/material-kits/material-kits.page.ts`) — Slide-over `+ New Material Kit` / `Edit` drawer, client-side `Search (EN/FA)`, `Category`, and `Readiness` filters, kind-filtered `T2V`/`I2V` template pickers, 12-archetype readiness bar + legend, CSV import modal, and multi-select **Queue Overnight Batch** (`~2.4m/clip` estimate).
   - `/reels` & `/reels/:id` (`pages/reels/reels.page.ts`) — 6-slot storyboard editor with `Settings` toggle, `unsavedChangesGuard` + dirty badge, `ClipPickerModalComponent` (`Swap`), inline `Preview` + `Set In`/`Set Out` scrubbing, selective **Upscale Shortlisted Clips**, silent `1080×1920` MP4 preview/download, and `dir="auto"` ElevenLabs Farsi cue sheet.
   - `/scene-boards` & `/scene-boards/:id` (`pages/scene-boards/scene-boards.page.ts`) — Slide-over `+ New Scene` drawer, Lookbook Subjects with reference-image auto-binding, `Show all (N)` preset expansion, shot exploration launcher, and mood-board grid opening `ClipTheatreComponent`.
@@ -49,6 +51,7 @@
   - `ux-milestone2.spec.ts` (1 test: Milestone 2 verification at `1440×900` & `1024×768`)
   - `ux-milestone3.spec.ts` (1 test: Milestone 3 verification at `1440×900` & `1024×768`)
   - `ux-v1.2-api.spec.ts` (1 test: v1.2 template toggle, paged ClipPicker `Load more`, and `POST /api/jobs/retry-failed`)
+  - `dynamic-taxonomy.spec.ts` (1 test: create custom `ShotArchetype` in `/taxonomies` -> use in Material Kit & MockComfy job -> deactivate while preserving historical clip)
   - `live-smoke.spec.ts` + `playwright.live.config.ts` — Manual live-server smoke only (never run in CI/automated `npm run e2e`).
 - **Cleanup & Disk Hygiene (`C:` space):**
   - Always run `npm --prefix web run e2e:clean` after E2E runs (`global-teardown.ts` + `e2e:clean` remove `.e2e-tmp` and `test-results`).

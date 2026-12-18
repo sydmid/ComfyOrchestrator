@@ -9,10 +9,10 @@
 - `POST /api/material-kits/import-csv` — Accepts `multipart/form-data` (`file`), JSON `{ csvText }`, or raw CSV body (`MaterialKitCsvHelper.cs`); idempotent upsert by `Slug`.
 - `POST /api/material-kits/enqueue-bulk` — Accepts `{ kitIds[], workflowTemplateId, i2vTemplateId?, i2vFallbackToAnyKitImage?, seedsPerArchetype, maxTotalJobs, onlyMissingArchetypes }`; enforces `maxTotalJobs` cap (1..500) for controlled overnight runs and returns `i2vCount`/`t2vCount`.
 
-## 12 Shot Archetypes & `ArchetypePromptLibrary.cs`
-- `1..6`: `HookMacro`, `HeroLuxury`, `PovDemo`, `EdgeStrength`, `SwatchGrid`, `AmbientCloser`
-- `7..12`: `DramaticReveal`, `TortureTest`, `MaterialCompare`, `BeforeAfterSpace`, `HandPickSwatch`, `DetailInstall`
-- Prompts are parameterized by `MaterialKit.NameEn` + `ArchetypePromptLibrary.GetCategoryCue(kit.Category)` + anti-artifact constraints (`slow optical camera move, locked geometry, sharp material texture, zero shimmer, no text, no watermarks, no dissolves`).
+## Shot Archetypes, Material Categories & Dynamic Taxonomies
+- Built-in defaults (`12` `ShotArchetype`s, `8` `MaterialCategory` values, and `5` `ReelRecipe`s) are seeded idempotently on startup by `TaxonomyBaseFeeder` (`Infrastructure/Persistence/TaxonomyBaseFeeder.cs`) and cached in `ITaxonomyRegistry` (`Infrastructure/Taxonomies/TaxonomyRegistryService.cs`).
+- Users can add/edit/deactivate archetypes, categories, and recipes at `/taxonomies` or `/api/taxonomies/{groupKey}` & `/api/reels/recipes` without C# changes or recompilation.
+- Prompts are parameterized by `MaterialKit.NameEn` + `MaterialCategoryMeta.CategoryPromptCue` + `ShotArchetypeMeta.PromptTemplate` + anti-artifact constraints (`slow optical camera move, locked geometry, sharp material texture, zero shimmer, no text, no watermarks, no dissolves`).
 
 ## 5 Rotating Reel Recipes (`Features/Reels/ReelRecipeCatalog.cs`)
 Exposed at `GET /api/reels/recipes`:

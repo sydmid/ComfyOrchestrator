@@ -1,6 +1,6 @@
 # Dynamic Taxonomy Plan — Execution Checkpoint
 
-**Status:** `AWAITING USER APPROVAL` (Strictly Research & Planning Complete; Zero Code Edits Made)  
+**Status:** `COMPLETED (T1 → T5 VERIFIED)`  
 **Target Branch / Scope:** `docs/plan/dynamic-taxonomy/`
 
 ---
@@ -10,11 +10,11 @@
 | Phase | Description | Status |
 |---|---|---|
 | **T0** | Forensic 16-enum audit, architecture design & planning docs | **DONE** |
-| **T1** | `TaxonomyItem` entity, `ITaxonomyRegistry`, EF Core migration & `TaxonomyBaseFeeder` | **PENDING APPROVAL** |
-| **T2** | Backend services migration & `/api/taxonomies` endpoints | **PENDING APPROVAL** |
-| **T3** | Angular `TaxonomyStoreService`, dynamic UI bindings & `/taxonomies` manager | **PENDING APPROVAL** |
-| **T4** | DB-backed `ReelRecipes` (companion to `ShotArchetype`) | **PENDING APPROVAL** |
-| **T5** | Playwright E2E (`dynamic-taxonomy.spec.ts`) & full regression gate | **PENDING APPROVAL** |
+| **T1** | `TaxonomyItem` entity, `ITaxonomyRegistry`, EF Core migration & `TaxonomyBaseFeeder` | **DONE** |
+| **T2** | Backend services migration & `/api/taxonomies` endpoints | **DONE** |
+| **T3** | Angular `TaxonomyStoreService`, dynamic UI bindings & `/taxonomies` manager | **DONE** |
+| **T4** | DB-backed `ReelRecipes` (companion to `ShotArchetype`) | **DONE** |
+| **T5** | Playwright E2E (`dynamic-taxonomy.spec.ts`) & full regression gate | **DONE** |
 
 ---
 

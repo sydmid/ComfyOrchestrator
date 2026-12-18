@@ -246,3 +246,14 @@ Supported columns:
 - **Duplicate-Free Upscaling:** **Upscale Shortlisted Clips** only queues clips whose status is `None` or `Failed` — clicking it again skips clips already `Queued`, `Running`, or `Ready`, and upscaled files are stored separately without cluttering your Gallery with duplicate clips.
 - **Silent Video Guarantee:** Assembled Reels always strip audio (`-an`) and output `1080×1920` `yuv420p` H.264 MP4s ready for Instagram Reels + external ElevenLabs Persian voiceover mixing.
 - **Persian (Farsi) Encoding:** Always save CSV files as **UTF-8** (or **UTF-8 with BOM** for Excel) so Persian characters render cleanly in Material Kits and ElevenLabs cue sheets.
+
+---
+
+## 7. Dynamic Taxonomies (`/taxonomies`)
+
+Under **Studio → Taxonomies**, you can manage creative classifications across both **Reel Factory** and **Film Studio** without touching code:
+- **Shot Archetypes** (`shot-archetype`): Add new video shot types with custom `{name}` / `{cue}` prompt templates, visual cue summaries, Farsi RTL caption stubs, and semantic claim slots.
+- **Material Categories** (`material-category`): Add new interior material verticals with custom texture prompt cues.
+- **Preset Categories** (`preset-category`) & **Lookbook Kinds** (`lookbook-kind`): Extend Film Studio's cinematography preset axes and SceneBoard continuity subject types.
+- **Non-Destructive Defaults & Packs:** System defaults (`IsSystem = true`) can be edited or deactivated (`IsActive = false`) without ever being overwritten on restart, and custom taxonomy packs can be exported/imported as JSON.
+
