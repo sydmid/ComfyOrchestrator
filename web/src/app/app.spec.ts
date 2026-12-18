@@ -48,7 +48,12 @@ describe('App', () => {
     const fixture = TestBed.createComponent(App);
     await fixture.whenStable();
     const compiled = fixture.nativeElement as HTMLElement;
-    expect(compiled.querySelector('.brand')?.textContent).toContain('ComfyOrchestrator');
+    expect(compiled.querySelector('.brand')?.textContent?.trim()).toBe('◆ComfyOrchestrator');
     expect(compiled.querySelector('nav[aria-label="Primary"]')).toBeTruthy();
+    expect(compiled.querySelector('.pinned-nav')?.textContent).toContain('Gallery');
+    expect(compiled.querySelector('.pinned-nav')?.textContent).toContain('Queue');
+    expect(compiled.querySelector('.workspace-stack .sub-nav')).toBeTruthy();
+    expect(compiled.querySelector('.conn-btn')?.textContent?.trim()).toBe('');
+    expect(compiled.querySelector('.conn-popover')?.textContent).toContain('Free VRAM');
   });
 });
