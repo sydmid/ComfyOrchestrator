@@ -59,10 +59,33 @@ jobs:
           echo "archive_name=comfy-orchestrator-ubuntu-${VERSION}.tar.gz" >> "$GITEA_OUTPUT"
           echo "Resolved release version: ${VERSION}"
 
+      - name: Cache .NET 10 SDK
+        id: dotnet-sdk-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.dotnet
+          key: dotnet-sdk-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('global.json') }}
+
       - name: Setup .NET 10 SDK
+        if: steps.dotnet-sdk-cache.outputs.cache-hit != 'true'
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
+
+      - name: Configure cached .NET 10 SDK environment
+        if: steps.dotnet-sdk-cache.outputs.cache-hit == 'true'
+        run: |
+          echo "DOTNET_ROOT=$HOME/.dotnet" >> "${GITHUB_ENV:-$GITEA_ENV}"
+          echo "$HOME/.dotnet" >> "${GITHUB_PATH:-$GITEA_PATH}"
+          echo "$HOME/.dotnet/tools" >> "${GITHUB_PATH:-$GITEA_PATH}"
+
+      - name: Cache NuGet packages
+        uses: actions/cache@v4
+        with:
+          path: ~/.nuget/packages
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/*.csproj', 'Directory.Packages.props', 'global.json') }}
+          restore-keys: |
+            nuget-${{ runner.os }}-
 
       - name: Ensure libicu, ca-certificates, and ffmpeg on runner
         run: |
@@ -79,6 +102,8 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: 'web/package-lock.json'
 
       - name: Install frontend dependencies & run Angular typecheck
         run: |
