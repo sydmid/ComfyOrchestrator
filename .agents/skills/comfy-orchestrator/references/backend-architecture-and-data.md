@@ -36,7 +36,7 @@
 - **Pragmas (`SqlitePragmaInterceptor.cs`):** `journal_mode=WAL`, `synchronous=NORMAL`, `busy_timeout=5000`, `foreign_keys=ON`.
 - **Tolerant `JobState` Converter & Startup Normalization:**
   - `JobConfiguration.ParseJobState` (`Infrastructure/Persistence/Configurations/JobQueueConfigurations.cs`) maps legacy `'Succeeded'` (case-insensitive) to `JobState.Completed` and unknown strings to `JobState.Failed` so `GET /api/queue` can never throw a 500 enum parse exception on older DB rows.
-  - `StorageInitializer.InitializeAsync` (`Infrastructure/Storage/StorageInitializer.cs`) runs `UPDATE Jobs SET State = 'Completed' WHERE State = 'Succeeded'` at startup.
+  - `StorageInitializer.InitializeDatabaseAsync` (`Infrastructure/Storage/StorageInitializer.cs`) runs `UPDATE Jobs SET State = 'Completed' WHERE State = 'Succeeded'` at startup.
 - **Hidden System Provenance (`__external-import`):**
   - `SceneBoardService.ImportExternalTakeAsync` ensures an idempotent inactive `WorkflowTemplate` with `Key = TemplateService.ExternalImportTemplateKey` (`"__external-import"`) and creates a completed synthetic `Job`/`JobRun` row so imported external takes satisfy `OutputClips` foreign keys without a destructive SQLite table rebuild.
   - `TemplateService.ListAsync` excludes `"__external-import"` from all template listings, and `ClipService.RerunAsync` rejects re-running `__external-import` clips with a clean validation error.
@@ -57,7 +57,7 @@
 ### Core Entities (`src/ComfyOrchestrator.Domain/Entities/`)
 | Entity | Key Columns & Relationships |
 |---|---|
-| `Project` / `Collection` / `Tag` / `StudioSetting` | Default project ID `01900000-0000-7000-8000-000000000001`; `StudioSettings` stores `queue.paused`, `queue.pausedReason`, `queue.pausedMetaJson` |
+| `Project` / `Collection` / `Tag` / `Setting` | Default project ID `01900000-0000-7000-8000-000000000001`; `Settings` stores `queue.paused`, `queue.pausedReason`, `queue.pausedMetaJson` |
 | `Asset` / `AssetRemoteCopy` | `MediaType` (`Image\|Video\|Audio`), `Sha256` (UQ), `MaterialKitId?`, `SuggestedArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `ShotCode?`; `AssetRemoteCopy` `(AssetId, ServerKey)` PK |
 | `WorkflowTemplate` | `(Key, Version)` UQ, `Kind` (`T2v\|I2v\|R2v\|Other`), `WorkflowJson`, `DescriptorJson`, `IsActive` (`"__external-import"` reserved inactive system key) |
 | `Job` / `JobRun` | `State` (tolerant `JobConfiguration.ParseJobState`), `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `LookbookSubjectIdsJson?`, `ShotCode?`, `PresetKeysJson?`, `SourceClipIdForUpscale?` |
