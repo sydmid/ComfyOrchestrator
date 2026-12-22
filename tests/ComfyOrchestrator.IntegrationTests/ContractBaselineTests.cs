@@ -127,6 +127,7 @@ public sealed class ContractBaselineTests : IAsyncLifetime
             "POST /api/__test/reset",
             "POST /api/assets",
             "POST /api/assets/from-clip",
+            "POST /api/assets/{id}/capture-frame",
             "POST /api/batches",
             "POST /api/batches/preview",
             "POST /api/batches/{id}/cancel",

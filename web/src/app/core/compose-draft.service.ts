@@ -15,4 +15,13 @@ export class ComposeDraftService {
   readonly sceneBoardId = signal<string>('');
   readonly shotCode = signal<string>('');
   readonly lookbookSubjectId = signal<string>('');
+
+  hasUnsavedDraft(): boolean {
+    if (!this.selectedTemplateId()) return false;
+    const hasAssets = Object.values(this.selectedAssets()).some(ids => ids.length > 0);
+    const hasCustomPrompt =
+      this.promptText().trim().length > 0 &&
+      this.promptText().trim() !== 'cinematic neon street at night';
+    return hasAssets || hasCustomPrompt;
+  }
 }

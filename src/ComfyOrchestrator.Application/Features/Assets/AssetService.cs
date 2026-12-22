@@ -235,6 +235,88 @@ public sealed class AssetService(
         }
     }
 
+    public async Task<Result<AssetDto>> CaptureFrameFromAssetAsync(
+        Guid assetId,
+        CaptureAssetFrameRequest req,
+        CancellationToken ct = default)
+    {
+        var source = await db.Assets.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == assetId && a.DeletedAt == null, ct);
+        if (source is null) return Result<AssetDto>.NotFound("Asset not found.");
+        if (source.MediaType != MediaType.Video)
+            return Result<AssetDto>.Validation("Frame capture is only supported for Video assets.");
+
+        var videoAbs = Path.Combine(MediaRoot, source.StoragePath);
+        if (!File.Exists(videoAbs)) return Result<AssetDto>.NotFound("Asset video file missing.");
+
+        var clampedMs = Math.Max(0, req.AtMs);
+        if (source.DurationMs is > 0 && clampedMs >= source.DurationMs.Value - 120)
+            clampedMs = Math.Max(0, source.DurationMs.Value - 120);
+
+        var ts = TimeSpan.FromMilliseconds(clampedMs);
+        var rawStem = Path.GetFileNameWithoutExtension(source.OriginalFileName);
+        var safeStem = string.Concat(rawStem.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_')).Trim('_');
+        if (string.IsNullOrWhiteSpace(safeStem)) safeStem = "video";
+        var totalMinutes = (int)ts.TotalMinutes;
+        var fileName = $"{safeStem}_frame_{totalMinutes:D2}m{ts.Seconds:D2}s{ts.Milliseconds:D3}ms.png";
+
+        var tmpPng = Path.Combine(MediaRoot, "tmp", $"{Guid.NewGuid():N}.png");
+        try
+        {
+            await mediaTool.ExtractFrameAsync(videoAbs, clampedMs, tmpPng, ct);
+            await using var fs = File.OpenRead(tmpPng);
+            var captured = await SaveStreamAsync(
+                fs,
+                fileName,
+                "image/png",
+                source.ProjectId,
+                AssetOrigin.ExtractedFromAsset,
+                derivedFromClipId: null,
+                derivedAtMs: clampedMs,
+                derivedFromAssetId: source.Id,
+                ct: ct);
+
+            if ((source.SceneBoardId.HasValue && !captured.SceneBoardId.HasValue) ||
+                (source.LookbookSubjectId.HasValue && !captured.LookbookSubjectId.HasValue) ||
+                (!string.IsNullOrWhiteSpace(source.ShotCode) && string.IsNullOrWhiteSpace(captured.ShotCode)))
+            {
+                await db.Assets
+                    .Where(x => x.Id == captured.Id)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(x => x.SceneBoardId, captured.SceneBoardId ?? source.SceneBoardId)
+                        .SetProperty(x => x.LookbookSubjectId, captured.LookbookSubjectId ?? source.LookbookSubjectId)
+                        .SetProperty(x => x.ShotCode, string.IsNullOrWhiteSpace(captured.ShotCode) ? source.ShotCode : captured.ShotCode), ct);
+                captured.SceneBoardId ??= source.SceneBoardId;
+                captured.LookbookSubjectId ??= source.LookbookSubjectId;
+                if (string.IsNullOrWhiteSpace(captured.ShotCode)) captured.ShotCode = source.ShotCode;
+            }
+
+            var fcTag = await db.Tags.FirstOrDefaultAsync(t => t.Name == "frame-capture", ct);
+            if (fcTag is null)
+            {
+                fcTag = new Tag { Id = Guid.CreateVersion7(), Name = "frame-capture" };
+                db.Tags.Add(fcTag);
+                await db.SaveChangesAsync(ct);
+            }
+            var hasTag = await db.AssetTags.AnyAsync(at => at.AssetId == captured.Id && at.TagId == fcTag.Id, ct);
+            if (!hasTag)
+            {
+                db.AssetTags.Add(new AssetTag { AssetId = captured.Id, TagId = fcTag.Id });
+                await db.SaveChangesAsync(ct);
+            }
+
+            var tags = await db.AssetTags
+                .Where(at => at.AssetId == captured.Id)
+                .Join(db.Tags, at => at.TagId, t => t.Id, (_, t) => t.Name)
+                .ToListAsync(ct);
+            return Result<AssetDto>.Ok(ToDto(captured, tags));
+        }
+        finally
+        {
+            TryDelete(tmpPng);
+        }
+    }
+
     public async Task<Asset> SaveStreamAsync(
         Stream content,
         string originalFileName,
@@ -243,7 +325,8 @@ public sealed class AssetService(
         AssetOrigin origin = AssetOrigin.Upload,
         Guid? derivedFromClipId = null,
         int? derivedAtMs = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? derivedFromAssetId = null)
     {
         var tmpDir = Path.Combine(MediaRoot, "tmp");
         Directory.CreateDirectory(tmpDir);
@@ -346,6 +429,7 @@ public sealed class AssetService(
                 ThumbPath = thumbRelPath,
                 Origin = origin,
                 DerivedFromClipId = derivedFromClipId,
+                DerivedFromAssetId = derivedFromAssetId,
                 DerivedAtMs = derivedAtMs,
                 CreatedAt = timeProvider.GetUtcNow()
             };
@@ -414,6 +498,7 @@ public sealed class AssetService(
         a.AudioChannels,
         a.Origin.ToString(),
         a.DerivedFromClipId,
+        a.DerivedFromAssetId,
         a.DerivedAtMs,
         a.Label,
         a.MaterialKitId,

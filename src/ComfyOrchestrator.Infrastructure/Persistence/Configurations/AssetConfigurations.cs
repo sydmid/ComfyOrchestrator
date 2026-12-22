@@ -17,6 +17,7 @@ public sealed class AssetConfiguration : IEntityTypeConfiguration<Asset>
         e.HasIndex(x => new { x.MediaType, x.CreatedAt });
         e.HasOne(x => x.Project).WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.SetNull);
         e.HasOne(x => x.DerivedFromClip).WithMany().HasForeignKey(x => x.DerivedFromClipId).OnDelete(DeleteBehavior.SetNull);
+        e.HasOne(x => x.DerivedFromAsset).WithMany().HasForeignKey(x => x.DerivedFromAssetId).OnDelete(DeleteBehavior.SetNull);
         e.HasOne(x => x.MaterialKit).WithMany().HasForeignKey(x => x.MaterialKitId).OnDelete(DeleteBehavior.SetNull);
         e.HasOne(x => x.SceneBoard).WithMany().HasForeignKey(x => x.SceneBoardId).OnDelete(DeleteBehavior.SetNull);
         e.HasOne(x => x.LookbookSubject).WithMany().HasForeignKey(x => x.LookbookSubjectId).OnDelete(DeleteBehavior.SetNull);

@@ -333,6 +333,8 @@ export class ComposePage implements OnInit {
   ngOnInit(): void {
     const startAssetId = this.route.snapshot.queryParamMap.get('startAssetId');
     const templateIdParam = this.route.snapshot.queryParamMap.get('templateId');
+    const bindSlotParam = this.route.snapshot.queryParamMap.get('bindSlot');
+    const assetIdParam = this.route.snapshot.queryParamMap.get('assetId');
     const sbParam = this.route.snapshot.queryParamMap.get('sceneBoardId');
     const shotParam = this.route.snapshot.queryParamMap.get('shotCode');
     const lbParam = this.route.snapshot.queryParamMap.get('lookbookSubjectId');
@@ -340,12 +342,29 @@ export class ComposePage implements OnInit {
     if (shotParam !== null) this.shotCode.set(shotParam);
     if (lbParam !== null) this.lookbookSubjectId.set(lbParam);
     this.api.getTemplates(true).subscribe({
-      next: list => {
+      next: async list => {
         this.templates.set(list);
         if (list.length === 0) return;
 
-        if (templateIdParam && list.some(t => t.id === templateIdParam)) {
-          this.selectTemplate(templateIdParam);
+        const targetTpl = templateIdParam ? list.find(t => t.id === templateIdParam) : undefined;
+        if (targetTpl) {
+          const curTplId = this.selectedTemplateId();
+          if (curTplId && curTplId !== targetTpl.id && this.draft.hasUnsavedDraft()) {
+            const ok = await this.fb.confirm({
+              title: 'Switch Template?',
+              message: `Replace your current Compose draft with "${targetTpl.displayName || targetTpl.key}"?`,
+              confirmLabel: 'Switch Template',
+            });
+            if (!ok) return;
+          }
+
+          if (curTplId !== targetTpl.id) {
+            this.selectTemplate(targetTpl.id);
+          }
+
+          if (bindSlotParam && assetIdParam) {
+            this.applySlotBinding(targetTpl, bindSlotParam, assetIdParam);
+          }
         } else if (startAssetId) {
           const i2vTpl =
             list.find(t => t.kind === 'i2v' && t.descriptor.bindings.some(b => b.type === 'media'))
@@ -365,6 +384,22 @@ export class ComposePage implements OnInit {
     });
     this.loadAssets();
     this.loadPresets();
+  }
+
+  private applySlotBinding(tpl: WorkflowTemplate, slotName: string, assetId: string): void {
+    const slot = tpl.descriptor.bindings.find(b => b.type === 'media' && b.name === slotName);
+    if (!slot) return;
+    const max = slot.media?.cardinality?.max ?? 1;
+    this.selectedAssets.update(cur => {
+      const existing = cur[slotName] ?? [];
+      if (max <= 1) {
+        return { ...cur, [slotName]: [assetId] };
+      }
+      if (existing.includes(assetId)) return cur;
+      const next = [...existing, assetId].slice(0, max);
+      return { ...cur, [slotName]: next };
+    });
+    this.fb.ok(`Bound asset to ${slot.label || slot.name}`);
   }
 
   loadPresets(): void {

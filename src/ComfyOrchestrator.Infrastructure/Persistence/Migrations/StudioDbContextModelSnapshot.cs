@@ -36,6 +36,9 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                     b.Property<int?>("DerivedAtMs")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("DerivedFromAssetId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid?>("DerivedFromClipId")
                         .HasColumnType("TEXT");
 
@@ -115,6 +118,8 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                         .HasColumnType("INTEGER");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("DerivedFromAssetId");
 
                     b.HasIndex("DerivedFromClipId");
 
@@ -1420,6 +1425,11 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.Asset", b =>
                 {
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.Asset", "DerivedFromAsset")
+                        .WithMany()
+                        .HasForeignKey("DerivedFromAssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
                     b.HasOne("ComfyOrchestrator.Domain.Entities.OutputClip", "DerivedFromClip")
                         .WithMany()
                         .HasForeignKey("DerivedFromClipId")
@@ -1444,6 +1454,8 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations
                         .WithMany()
                         .HasForeignKey("SceneBoardId")
                         .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("DerivedFromAsset");
 
                     b.Navigation("DerivedFromClip");
 

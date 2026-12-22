@@ -22,6 +22,7 @@ public sealed class Asset
     public string? ThumbPath { get; set; }
     public AssetOrigin Origin { get; set; }
     public Guid? DerivedFromClipId { get; set; }
+    public Guid? DerivedFromAssetId { get; set; }
     public int? DerivedAtMs { get; set; }
     public string? Label { get; set; }
     public DateTimeOffset CreatedAt { get; set; }
@@ -35,6 +36,7 @@ public sealed class Asset
 
     public Project? Project { get; set; }
     public OutputClip? DerivedFromClip { get; set; }
+    public Asset? DerivedFromAsset { get; set; }
     public MaterialKit? MaterialKit { get; set; }
     public SceneBoard? SceneBoard { get; set; }
     public LookbookSubject? LookbookSubject { get; set; }

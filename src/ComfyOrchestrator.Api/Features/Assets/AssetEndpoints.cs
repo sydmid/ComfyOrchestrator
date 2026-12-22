@@ -98,6 +98,9 @@ public static class AssetEndpoints
         group.MapPost("/from-clip", async (ExtractFrameRequest req, AssetService svc, CancellationToken ct) =>
             (await svc.CreateFromClipAsync(req, ct)).ToCreatedResult(a => $"/api/assets/{a.Id}"));
 
+        group.MapPost("/{id:guid}/capture-frame", async (Guid id, CaptureAssetFrameRequest? req, AssetService svc, CancellationToken ct) =>
+            (await svc.CaptureFrameFromAssetAsync(id, req ?? new CaptureAssetFrameRequest(), ct)).ToCreatedResult(a => $"/api/assets/{a.Id}"));
+
         return app;
     }
 }
