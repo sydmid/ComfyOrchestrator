@@ -117,9 +117,12 @@ Manage declarative ComfyUI workflow templates with live server verification:
 - **Import, Dry-Run & Visual Builder:** Drag-and-drop `.json` files, inspect **Dry-Run Diff** parameter writes, toggle **Activate / Deactivate**, and jump straight to `/compose` via **Use in Compose →**.
 
 ### 3.2 Asset Library (`/library`)
-Central store for reusable input images, motion-reference videos, and extracted frames:
+Central store for reusable input images, motion-reference videos, audio, and extracted frames:
 - Filter by **All Types** / **Images** / **Videos** / **Audio** and search by filename (`250ms` debounced).
 - Multi-file upload or drag-and-drop with automatic SHA-256 deduplication and confirmation-gated deletion.
+- **Universal Source Monitor:** Click any asset card to preview `Image`, `Video` (powered by `media-chrome` with `0.25×`–`2×` playback speed, `Space` play/pause, and `,` / `.` `-1f`/`+1f` frame stepping), or `Audio` in an aspect-aware stage.
+- **Capture Frame to Library:** Extract a lossless PNG frame at the current video timestamp (`POST /api/assets/{id}/capture-frame`) directly into `/library` with `View Image` and `Use in Template →` shortcuts.
+- **Use in Template:** Schema-driven template & slot matcher on every card, preview modal, and post-capture banner that pre-binds the asset into the exact compatible media slot on `/compose`.
 
 ### 3.3 Batch & Job Composer (`/compose`)
 - **Persistent Draft State:** Prompt lines, selected template, presets, seed modes, and bound asset slots persist across tab switches.

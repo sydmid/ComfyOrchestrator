@@ -8,14 +8,14 @@
 - `src/ComfyOrchestrator.Comfy/` — `IComfyUiClient`, `HttpComfyUiClient`, `InMemoryFakeComfyUiClient`, `ComfyUiOptions`, `ComfyModels.cs`.
 - `src/ComfyOrchestrator.MockComfy/` — Standalone + in-proc ComfyUI emulator (`:8189` default; `:8191` in Playwright E2E) with PascalCase `/object_info` dictionary (including `COMFY_DYNAMICCOMBO_V3` mock node schemas).
 - `tests/ComfyOrchestrator.UnitTests/` — **34 unit tests** across 8 test classes (`ArchitectureBoundaryTests`, `AuditRegressionUnitTests`, `JobStateMachineTests`, `MigrationIntegrityTests`, `NleTimelineExporterTests`, `PersistenceSchemaTests`, `TaxonomyBaseFeederTests`, `TemplateBinderTests`).
-- `tests/ComfyOrchestrator.IntegrationTests/` — **35 integration tests** across 15 test classes (`AuditRegressionIntegrationTests`, `ComfyUiClientContractTests`, `ContractBaselineTests`, `FilmSequenceIntegrationTests`, `GalleryAndTriageIntegrationTests`, `MaterialKitIntegrationTests`, `OrchestratorPipelineTests`, `PresetsIntegrationTests`, `ReelAssemblyIntegrationTests`, `ReelFactoryScaleIntegrationTests`, `SceneBoardsIntegrationTests`, `SequenceAssemblyAndImageMediaTests`, `ServerStatusIntegrationTests`, `TaxonomyIntegrationTests`, `V12UxApiIntegrationTests`).
+- `tests/ComfyOrchestrator.IntegrationTests/` — **36 integration tests** across 15 test classes (`AuditRegressionIntegrationTests`, `ComfyUiClientContractTests`, `ContractBaselineTests`, `FilmSequenceIntegrationTests`, `GalleryAndTriageIntegrationTests`, `MaterialKitIntegrationTests`, `OrchestratorPipelineTests`, `PresetsIntegrationTests`, `ReelAssemblyIntegrationTests`, `ReelFactoryScaleIntegrationTests`, `SceneBoardsIntegrationTests`, `SequenceAssemblyAndImageMediaTests`, `ServerStatusIntegrationTests`, `TaxonomyIntegrationTests`, `V12UxApiIntegrationTests`).
 
 ## Vertical Slices & Key Routes (`Api/Features/` + `Application/Features/`)
 > **OpenAPI Baseline Lockstep (`tests/ComfyOrchestrator.IntegrationTests/ContractBaselineTests.cs`):** Asserts the exact `StringComparer.Ordinal`-sorted `"METHOD /api/..."` route list from `/openapi/v1.json`. Update `expectedRoutes` whenever adding or modifying any endpoint (note ASCII sort order: `PATCH /api/clips/batch` sorts before `PATCH /api/clips/{id}`).
 
 | Slice | Key Files (`Api` / `Application` / `Infrastructure`) | Notable Routes & Contracts |
 |---|---|---|
-| `Assets` | `Api/Features/Assets/AssetEndpoints.cs`, `Application/Features/Assets/AssetService.cs`, `Infrastructure/Storage/AssetTransferStrategies.cs` | `GET/POST /api/assets`, `POST /api/assets/from-clip`, `GET /api/assets/{id}/{content,thumb}`, `PATCH/DELETE /api/assets/{id}` |
+| `Assets` | `Api/Features/Assets/AssetEndpoints.cs`, `Application/Features/Assets/AssetService.cs`, `Infrastructure/Storage/AssetTransferStrategies.cs` | `GET/POST /api/assets`, `POST /api/assets/from-clip`, **`POST /api/assets/{id}/capture-frame`** (FFmpeg lossless PNG frame capture with EOF clamping + SHA-256 dedup), `GET /api/assets/{id}/{content,thumb}`, `PATCH/DELETE /api/assets/{id}` |
 | `Batches` | `Api/Features/Batches/BatchEndpoints.cs`, `Application/Features/Batches/BatchService.cs`, `Domain/Services/BatchMatrixExpander.cs` | `POST /api/batches`, `POST /api/batches/preview`, `GET /api/batches/{id}`, `POST /api/batches/{id}/cancel` |
 | `Clips` | `Api/Features/Clips/ClipEndpoints.cs`, `Application/Features/Clips/{ClipService,ClipDtos}.cs` | `GET /api/clips`, `GET /api/clips/paged` (keyset cursor), `GET/PATCH/DELETE /api/clips/{id}`, **`PATCH /api/clips/batch`** (bulk status, `sceneBoardId`/`clearSceneBoard`, `shotCode`, or caller-ordered `autoNumberPrefix` + `autoNumberStart`/`autoNumberStep`, `addTag`, `collectionId`; `POST /api/clips/bulk` delegates to `BatchPatchAsync`), `POST /api/clips/{id}/{rerun,extract-frame,promote-asset}` |
 | `Hub` | `Api/Features/Hub/StudioHub.cs`, `Application/Abstractions/Events/IStudioEventBus.cs` | `/hubs/studio` SignalR real-time bus |
@@ -53,12 +53,13 @@
   10. `20261218102127_AddDynamicTaxonomies` (`TaxonomyItems` `(GroupKey, Code)` UQ)
   11. `20261218103301_AddReelRecipes` (`ReelRecipes` `Slug` UQ)
   12. `20261218184514_AddMultiLookbookBindings` (nullable `LookbookSubjectIdsJson` on `Jobs` and `OutputClips`; verified zero-row-loss upgrade in `TaxonomyBaseFeederTests.Legacy_Sqlite_Database_Upgrades_With_Zero_Row_Loss`)
+  13. `20261222131610_AddAssetDerivedFromAsset` (nullable self-referencing `DerivedFromAssetId` on `Assets` + `AssetOrigin.ExtractedFromAsset` for Library video frame capture)
 
 ### Core Entities (`src/ComfyOrchestrator.Domain/Entities/`)
 | Entity | Key Columns & Relationships |
 |---|---|
 | `Project` / `Collection` / `Tag` / `Setting` | Default project ID `01900000-0000-7000-8000-000000000001`; `Settings` stores `queue.paused`, `queue.pausedReason`, `queue.pausedMetaJson` |
-| `Asset` / `AssetRemoteCopy` | `MediaType` (`Image\|Video\|Audio`), `Sha256` (UQ), `MaterialKitId?`, `SuggestedArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `ShotCode?`; `AssetRemoteCopy` `(AssetId, ServerKey)` PK |
+| `Asset` / `AssetRemoteCopy` | `MediaType` (`Image\|Video\|Audio`), `Sha256` (UQ), `MaterialKitId?`, `SuggestedArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `ShotCode?`, `DerivedFromClipId?`, `DerivedFromAssetId?`, `DerivedAtMs?`; `AssetRemoteCopy` `(AssetId, ServerKey)` PK |
 | `WorkflowTemplate` | `(Key, Version)` UQ, `Kind` (`T2v\|I2v\|R2v\|Other`), `WorkflowJson`, `DescriptorJson`, `IsActive` (`"__external-import"` reserved inactive system key) |
 | `Job` / `JobRun` | `State` (tolerant `JobConfiguration.ParseJobState`), `QueueOrder` (gap 1024), `ParamsJson`, `MaterialKitId?`, `ShotArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `LookbookSubjectIdsJson?`, `ShotCode?`, `PresetKeysJson?`, `SourceClipIdForUpscale?` |
 | `OutputClip` | `JobRunId` (UQ), `Status` (`Inbox\|Starred\|Approved\|Published\|Archived`), `MediaType`, `MimeType`, `MaterialKitId?`, `ShotArchetype?`, `SceneBoardId?`, `LookbookSubjectId?`, `LookbookSubjectIdsJson?`, `ShotCode?`, `PresetKeysJson?`, `UpscaleStatus`, `UpscaledFilePath?` |
