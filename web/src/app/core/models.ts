@@ -50,6 +50,12 @@ export interface DescriptorBinding {
   };
 }
 
+export interface DescriptorOutput {
+  name: string;
+  mediaType: 'Video' | 'Audio' | 'Image';
+  primary?: boolean;
+}
+
 export interface WorkflowTemplate {
   id: string;
   key: string;
@@ -58,6 +64,7 @@ export interface WorkflowTemplate {
   displayName: string;
   isActive: boolean;
   notes?: string;
+  workflowSha256?: string;
   createdAt: string;
   descriptor: {
     schemaVersion: number;
@@ -65,6 +72,7 @@ export interface WorkflowTemplate {
     kind: string;
     displayName?: string;
     bindings: DescriptorBinding[];
+    outputs?: DescriptorOutput[];
   };
   warnings?: string[];
 }
@@ -644,4 +652,245 @@ export interface FilmSequenceProfile {
 export interface PresetExportDto {
   packVersion: number;
   presets: PromptPreset[];
+}
+
+// ============================================================
+// Pipeline Node Editor Models (Lockstep with Phase N1 Backend)
+// ============================================================
+
+export type PipelineScope = 'Generic' | 'Film' | 'Reels';
+export type PipelineRunMode = 'Full' | 'FromNode' | 'ToNode';
+export type PipelineRunStatus = 'Queued' | 'Running' | 'Paused' | 'Completed' | 'Failed' | 'Cancelled';
+export type PipelineNodeStatus =
+  | 'Pending'
+  | 'Queued'
+  | 'Running'
+  | 'Cached'
+  | 'Succeeded'
+  | 'Failed'
+  | 'Blocked'
+  | 'Skipped'
+  | 'Bypassed';
+
+export interface PipelineViewportDto {
+  x: number;
+  y: number;
+  zoom: number;
+}
+
+export interface PipelineNodePositionDto {
+  x: number;
+  y: number;
+}
+
+export interface PipelineNodeDto {
+  id: string;
+  type: string;
+  label: string;
+  position: PipelineNodePositionDto;
+  bypass: boolean;
+  templateId?: string | null;
+  templateKey?: string | null;
+  templateSha256?: string | null;
+  params: Record<string, unknown>;
+}
+
+export interface PipelineEdgeDto {
+  id: string;
+  sourceNodeId: string;
+  sourcePort: string;
+  targetNodeId: string;
+  targetPort: string;
+}
+
+export interface PipelineGraphJson {
+  schemaVersion: number;
+  viewport: PipelineViewportDto;
+  nodes: PipelineNodeDto[];
+  edges: PipelineEdgeDto[];
+}
+
+export interface PipelineDiagnosticDto {
+  code: string;
+  severity: 'error' | 'warning';
+  message: string;
+  nodeId?: string | null;
+  edgeId?: string | null;
+  portName?: string | null;
+  suggestedTemplateId?: string | null;
+}
+
+export interface PipelineValidationResult {
+  isValid: boolean;
+  topologicalOrder: string[];
+  cyclicNodeIds: string[];
+  errors: PipelineDiagnosticDto[];
+  warnings: PipelineDiagnosticDto[];
+}
+
+export interface PipelineGraphSummary {
+  id: string;
+  projectId: string;
+  name: string;
+  description?: string | null;
+  scope: PipelineScope;
+  sceneBoardId?: string | null;
+  materialKitId?: string | null;
+  reelDraftId?: string | null;
+  filmSequenceId?: string | null;
+  isStarterPreset: boolean;
+  schemaVersion: number;
+  nodeCount: number;
+  edgeCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PipelineGraphDetail {
+  id: string;
+  projectId: string;
+  name: string;
+  description?: string | null;
+  scope: PipelineScope;
+  sceneBoardId?: string | null;
+  materialKitId?: string | null;
+  reelDraftId?: string | null;
+  filmSequenceId?: string | null;
+  isStarterPreset: boolean;
+  schemaVersion: number;
+  graph: PipelineGraphJson;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CreatePipelineRequest {
+  name: string;
+  description?: string | null;
+  scope?: PipelineScope;
+  projectId?: string | null;
+  sceneBoardId?: string | null;
+  materialKitId?: string | null;
+  reelDraftId?: string | null;
+  filmSequenceId?: string | null;
+  isStarterPreset?: boolean;
+  graph?: PipelineGraphJson | null;
+}
+
+export interface UpdatePipelineRequest {
+  name: string;
+  description?: string | null;
+  scope?: PipelineScope | null;
+  sceneBoardId?: string | null;
+  materialKitId?: string | null;
+  reelDraftId?: string | null;
+  filmSequenceId?: string | null;
+  graph?: PipelineGraphJson | null;
+}
+
+export interface ImportPipelineRequest {
+  name: string;
+  description?: string | null;
+  scope?: PipelineScope;
+  projectId?: string | null;
+  sceneBoardId?: string | null;
+  materialKitId?: string | null;
+  graph?: PipelineGraphJson | null;
+}
+
+export interface PipelineExportDto {
+  format: string;
+  schemaVersion: number;
+  name: string;
+  description?: string | null;
+  scope: PipelineScope;
+  exportedAt: string;
+  graph: PipelineGraphJson;
+}
+
+export interface PipelineStarterDto {
+  key: string;
+  name: string;
+  description: string;
+  scope: PipelineScope;
+  graph: PipelineGraphJson;
+}
+
+export interface StartPipelineRunRequest {
+  mode?: PipelineRunMode;
+  targetNodeId?: string | null;
+  bypassCache?: boolean;
+}
+
+export interface ResumePipelineRunRequest {
+  retryFailedQueueJobs?: boolean;
+  bypassCacheFromNode?: boolean;
+}
+
+export interface PipelineNodeRunDto {
+  id: string;
+  nodeId: string;
+  nodeType: string;
+  templateId?: string | null;
+  templateSha256?: string | null;
+  inputHash: string;
+  status: PipelineNodeStatus;
+  jobId?: string | null;
+  outputAssetId?: string | null;
+  outputClipId?: string | null;
+  previewUrl?: string | null;
+  progressPct: number;
+  errorMessage?: string | null;
+  startedAt?: string | null;
+  completedAt?: string | null;
+}
+
+export interface PipelineRunSummaryDto {
+  id: string;
+  pipelineGraphId: string;
+  projectId: string;
+  batchId?: string | null;
+  mode: PipelineRunMode;
+  targetNodeId?: string | null;
+  status: PipelineRunStatus;
+  errorSummary?: string | null;
+  startedAt: string;
+  completedAt?: string | null;
+  createdAt: string;
+}
+
+export interface PipelineRunDto {
+  id: string;
+  pipelineGraphId: string;
+  projectId: string;
+  batchId?: string | null;
+  mode: PipelineRunMode;
+  targetNodeId?: string | null;
+  status: PipelineRunStatus;
+  graphSnapshot: PipelineGraphJson;
+  errorSummary?: string | null;
+  startedAt: string;
+  completedAt?: string | null;
+  createdAt: string;
+  nodeRuns: PipelineNodeRunDto[];
+}
+
+export interface PipelineRunChangedEvent {
+  seq: number;
+  runId: string;
+  pipelineGraphId: string;
+  status: PipelineRunStatus;
+  errorSummary?: string | null;
+}
+
+export interface PipelineNodeChangedEvent {
+  seq: number;
+  runId: string;
+  nodeId: string;
+  status: PipelineNodeStatus;
+  progressPct?: number | null;
+  jobId?: string | null;
+  outputAssetId?: string | null;
+  outputClipId?: string | null;
+  previewUrl?: string | null;
+  error?: string | null;
 }

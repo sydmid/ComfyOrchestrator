@@ -148,6 +148,13 @@ export function formatTimecodeMs(ms: number): string {
                 (click)="useInTemplate.emit(a)">
                 ⚡ Use in Template
               </button>
+              <button
+                type="button"
+                class="btn"
+                data-testid="preview-open-node-editor-btn"
+                (click)="openInNodeEditor.emit(a)">
+                ◆ Open in Node Editor
+              </button>
             </div>
             <button
               type="button"
@@ -218,6 +225,7 @@ export class LibraryPreviewModalComponent {
   readonly closed = output<void>();
   readonly captureFrame = output<{ asset: Asset; atMs: number }>();
   readonly useInTemplate = output<Asset>();
+  readonly openInNodeEditor = output<Asset>();
   readonly deleteAsset = output<Asset>();
   readonly viewCaptured = output<Asset>();
 

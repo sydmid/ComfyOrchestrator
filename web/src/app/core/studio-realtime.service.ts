@@ -1,7 +1,14 @@
 import { Injectable, inject, signal } from '@angular/core';
 import * as signalR from '@microsoft/signalr';
 import { Subject } from 'rxjs';
-import { JobProgressEvent, QueuePauseDetails, ServerStatus, StudioAlertEvent } from './models';
+import {
+  JobProgressEvent,
+  PipelineNodeChangedEvent,
+  PipelineRunChangedEvent,
+  QueuePauseDetails,
+  ServerStatus,
+  StudioAlertEvent,
+} from './models';
 import { StudioApiService } from './studio-api.service';
 
 @Injectable({ providedIn: 'root' })
@@ -20,12 +27,15 @@ export class StudioRealtimeService {
   readonly hubConnected = signal(false);
 
   readonly queueDirty$ = new Subject<void>();
+  readonly jobProgress$ = new Subject<JobProgressEvent>();
   readonly clipReady$ = new Subject<{ clipId: string; jobId: string; sceneBoardId?: string | null; shotCode?: string | null; mediaType?: string | null }>();
   readonly reelAssembled$ = new Subject<{ reelId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
   readonly reelFailed$ = new Subject<{ reelId: string; error: string }>();
   readonly clipUpscaled$ = new Subject<{ clipId: string; upscaleStatus: string; upscaledWidth?: number; upscaledHeight?: number }>();
   readonly sequenceAssembled$ = new Subject<{ sequenceId: string; status: string; actualDurationSec?: number; videoUrl?: string }>();
   readonly sequenceFailed$ = new Subject<{ sequenceId: string; error: string }>();
+  readonly pipelineRunChanged$ = new Subject<PipelineRunChangedEvent>();
+  readonly pipelineNodeChanged$ = new Subject<PipelineNodeChangedEvent>();
 
   start(): void {
     if (this.connection) return;
@@ -80,6 +90,7 @@ export class StudioRealtimeService {
     this.connection.on('JobProgress', (ev: JobProgressEvent) => {
       this.trackSeq(ev.seq);
       this.progressByJob.update(map => ({ ...map, [ev.jobId]: ev }));
+      this.jobProgress$.next(ev);
     });
 
     this.connection.on('QueueReordered', (ev: { seq: number }) => {
@@ -126,6 +137,16 @@ export class StudioRealtimeService {
     this.connection.on('FilmSequenceAssemblyFailed', (ev: { seq: number; sequenceId: string; error: string }) => {
       this.trackSeq(ev.seq);
       this.sequenceFailed$.next({ sequenceId: ev.sequenceId, error: ev.error });
+    });
+
+    this.connection.on('PipelineRunChanged', (ev: PipelineRunChangedEvent) => {
+      this.trackSeq(ev.seq);
+      this.pipelineRunChanged$.next(ev);
+    });
+
+    this.connection.on('PipelineNodeChanged', (ev: PipelineNodeChangedEvent) => {
+      this.trackSeq(ev.seq);
+      this.pipelineNodeChanged$.next(ev);
     });
 
     this.connection.onreconnected(() => {

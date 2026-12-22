@@ -6,12 +6,23 @@ import {
   CheckServerTemplateResponse,
   ClipPageResponse,
   ClipsResponse,
+  CreatePipelineRequest,
   FilmSequenceDetail,
   FilmSequenceProfile,
   FilmSequenceSummary,
+  ImportPipelineRequest,
   LookbookSubject,
   MaterialKit,
   OutputClip,
+  PipelineExportDto,
+  PipelineGraphDetail,
+  PipelineGraphJson,
+  PipelineGraphSummary,
+  PipelineRunDto,
+  PipelineRunSummaryDto,
+  PipelineScope,
+  PipelineStarterDto,
+  PipelineValidationResult,
   PresetExportDto,
   PromptPreset,
   QueueJob,
@@ -20,6 +31,7 @@ import {
   ReelDraftDetail,
   ReelDraftSummary,
   ReelRecipe,
+  ResumePipelineRunRequest,
   RetriedJobPair,
   RetryFailedJobsRequest,
   RetryFailedJobsResponse,
@@ -31,9 +43,11 @@ import {
   SetTemplateActiveResponse,
   ShotArchetype,
   SmokeTestTemplateResponse,
+  StartPipelineRunRequest,
   TaxonomyItemDto,
   TaxonomyPackDto,
   TemplateDetail,
+  UpdatePipelineRequest,
   UpsertTaxonomyItemRequest,
   WorkflowTemplate,
 } from './models';
@@ -114,6 +128,10 @@ export class StudioApiService {
     if (mediaType) params = params.set('mediaType', mediaType);
     if (q) params = params.set('q', q);
     return this.http.get<{ items: Asset[]; nextCursor?: string }>('/api/assets', { params });
+  }
+
+  getAsset(id: string): Observable<Asset> {
+    return this.http.get<Asset>(`/api/assets/${id}`);
   }
 
   uploadAsset(
@@ -782,5 +800,70 @@ export class StudioApiService {
       items,
       overwriteExisting,
     });
+  }
+
+  // Pipelines / Node Editor (14 routes)
+  getPipelineStarters(scope?: PipelineScope): Observable<PipelineStarterDto[]> {
+    const params = scope ? new HttpParams().set('scope', scope) : undefined;
+    return this.http.get<PipelineStarterDto[]>('/api/pipelines/starters', { params });
+  }
+
+  getPipelines(opts?: { scope?: PipelineScope; sceneBoardId?: string; materialKitId?: string }): Observable<PipelineGraphSummary[]> {
+    let params = new HttpParams();
+    if (opts?.scope) params = params.set('scope', opts.scope);
+    if (opts?.sceneBoardId) params = params.set('sceneBoardId', opts.sceneBoardId);
+    if (opts?.materialKitId) params = params.set('materialKitId', opts.materialKitId);
+    return this.http.get<PipelineGraphSummary[]>('/api/pipelines', { params });
+  }
+
+  getPipeline(id: string): Observable<PipelineGraphDetail> {
+    return this.http.get<PipelineGraphDetail>(`/api/pipelines/${id}`);
+  }
+
+  createPipeline(body: CreatePipelineRequest): Observable<PipelineGraphDetail> {
+    return this.http.post<PipelineGraphDetail>('/api/pipelines', body);
+  }
+
+  updatePipeline(id: string, body: UpdatePipelineRequest): Observable<PipelineGraphDetail> {
+    return this.http.put<PipelineGraphDetail>(`/api/pipelines/${id}`, body);
+  }
+
+  deletePipeline(id: string): Observable<void> {
+    return this.http.delete<void>(`/api/pipelines/${id}`);
+  }
+
+  exportPipeline(id: string): Observable<PipelineExportDto> {
+    return this.http.get<PipelineExportDto>(`/api/pipelines/${id}/export.json`);
+  }
+
+  importPipeline(body: ImportPipelineRequest): Observable<PipelineGraphDetail> {
+    return this.http.post<PipelineGraphDetail>('/api/pipelines/import', body);
+  }
+
+  validatePipeline(id: string, graphOverride?: PipelineGraphJson | null): Observable<PipelineValidationResult> {
+    return this.http.post<PipelineValidationResult>(`/api/pipelines/${id}/validate`, graphOverride ?? null);
+  }
+
+  startPipelineRun(id: string, body?: StartPipelineRunRequest): Observable<PipelineRunDto> {
+    return this.http.post<PipelineRunDto>(`/api/pipelines/${id}/run`, body ?? { mode: 'Full' });
+  }
+
+  getPipelineRuns(id: string): Observable<PipelineRunSummaryDto[]> {
+    return this.http.get<PipelineRunSummaryDto[]>(`/api/pipelines/${id}/runs`);
+  }
+
+  getPipelineRun(runId: string): Observable<PipelineRunDto> {
+    return this.http.get<PipelineRunDto>(`/api/pipeline-runs/${runId}`);
+  }
+
+  cancelPipelineRun(runId: string): Observable<PipelineRunDto> {
+    return this.http.post<PipelineRunDto>(`/api/pipeline-runs/${runId}/cancel`, {});
+  }
+
+  resumePipelineRunFrom(runId: string, nodeId: string, body?: ResumePipelineRunRequest): Observable<PipelineRunDto> {
+    return this.http.post<PipelineRunDto>(
+      `/api/pipeline-runs/${runId}/resume-from/${encodeURIComponent(nodeId)}`,
+      body ?? { retryFailedQueueJobs: true, bypassCacheFromNode: true },
+    );
   }
 }

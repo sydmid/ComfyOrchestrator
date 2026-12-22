@@ -36,6 +36,7 @@ import { TemplatePickerModalComponent } from './template-picker-modal.component'
           <span>Saved frame <strong>{{ cap.originalFileName }}</strong> to Library</span>
           <div class="banner-actions">
             <button type="button" class="btn sm" data-testid="capture-view-image-btn" (click)="openPreview(cap)">View Image</button>
+            <button type="button" class="btn sm" (click)="openInNodeEditor(cap)">Node Editor →</button>
             <button type="button" class="btn sm primary" data-testid="capture-use-template-btn" (click)="openTemplatePicker(cap)">Use in Template →</button>
             <button type="button" class="btn sm" (click)="capturedBanner.set(null)" aria-label="Dismiss">✕</button>
           </div>
@@ -79,6 +80,13 @@ import { TemplatePickerModalComponent } from './template-picker-modal.component'
                 </button>
                 <button
                   type="button"
+                  class="btn sm"
+                  [attr.data-testid]="'library-open-node-editor-' + a.id"
+                  (click)="$event.stopPropagation(); openInNodeEditor(a)">
+                  Node Editor
+                </button>
+                <button
+                  type="button"
                   class="btn sm danger"
                   (click)="$event.stopPropagation(); remove(a.id)">
                   Delete
@@ -97,6 +105,7 @@ import { TemplatePickerModalComponent } from './template-picker-modal.component'
         (captureFrame)="onCaptureFrame($event)"
         (viewCaptured)="openPreview($event)"
         (useInTemplate)="openTemplatePicker($event)"
+        (openInNodeEditor)="openInNodeEditor($event)"
         (deleteAsset)="remove($event.id)">
       </app-library-preview-modal>
 
@@ -183,6 +192,11 @@ export class LibraryPage implements OnInit, OnDestroy {
 
   openPreview(asset: Asset): void {
     this.previewAsset.set(asset);
+  }
+
+  openInNodeEditor(asset: Asset): void {
+    this.previewAsset.set(null);
+    this.router.navigate(['/node-editor'], { queryParams: { sourceAssetId: asset.id } });
   }
 
   openTemplatePicker(asset: Asset): void {

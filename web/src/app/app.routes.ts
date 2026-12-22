@@ -11,6 +11,8 @@ export const routes: Routes = [
     loadComponent: () => import('./pages/gallery/gallery.page').then(m => m.GalleryPage),
   },
   { path: 'library', loadComponent: () => import('./pages/library/library.page').then(m => m.LibraryPage) },
+  { path: 'node-editor', loadComponent: () => import('./pages/node-editor/node-editor.page').then(m => m.NodeEditorPage) },
+  { path: 'node-editor/:id', loadComponent: () => import('./pages/node-editor/node-editor.page').then(m => m.NodeEditorPage) },
   { path: 'templates', loadComponent: () => import('./pages/templates/templates.page').then(m => m.TemplatesPage) },
   { path: 'taxonomies', loadComponent: () => import('./pages/taxonomies/taxonomies.page').then(m => m.TaxonomiesPage) },
   { path: 'material-kits', loadComponent: () => import('./pages/material-kits/material-kits.page').then(m => m.MaterialKitsPage) },

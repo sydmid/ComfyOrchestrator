@@ -68,6 +68,7 @@ type WorkspaceKey = 'studio' | 'reels' | 'film';
               @if (activeWorkspace() === 'studio') {
                 <a routerLink="/compose" routerLinkActive="active" (click)="closeMobileNav()">Compose</a>
                 <a routerLink="/library" routerLinkActive="active" (click)="closeMobileNav()">Library</a>
+                <a routerLink="/node-editor" routerLinkActive="active" (click)="closeMobileNav()">Pipelines</a>
                 <a routerLink="/templates" routerLinkActive="active" (click)="closeMobileNav()">Templates</a>
                 <a routerLink="/taxonomies" routerLinkActive="active" (click)="closeMobileNav()">Taxonomies</a>
               } @else if (activeWorkspace() === 'reels') {
@@ -369,11 +370,24 @@ export class App implements OnInit, OnDestroy {
   }
 
   private syncWorkspaceFromUrl(url: string): void {
-    if (url.startsWith('/material-kits') || url.startsWith('/reels')) {
+    const [path, query = ''] = url.split('?');
+    if (path.startsWith('/node-editor')) {
+      const scope = new URLSearchParams(query).get('scope')?.toLowerCase();
+      if (scope === 'film') {
+        this.activeWorkspace.set('film');
+      } else if (scope === 'reels') {
+        this.activeWorkspace.set('reels');
+      } else {
+        this.activeWorkspace.set('studio');
+      }
+      return;
+    }
+
+    if (path.startsWith('/material-kits') || path.startsWith('/reels')) {
       this.activeWorkspace.set('reels');
-    } else if (url.startsWith('/scene-boards') || url.startsWith('/sequences')) {
+    } else if (path.startsWith('/scene-boards') || path.startsWith('/sequences')) {
       this.activeWorkspace.set('film');
-    } else if (url.startsWith('/compose') || url.startsWith('/library') || url.startsWith('/templates') || url.startsWith('/taxonomies')) {
+    } else if (path.startsWith('/compose') || path.startsWith('/library') || path.startsWith('/templates') || path.startsWith('/taxonomies')) {
       this.activeWorkspace.set('studio');
     }
   }

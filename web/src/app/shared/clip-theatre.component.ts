@@ -142,6 +142,9 @@ import { ClipAbCompareComponent } from './clip-ab-compare.component';
               @if (promotedAssetId(); as aid) {
                 <button type="button" class="btn sm" (click)="useFrameInCompose(aid, clip)">Use in Compose →</button>
               }
+              <button type="button" class="btn sm" data-testid="theatre-open-node-editor-btn" (click)="openInNodeEditor(clip)">
+                ◆ Open in Node Editor
+              </button>
             </div>
 
             @if (sequences().length > 0) {
@@ -567,6 +570,13 @@ export class ClipTheatreComponent {
         shotCode: clip.shotCode || undefined,
         lookbookSubjectId: clip.lookbookSubjectId || undefined,
       },
+    });
+  }
+
+  openInNodeEditor(clip: OutputClip): void {
+    this.closeTheatre();
+    this.router.navigate(['/node-editor'], {
+      queryParams: { sourceClipId: clip.id },
     });
   }
 
