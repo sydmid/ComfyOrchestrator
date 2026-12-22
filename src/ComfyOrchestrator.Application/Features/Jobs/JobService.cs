@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Queue;
@@ -21,7 +22,7 @@ public sealed class JobService(
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
     IOptions<QueueOptions> queueOpts,
-    IOptions<StorageOptions> storageOptions,
+    IBlobStorage blobStorage,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
@@ -200,7 +201,7 @@ public sealed class JobService(
             await bus.PublishJobChangedAsync(new JobChangedEvent(
                 bus.NextSeq(), job.Id, job.BatchId, job.State.ToString(), job.AttemptCount, null, null, job.QueueOrder), ct);
             if (job.SourceClipIdForUpscale is Guid clipId)
-                await UpscaleCancellationHelper.ResetCancelledUpscaleAsync(db, bus, Path.GetFullPath(storageOptions.Value.MediaRoot), clipId, ct);
+                await UpscaleCancellationHelper.ResetCancelledUpscaleAsync(db, bus, blobStorage, clipId, ct);
         }
         else
         {

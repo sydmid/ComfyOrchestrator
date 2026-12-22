@@ -1,4 +1,5 @@
 using ComfyOrchestrator.Api.Common;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Features.Clips;
 
 namespace ComfyOrchestrator.Api.Features.Clips;
@@ -64,17 +65,29 @@ public static class ClipEndpoints
         group.MapDelete("/{id:guid}", async (Guid id, ClipService svc, CancellationToken ct) =>
             (await svc.DeleteAsync(id, ct)).ToHttpResult());
 
-        group.MapGet("/{id:guid}/video", async (Guid id, ClipService svc, CancellationToken ct) =>
-            (await svc.GetMediaFileAsync(id, ct)).ToHttpResult(f =>
-                Results.File(f.AbsolutePath, f.ContentType, enableRangeProcessing: f.EnableRangeProcessing)));
+        group.MapGet("/{id:guid}/video", async (Guid id, ClipService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetMediaFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value!.ToBlobResultAsync(http, blobStorage, ct: ct)
+                : res.ToHttpResult();
+        });
 
-        group.MapGet("/{id:guid}/media", async (Guid id, ClipService svc, CancellationToken ct) =>
-            (await svc.GetMediaFileAsync(id, ct)).ToHttpResult(f =>
-                Results.File(f.AbsolutePath, f.ContentType, enableRangeProcessing: f.EnableRangeProcessing)));
+        group.MapGet("/{id:guid}/media", async (Guid id, ClipService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetMediaFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value!.ToBlobResultAsync(http, blobStorage, ct: ct)
+                : res.ToHttpResult();
+        });
 
-        group.MapGet("/{id:guid}/poster", async (Guid id, ClipService svc, CancellationToken ct) =>
-            (await svc.GetPosterFileAsync(id, ct)).ToHttpResult(f =>
-                Results.File(f.AbsolutePath, f.ContentType)));
+        group.MapGet("/{id:guid}/poster", async (Guid id, ClipService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetPosterFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value!.ToBlobResultAsync(http, blobStorage, ct: ct)
+                : res.ToHttpResult();
+        });
 
         group.MapGet("/{id:guid}/provenance", async (Guid id, ClipService svc, CancellationToken ct) =>
             (await svc.GetProvenanceAsync(id, ct)).ToHttpResult());

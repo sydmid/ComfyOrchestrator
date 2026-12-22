@@ -1,4 +1,5 @@
 using ComfyOrchestrator.Api.Common;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Features.Reels;
 
 namespace ComfyOrchestrator.Api.Features.Reels;
@@ -42,9 +43,13 @@ public static class ReelEndpoints
         group.MapPost("/{id:guid}/assemble", async (Guid id, AssembleReelRequest? req, ReelService svc, CancellationToken ct) =>
             (await svc.AssembleAsync(id, req, ct)).ToHttpResult());
 
-        group.MapGet("/{id:guid}/video", async (Guid id, ReelService svc, CancellationToken ct) =>
-            (await svc.GetVideoFileAsync(id, ct)).ToHttpResult(res =>
-                Results.File(res.File.AbsolutePath, res.File.ContentType, fileDownloadName: res.DownloadName, enableRangeProcessing: res.File.EnableRangeProcessing)));
+        group.MapGet("/{id:guid}/video", async (Guid id, ReelService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetVideoFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value.File.ToBlobResultAsync(http, blobStorage, fileDownloadName: res.Value.DownloadName, ct: ct)
+                : res.ToHttpResult();
+        });
 
         group.MapGet("/{id:guid}/cue-sheet", async (Guid id, ReelService svc, CancellationToken ct) =>
             (await svc.GetCueSheetAsync(id, ct)).ToHttpResult());

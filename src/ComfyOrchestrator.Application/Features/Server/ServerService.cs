@@ -3,9 +3,8 @@ using ComfyOrchestrator.Application.Abstractions.Comfy;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Server;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Common;
-using ComfyOrchestrator.Application.Options;
-using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Application.Features.Server;
 
@@ -13,15 +12,15 @@ public sealed class ServerService(
     IStudioDbContext db,
     IServerStatusMonitor monitor,
     IComfyGateway comfy,
-    IOptions<StorageOptions> storage)
+    IBlobStorage blobStorage)
 {
     private static readonly JsonSerializerOptions WebJson = new(JsonSerializerDefaults.Web);
 
     public async Task<Result<ReadyzDto>> CheckReadyAsync(CancellationToken ct = default)
     {
         var canConnect = await db.Database.CanConnectAsync(ct);
-        var rootExists = Directory.Exists(storage.Value.MediaRoot);
-        return canConnect && rootExists
+        var storageReady = await blobStorage.CheckHealthAsync(ct);
+        return canConnect && storageReady
             ? Result<ReadyzDto>.Ok(new ReadyzDto("ready", true, true))
             : Result<ReadyzDto>.Unavailable("Service not ready.");
     }

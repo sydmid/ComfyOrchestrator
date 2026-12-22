@@ -125,8 +125,13 @@ export interface Asset {
   width?: number;
   height?: number;
   durationMs?: number;
+  fps?: number;
+  hasAudio?: boolean;
+  audioChannels?: number;
   origin: string;
   derivedFromClipId?: string;
+  derivedFromAssetId?: string;
+  derivedAtMs?: number;
   label?: string;
   materialKitId?: string | null;
   suggestedArchetype?: ShotArchetype | null;

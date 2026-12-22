@@ -38,8 +38,10 @@ builder.Host.UseSerilog((ctx, lc) =>
 
     if (!ctx.HostingEnvironment.IsEnvironment("Testing"))
     {
-        var mediaRoot = ctx.Configuration["Storage:MediaRoot"] ?? "./.data";
-        var logPath = Path.Combine(Path.GetFullPath(mediaRoot), "logs", "studio-.log");
+        var localCacheRoot = ctx.Configuration["Storage:LocalCacheRoot"];
+        if (string.IsNullOrWhiteSpace(localCacheRoot))
+            localCacheRoot = ctx.Configuration["Storage:MediaRoot"] ?? "./.data";
+        var logPath = Path.Combine(Path.GetFullPath(localCacheRoot), "logs", "studio-.log");
         lc.WriteTo.File(logPath, rollingInterval: RollingInterval.Day, retainedFileCountLimit: 14);
     }
 });
@@ -109,36 +111,55 @@ if (app.Environment.IsEnvironment("Testing"))
 {
     app.MapPost("/api/__test/reset", async (StudioDbContext db, StorageInitializer init, CancellationToken ct) =>
     {
-        await db.Database.ExecuteSqlRawAsync("""
-            PRAGMA foreign_keys = OFF;
-            DELETE FROM ReelSlots;
-            DELETE FROM ReelDrafts;
-            DELETE FROM ReelRecipes;
-            DELETE FROM FilmSequenceShots;
-            DELETE FROM FilmSequences;
-            DELETE FROM PromptPresets;
-            DELETE FROM TaxonomyItems;
-            DELETE FROM CollectionClips;
-            DELETE FROM ClipTags;
-            DELETE FROM AssetTags;
-            DELETE FROM OutputClips;
-            DELETE FROM JobRuns;
-            DELETE FROM JobAssets;
-            DELETE FROM Jobs;
-            DELETE FROM Batches;
-            DELETE FROM AssetRemoteCopies;
-            DELETE FROM Assets;
-            DELETE FROM LookbookSubjects;
-            DELETE FROM SceneBoards;
-            DELETE FROM MaterialKits;
-            DELETE FROM WorkflowTemplates;
-            DELETE FROM Collections;
-            DELETE FROM Tags;
-            DELETE FROM Projects;
-            DELETE FROM Settings;
-            DELETE FROM ConnectionEvents;
-            PRAGMA foreign_keys = ON;
-            """, ct);
+        if (db.Database.IsSqlite())
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                PRAGMA foreign_keys = OFF;
+                DELETE FROM ReelSlots;
+                DELETE FROM ReelDrafts;
+                DELETE FROM ReelRecipes;
+                DELETE FROM FilmSequenceShots;
+                DELETE FROM FilmSequences;
+                DELETE FROM PromptPresets;
+                DELETE FROM TaxonomyItems;
+                DELETE FROM CollectionClips;
+                DELETE FROM ClipTags;
+                DELETE FROM AssetTags;
+                DELETE FROM OutputClips;
+                DELETE FROM JobRuns;
+                DELETE FROM JobAssets;
+                DELETE FROM Jobs;
+                DELETE FROM Batches;
+                DELETE FROM AssetRemoteCopies;
+                DELETE FROM Assets;
+                DELETE FROM LookbookSubjects;
+                DELETE FROM SceneBoards;
+                DELETE FROM MaterialKits;
+                DELETE FROM WorkflowTemplates;
+                DELETE FROM Collections;
+                DELETE FROM Tags;
+                DELETE FROM Projects;
+                DELETE FROM Settings;
+                DELETE FROM ConnectionEvents;
+                PRAGMA foreign_keys = ON;
+                """, ct);
+        }
+        else
+        {
+            await db.Database.ExecuteSqlRawAsync("""
+                TRUNCATE TABLE
+                    "ReelSlots", "ReelDrafts", "ReelRecipes",
+                    "FilmSequenceShots", "FilmSequences",
+                    "PromptPresets", "TaxonomyItems",
+                    "CollectionClips", "ClipTags", "AssetTags",
+                    "OutputClips", "JobRuns", "JobAssets", "Jobs", "Batches",
+                    "AssetRemoteCopies", "Assets",
+                    "LookbookSubjects", "SceneBoards", "MaterialKits",
+                    "WorkflowTemplates", "Collections", "Tags",
+                    "Projects", "Settings", "ConnectionEvents"
+                RESTART IDENTITY CASCADE;
+                """, ct);
+        }
         init.EnsureDirectories();
         await init.InitializeDatabaseAsync(db, ct);
         return Results.Ok(new { reset = true });

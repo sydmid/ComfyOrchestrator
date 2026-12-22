@@ -368,6 +368,10 @@ export class StudioApiService {
     return this.http.post<Asset>(`/api/clips/${id}/extract-frame`, { atMs });
   }
 
+  captureAssetFrame(id: string, atMs: number): Observable<Asset> {
+    return this.http.post<Asset>(`/api/assets/${id}/capture-frame`, { atMs });
+  }
+
   promoteClipToAsset(id: string): Observable<Asset> {
     return this.http.post<Asset>(`/api/clips/${id}/promote-asset`, {});
   }

@@ -11,6 +11,7 @@ public enum AssetOrigin
 {
     Upload,
     ExtractedFromClip,
+    ExtractedFromAsset,
     Generated
 }
 

@@ -233,4 +233,56 @@ public sealed class GalleryAndTriageIntegrationTests : IAsyncLifetime
             c["tags"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldContain("dailies-select");
         }
     }
+
+    [Fact]
+    public async Task L1_CaptureAssetFrame_VideoReturns201_ClampsEof_AndRejectsNonVideo()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var mp4Path = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "..", "..", "..", "..", "fixtures", "sample.mp4"));
+        if (!File.Exists(mp4Path))
+            mp4Path = Path.GetFullPath(Path.Combine(Directory.GetCurrentDirectory(), "tests", "fixtures", "sample.mp4"));
+        File.Exists(mp4Path).ShouldBeTrue();
+
+        // 1. Upload video asset
+        using var form = new MultipartFormDataContent();
+        await using var fs = File.OpenRead(mp4Path);
+        var fileContent = new StreamContent(fs);
+        fileContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("video/mp4");
+        form.Add(fileContent, "file", "sc04_take2.mp4");
+
+        var uploadResp = await _http.PostAsync("/api/assets", form, ct);
+        uploadResp.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var videoAsset = await uploadResp.Content.ReadFromJsonAsync<JsonObject>(ct);
+        var videoId = Guid.Parse(videoAsset!["id"]!.GetValue<string>());
+        var durationMs = videoAsset["durationMs"]?.GetValue<int?>() ?? 1000;
+
+        // 2. Capture frame at valid timestamp -> 201 Created
+        var capResp = await _http.PostAsJsonAsync($"/api/assets/{videoId}/capture-frame", new { atMs = 200 }, ct);
+        capResp.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var captured = await capResp.Content.ReadFromJsonAsync<JsonObject>(ct);
+        captured!["mediaType"]!.GetValue<string>().ShouldBe("Image");
+        captured["origin"]!.GetValue<string>().ShouldBe("ExtractedFromAsset");
+        captured["derivedFromAssetId"]!.GetValue<string>().ShouldBe(videoId.ToString());
+        captured["derivedAtMs"]!.GetValue<int>().ShouldBe(200);
+        captured["originalFileName"]!.GetValue<string>().ShouldStartWith("sc04_take2_frame_");
+        captured["tags"]!.AsArray().Select(t => t!.GetValue<string>()).ShouldContain("frame-capture");
+
+        var capturedId = Guid.Parse(captured["id"]!.GetValue<string>());
+
+        // 3. Repeat capture at exact same timestamp -> idempotent SHA-256 dedup (no 500)
+        var dupResp = await _http.PostAsJsonAsync($"/api/assets/{videoId}/capture-frame", new { atMs = 200 }, ct);
+        dupResp.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var dup = await dupResp.Content.ReadFromJsonAsync<JsonObject>(ct);
+        Guid.Parse(dup!["id"]!.GetValue<string>()).ShouldBe(capturedId);
+
+        // 4. Capture past EOF -> clamps cleanly to <= durationMs - 120
+        var eofResp = await _http.PostAsJsonAsync($"/api/assets/{videoId}/capture-frame", new { atMs = durationMs + 5000 }, ct);
+        eofResp.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var eofCap = await eofResp.Content.ReadFromJsonAsync<JsonObject>(ct);
+        eofCap!["derivedAtMs"]!.GetValue<int>().ShouldBeLessThanOrEqualTo(Math.Max(0, durationMs - 120));
+
+        // 5. Capture on non-video (the captured PNG image) -> 400 BadRequest
+        var badResp = await _http.PostAsJsonAsync($"/api/assets/{capturedId}/capture-frame", new { atMs = 0 }, ct);
+        badResp.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+    }
 }

@@ -6,26 +6,23 @@ using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
-using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Application.Features.Assets;
 
 public sealed class AssetService(
     IStudioDbContext db,
     IMediaTool mediaTool,
-    IOptions<StorageOptions> storageOptions,
+    IBlobStorage blobStorage,
     IComfyGateway comfyGateway,
     IEnumerable<IAssetTransferStrategy> transferStrategies,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider,
     ILogger<AssetService> logger) : IAssetRemoteSyncService
 {
-    public string MediaRoot => Path.GetFullPath(storageOptions.Value.MediaRoot);
 
     public async Task<AssetDto> SaveUploadedAssetAsync(
         Stream content,
@@ -190,18 +187,18 @@ public sealed class AssetService(
     {
         var a = await db.Assets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
         if (a is null) return Result<StoredFileResponse>.NotFound("");
-        var abs = Path.Combine(MediaRoot, a.StoragePath);
-        if (!File.Exists(abs)) return Result<StoredFileResponse>.NotFound("");
-        return Result<StoredFileResponse>.Ok(new StoredFileResponse(abs, a.MimeType, EnableRangeProcessing: true));
+        var key = BlobKeys.Normalize(a.StoragePath);
+        if (!await blobStorage.ExistsAsync(key, ct)) return Result<StoredFileResponse>.NotFound("");
+        return Result<StoredFileResponse>.Ok(new StoredFileResponse(key, a.MimeType, EnableRangeProcessing: true, AbsolutePath: blobStorage.TryGetLocalPath(key)));
     }
 
     public async Task<Result<StoredFileResponse>> GetThumbFileAsync(Guid id, CancellationToken ct = default)
     {
         var a = await db.Assets.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
         if (a is null || string.IsNullOrEmpty(a.ThumbPath)) return Result<StoredFileResponse>.NotFound("");
-        var abs = Path.Combine(MediaRoot, a.ThumbPath);
-        if (!File.Exists(abs)) return Result<StoredFileResponse>.NotFound("");
-        return Result<StoredFileResponse>.Ok(new StoredFileResponse(abs, "image/jpeg"));
+        var key = BlobKeys.Normalize(a.ThumbPath);
+        if (!await blobStorage.ExistsAsync(key, ct)) return Result<StoredFileResponse>.NotFound("");
+        return Result<StoredFileResponse>.Ok(new StoredFileResponse(key, "image/jpeg", AbsolutePath: blobStorage.TryGetLocalPath(key)));
     }
 
     public async Task<Result<AssetDto>> CreateFromClipAsync(ExtractFrameRequest req, CancellationToken ct = default)
@@ -210,13 +207,14 @@ public sealed class AssetService(
             .FirstOrDefaultAsync(c => c.Id == req.ClipId && c.DeletedAt == null, ct);
         if (clip is null) return Result<AssetDto>.NotFound("Clip not found.");
 
-        var videoAbs = Path.Combine(MediaRoot, clip.StoragePath);
-        if (!File.Exists(videoAbs)) return Result<AssetDto>.NotFound("Clip video file missing.");
+        var clipKey = BlobKeys.Normalize(clip.StoragePath);
+        if (!await blobStorage.ExistsAsync(clipKey, ct)) return Result<AssetDto>.NotFound("Clip video file missing.");
 
-        var tmpPng = Path.Combine(MediaRoot, "tmp", $"{Guid.NewGuid():N}.png");
+        var tmpPng = blobStorage.CreateTempFilePath(".png");
         try
         {
-            await mediaTool.ExtractFrameAsync(videoAbs, Math.Max(0, req.AtMs), tmpPng, ct);
+            await using var videoLease = await blobStorage.MaterializeToTempFileAsync(clipKey, ct);
+            await mediaTool.ExtractFrameAsync(videoLease.FilePath, Math.Max(0, req.AtMs), tmpPng, ct);
             await using var fs = File.OpenRead(tmpPng);
             var asset = await SaveStreamAsync(
                 fs,
@@ -235,6 +233,91 @@ public sealed class AssetService(
         }
     }
 
+    public async Task<Result<AssetDto>> CaptureFrameFromAssetAsync(
+        Guid assetId,
+        CaptureAssetFrameRequest req,
+        CancellationToken ct = default)
+    {
+        var source = await db.Assets.AsNoTracking()
+            .FirstOrDefaultAsync(a => a.Id == assetId && a.DeletedAt == null, ct);
+        if (source is null) return Result<AssetDto>.NotFound("Asset not found.");
+        if (source.MediaType != MediaType.Video)
+            return Result<AssetDto>.Validation("Frame capture is only supported for Video assets.");
+
+        var sourceKey = BlobKeys.Normalize(source.StoragePath);
+        if (!await blobStorage.ExistsAsync(sourceKey, ct)) return Result<AssetDto>.NotFound("Asset video file missing.");
+
+        var clampedMs = Math.Max(0, req.AtMs);
+        if (source.DurationMs is > 0 && clampedMs >= source.DurationMs.Value - 120)
+            clampedMs = Math.Max(0, source.DurationMs.Value - 120);
+
+        var ts = TimeSpan.FromMilliseconds(clampedMs);
+        var rawStem = Path.GetFileNameWithoutExtension(source.OriginalFileName);
+        var safeStem = string.Concat(rawStem.Select(c => char.IsLetterOrDigit(c) || c is '-' or '_' ? c : '_')).Trim('_');
+        if (string.IsNullOrWhiteSpace(safeStem)) safeStem = "video";
+        var totalMinutes = (int)ts.TotalMinutes;
+        var fileName = $"{safeStem}_frame_{totalMinutes:D2}m{ts.Seconds:D2}s{ts.Milliseconds:D3}ms.png";
+
+        var tmpPng = blobStorage.CreateTempFilePath(".png");
+        try
+        {
+            await using var videoLease = await blobStorage.MaterializeToTempFileAsync(sourceKey, ct);
+            await mediaTool.ExtractFrameAsync(videoLease.FilePath, clampedMs, tmpPng, ct);
+            await using var fs = File.OpenRead(tmpPng);
+            var captured = await SaveStreamAsync(
+                fs,
+                fileName,
+                "image/png",
+                source.ProjectId,
+                AssetOrigin.ExtractedFromAsset,
+                derivedFromClipId: null,
+                derivedAtMs: clampedMs,
+                derivedFromAssetId: source.Id,
+                ct: ct);
+
+            // Propagate film context if not already set on a deduplicated row
+            if ((source.SceneBoardId.HasValue && !captured.SceneBoardId.HasValue) ||
+                (source.LookbookSubjectId.HasValue && !captured.LookbookSubjectId.HasValue) ||
+                (!string.IsNullOrWhiteSpace(source.ShotCode) && string.IsNullOrWhiteSpace(captured.ShotCode)))
+            {
+                await db.Assets
+                    .Where(x => x.Id == captured.Id)
+                    .ExecuteUpdateAsync(s => s
+                        .SetProperty(x => x.SceneBoardId, captured.SceneBoardId ?? source.SceneBoardId)
+                        .SetProperty(x => x.LookbookSubjectId, captured.LookbookSubjectId ?? source.LookbookSubjectId)
+                        .SetProperty(x => x.ShotCode, string.IsNullOrWhiteSpace(captured.ShotCode) ? source.ShotCode : captured.ShotCode), ct);
+                captured.SceneBoardId ??= source.SceneBoardId;
+                captured.LookbookSubjectId ??= source.LookbookSubjectId;
+                if (string.IsNullOrWhiteSpace(captured.ShotCode)) captured.ShotCode = source.ShotCode;
+            }
+
+            // Ensure 'frame-capture' tag exists
+            var fcTag = await db.Tags.FirstOrDefaultAsync(t => t.Name == "frame-capture", ct);
+            if (fcTag is null)
+            {
+                fcTag = new Tag { Id = Guid.CreateVersion7(), Name = "frame-capture" };
+                db.Tags.Add(fcTag);
+                await db.SaveChangesAsync(ct);
+            }
+            var hasTag = await db.AssetTags.AnyAsync(at => at.AssetId == captured.Id && at.TagId == fcTag.Id, ct);
+            if (!hasTag)
+            {
+                db.AssetTags.Add(new AssetTag { AssetId = captured.Id, TagId = fcTag.Id });
+                await db.SaveChangesAsync(ct);
+            }
+
+            var tags = await db.AssetTags
+                .Where(at => at.AssetId == captured.Id)
+                .Join(db.Tags, at => at.TagId, t => t.Id, (_, t) => t.Name)
+                .ToListAsync(ct);
+            return Result<AssetDto>.Ok(ToDto(captured, tags));
+        }
+        finally
+        {
+            TryDelete(tmpPng);
+        }
+    }
+
     public async Task<Asset> SaveStreamAsync(
         Stream content,
         string originalFileName,
@@ -243,11 +326,11 @@ public sealed class AssetService(
         AssetOrigin origin = AssetOrigin.Upload,
         Guid? derivedFromClipId = null,
         int? derivedAtMs = null,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Guid? derivedFromAssetId = null)
     {
-        var tmpDir = Path.Combine(MediaRoot, "tmp");
-        Directory.CreateDirectory(tmpDir);
-        var tmpPath = Path.Combine(tmpDir, $"{Guid.NewGuid():N}.part");
+        var tmpPath = blobStorage.CreateTempFilePath(".part");
+        string? tmpThumbPath = null;
 
         string sha256;
         long sizeBytes;
@@ -284,13 +367,8 @@ public sealed class AssetService(
             }
 
             var ext = NormalizeExt(originalFileName, mimeType);
-            var relDir = Path.Combine("assets", sha256[..2]);
-            var absDir = Path.Combine(MediaRoot, relDir);
-            Directory.CreateDirectory(absDir);
-
-            var relPath = Path.Combine(relDir, $"{sha256}{ext}").Replace('\\', '/');
-            var absPath = Path.Combine(MediaRoot, relPath);
-            File.Move(tmpPath, absPath, overwrite: true);
+            var relPath = BlobKeys.Combine("assets", sha256[..2], $"{sha256}{ext}");
+            await blobStorage.PutFileAsync(relPath, tmpPath, mimeType, ct);
 
             var mediaType = DetectMediaType(ext, mimeType);
             int? width = null, height = null, durationMs = null, audioChannels = null;
@@ -301,7 +379,7 @@ public sealed class AssetService(
 
             try
             {
-                var probe = await mediaTool.ProbeAsync(absPath, ct);
+                var probe = await mediaTool.ProbeAsync(tmpPath, ct);
                 width = probe.Width;
                 height = probe.Height;
                 durationMs = probe.DurationMs;
@@ -312,18 +390,19 @@ public sealed class AssetService(
 
                 if (mediaType == MediaType.Video || mediaType == MediaType.Image)
                 {
-                    var thumbRel = Path.Combine("assets", sha256[..2], $"{sha256}_thumb.jpg").Replace('\\', '/');
-                    var thumbAbs = Path.Combine(MediaRoot, thumbRel);
+                    var thumbRel = BlobKeys.Combine("assets", sha256[..2], $"{sha256}_thumb.jpg");
+                    tmpThumbPath = blobStorage.CreateTempFilePath(".jpg");
                     if (mediaType == MediaType.Video)
-                        await mediaTool.ExtractPosterAsync(absPath, 0, thumbAbs, ct);
+                        await mediaTool.ExtractPosterAsync(tmpPath, 0, tmpThumbPath, ct);
                     else
-                        await mediaTool.ExtractImageThumbAsync(absPath, thumbAbs, ct);
+                        await mediaTool.ExtractImageThumbAsync(tmpPath, tmpThumbPath, ct);
+                    await blobStorage.PutFileAsync(thumbRel, tmpThumbPath, "image/jpeg", ct);
                     thumbRelPath = thumbRel;
                 }
             }
             catch (Exception ex)
             {
-                logger.LogWarning(ex, "Media probe/thumb generation failed for {Path}; saving asset anyway.", absPath);
+                logger.LogWarning(ex, "Media probe/thumb generation failed for {Key}; saving asset anyway.", relPath);
             }
 
             var asset = new Asset
@@ -346,6 +425,7 @@ public sealed class AssetService(
                 ThumbPath = thumbRelPath,
                 Origin = origin,
                 DerivedFromClipId = derivedFromClipId,
+                DerivedFromAssetId = derivedFromAssetId,
                 DerivedAtMs = derivedAtMs,
                 CreatedAt = timeProvider.GetUtcNow()
             };
@@ -357,6 +437,7 @@ public sealed class AssetService(
         finally
         {
             TryDelete(tmpPath);
+            if (tmpThumbPath is not null) TryDelete(tmpThumbPath);
         }
     }
 
@@ -371,13 +452,13 @@ public sealed class AssetService(
 
         var ext = Path.GetExtension(asset.StoragePath);
         var remoteName = $"{asset.Sha256[..16]}{ext}";
-        var localAbs = Path.Combine(MediaRoot, asset.StoragePath);
+        await using var lease = await blobStorage.MaterializeToTempFileAsync(BlobKeys.Normalize(asset.StoragePath), ct);
 
         var strategy = transferStrategies.FirstOrDefault(s =>
             s.Name.Equals(comfyGateway.AssetTransfer, StringComparison.OrdinalIgnoreCase))
             ?? transferStrategies.First(s => s.Name == "Http");
 
-        var uploaded = await strategy.TransferAsync(localAbs, remoteName, ct);
+        var uploaded = await strategy.TransferAsync(lease.FilePath, remoteName, ct);
 
         db.AssetRemoteCopies.Add(new AssetRemoteCopy
         {
@@ -414,6 +495,7 @@ public sealed class AssetService(
         a.AudioChannels,
         a.Origin.ToString(),
         a.DerivedFromClipId,
+        a.DerivedFromAssetId,
         a.DerivedAtMs,
         a.Label,
         a.MaterialKitId,

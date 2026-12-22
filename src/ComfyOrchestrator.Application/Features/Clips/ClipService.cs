@@ -6,6 +6,7 @@ using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Media;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
@@ -25,7 +26,7 @@ public sealed class ClipService(
     AssetService assetService,
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
-    IOptions<StorageOptions> storage,
+    IBlobStorage blobStorage,
     IOptions<QueueOptions> queueOpts,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
@@ -335,18 +336,18 @@ public sealed class ClipService(
     {
         var c = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
         if (c is null) return Result<StoredFileResponse>.NotFound("");
-        var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), c.StoragePath);
-        if (!File.Exists(abs)) return Result<StoredFileResponse>.NotFound("");
-        return Result<StoredFileResponse>.Ok(new StoredFileResponse(abs, ResolveMimeType(c), EnableRangeProcessing: true));
+        var key = BlobKeys.Normalize(c.StoragePath);
+        if (!await blobStorage.ExistsAsync(key, ct)) return Result<StoredFileResponse>.NotFound("");
+        return Result<StoredFileResponse>.Ok(new StoredFileResponse(key, ResolveMimeType(c), EnableRangeProcessing: true, AbsolutePath: blobStorage.TryGetLocalPath(key)));
     }
 
     public async Task<Result<StoredFileResponse>> GetPosterFileAsync(Guid id, CancellationToken ct = default)
     {
         var c = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(x => x.Id == id && x.DeletedAt == null, ct);
         if (c is null) return Result<StoredFileResponse>.NotFound("");
-        var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), c.PosterPath);
-        if (!File.Exists(abs)) return Result<StoredFileResponse>.NotFound("");
-        return Result<StoredFileResponse>.Ok(new StoredFileResponse(abs, "image/jpeg"));
+        var key = BlobKeys.Normalize(c.PosterPath);
+        if (!await blobStorage.ExistsAsync(key, ct)) return Result<StoredFileResponse>.NotFound("");
+        return Result<StoredFileResponse>.Ok(new StoredFileResponse(key, "image/jpeg", AbsolutePath: blobStorage.TryGetLocalPath(key)));
     }
 
     public async Task<Result<ClipProvenanceResponse>> GetProvenanceAsync(Guid id, CancellationToken ct = default)
@@ -464,15 +465,15 @@ public sealed class ClipService(
         if (clip.MediaType != MediaType.Video)
             return Result<AssetDto>.Validation("Frame extraction is only supported for video clips. Use /promote-asset for still images.");
 
-        var root = Path.GetFullPath(storage.Value.MediaRoot);
-        var videoAbs = Path.Combine(root, clip.StoragePath);
-        if (!File.Exists(videoAbs)) return Result<AssetDto>.NotFound("Video file missing.");
+        var clipKey = BlobKeys.Normalize(clip.StoragePath);
+        if (!await blobStorage.ExistsAsync(clipKey, ct)) return Result<AssetDto>.NotFound("Video file missing.");
 
         var atMs = Math.Max(0, req?.AtMs ?? 0);
-        var tmpPng = Path.Combine(root, "tmp", $"{Guid.NewGuid():N}.png");
+        var tmpPng = blobStorage.CreateTempFilePath(".png");
         try
         {
-            await mediaTool.ExtractFrameAsync(videoAbs, atMs, tmpPng, ct);
+            await using var videoLease = await blobStorage.MaterializeToTempFileAsync(clipKey, ct);
+            await mediaTool.ExtractFrameAsync(videoLease.FilePath, atMs, tmpPng, ct);
             await using var fs = File.OpenRead(tmpPng);
             var asset = await assetService.SaveStreamAsync(
                 fs,
@@ -496,17 +497,16 @@ public sealed class ClipService(
         var clip = await db.OutputClips.AsNoTracking().FirstOrDefaultAsync(c => c.Id == id && c.DeletedAt == null, ct);
         if (clip is null) return Result<AssetDto>.NotFound("");
 
-        var root = Path.GetFullPath(storage.Value.MediaRoot);
-        var abs = Path.Combine(root, clip.StoragePath);
-        if (!File.Exists(abs)) return Result<AssetDto>.NotFound("Clip media file missing.");
+        var clipKey = BlobKeys.Normalize(clip.StoragePath);
+        if (!await blobStorage.ExistsAsync(clipKey, ct)) return Result<AssetDto>.NotFound("Clip media file missing.");
 
         var mime = ResolveMimeType(clip);
         var ext = Path.GetExtension(clip.StoragePath);
         if (string.IsNullOrEmpty(ext)) ext = clip.MediaType == MediaType.Image ? ".png" : ".mp4";
 
-        await using var fs = File.OpenRead(abs);
+        await using var stream = await blobStorage.OpenReadAsync(clipKey, ct);
         var asset = await assetService.SaveStreamAsync(
-            fs,
+            stream,
             $"clip_{clip.Id:N}{ext}",
             mime,
             clip.ProjectId,

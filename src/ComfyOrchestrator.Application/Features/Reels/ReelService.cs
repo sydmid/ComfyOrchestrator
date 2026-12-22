@@ -3,6 +3,7 @@ using System.Text.Json.Nodes;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.MaterialKits;
@@ -22,7 +23,7 @@ public sealed class ReelService(
     ReelCueSheetGenerator cueGen,
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
-    IOptions<StorageOptions> storage,
+    IBlobStorage blobStorage,
     IOptions<QueueOptions> queueOpts,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
@@ -379,12 +380,11 @@ public sealed class ReelService(
 
             reel.Status = ReelDraftStatus.Draft;
             reel.ErrorMessage = null;
-            var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
             foreach (var rel in new[] { reel.OutputMp4Path, reel.CueSheetJsonPath, reel.ElevenLabsPromptPath })
             {
                 if (!string.IsNullOrWhiteSpace(rel))
                 {
-                    try { var abs = Path.Combine(mediaRoot, rel); if (File.Exists(abs)) File.Delete(abs); } catch { /* ignore */ }
+                    try { await blobStorage.DeleteAsync(BlobKeys.Normalize(rel), ct); } catch { /* ignore */ }
                 }
             }
             reel.OutputMp4Path = null;
@@ -407,11 +407,7 @@ public sealed class ReelService(
         db.ReelDrafts.Remove(reel);
         await db.SaveChangesAsync(ct);
 
-        var dir = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), "reels", id.ToString("N"));
-        if (Directory.Exists(dir))
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
-        }
+        await blobStorage.DeletePrefixAsync($"reels/{id:N}/", ct);
 
         return Result.Ok();
     }
@@ -614,11 +610,11 @@ public sealed class ReelService(
         if (reel is null || string.IsNullOrWhiteSpace(reel.OutputMp4Path))
             return Result<(StoredFileResponse, string)>.NotFound("");
 
-        var abs = Path.Combine(Path.GetFullPath(storage.Value.MediaRoot), reel.OutputMp4Path);
-        if (!File.Exists(abs)) return Result<(StoredFileResponse, string)>.NotFound("");
+        var key = BlobKeys.Normalize(reel.OutputMp4Path);
+        if (!await blobStorage.ExistsAsync(key, ct)) return Result<(StoredFileResponse, string)>.NotFound("");
 
         return Result<(StoredFileResponse, string)>.Ok((
-            new StoredFileResponse(abs, "video/mp4", EnableRangeProcessing: true),
+            new StoredFileResponse(key, "video/mp4", EnableRangeProcessing: true, AbsolutePath: blobStorage.TryGetLocalPath(key)),
             $"{reel.Id:N}_silent_reel.mp4"));
     }
 
@@ -628,14 +624,19 @@ public sealed class ReelService(
         if (reel is null || string.IsNullOrWhiteSpace(reel.CueSheetJsonPath) || string.IsNullOrWhiteSpace(reel.ElevenLabsPromptPath))
             return Result<ReelCueSheetResponse>.NotFound("");
 
-        var root = Path.GetFullPath(storage.Value.MediaRoot);
-        var jsonAbs = Path.Combine(root, reel.CueSheetJsonPath);
-        var mdAbs = Path.Combine(root, reel.ElevenLabsPromptPath);
-        if (!File.Exists(jsonAbs) || !File.Exists(mdAbs))
+        var jsonKey = BlobKeys.Normalize(reel.CueSheetJsonPath);
+        var mdKey = BlobKeys.Normalize(reel.ElevenLabsPromptPath);
+        if (!await blobStorage.ExistsAsync(jsonKey, ct) || !await blobStorage.ExistsAsync(mdKey, ct))
             return Result<ReelCueSheetResponse>.NotFound("");
 
-        var jsonNode = JsonNode.Parse(await File.ReadAllTextAsync(jsonAbs, ct));
-        var mdText = await File.ReadAllTextAsync(mdAbs, ct);
+        JsonNode? jsonNode;
+        await using (var js = await blobStorage.OpenReadAsync(jsonKey, ct))
+            jsonNode = await JsonNode.ParseAsync(js, cancellationToken: ct);
+
+        string mdText;
+        await using (var ms = await blobStorage.OpenReadAsync(mdKey, ct))
+        using (var sr = new StreamReader(ms, System.Text.Encoding.UTF8))
+            mdText = await sr.ReadToEndAsync(ct);
 
         return Result<ReelCueSheetResponse>.Ok(new ReelCueSheetResponse(jsonNode, mdText));
     }

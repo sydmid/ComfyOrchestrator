@@ -4,6 +4,7 @@ using System.Text.Json.Nodes;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.SequenceAssembly;
 using ComfyOrchestrator.Application.Features.Templates;
@@ -20,6 +21,7 @@ public sealed class FilmSequenceService(
     SequenceAssemblerService assembler,
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
+    IBlobStorage blobStorage,
     IOptions<StorageOptions> storageOptions,
     IOptions<QueueOptions> queueOpts,
     TimeProvider timeProvider)
@@ -253,8 +255,7 @@ public sealed class FilmSequenceService(
             {
                 try
                 {
-                    var abs = Path.Combine(Path.GetFullPath(storageOptions.Value.MediaRoot), seq.OutputMp4Path);
-                    if (File.Exists(abs)) File.Delete(abs);
+                    await blobStorage.DeleteAsync(BlobKeys.Normalize(seq.OutputMp4Path), ct);
                 }
                 catch { /* ignore */ }
             }
@@ -277,11 +278,7 @@ public sealed class FilmSequenceService(
         db.FilmSequences.Remove(seq);
         await db.SaveChangesAsync(ct);
 
-        var dir = Path.Combine(Path.GetFullPath(storageOptions.Value.MediaRoot), "sequences", id.ToString("N"));
-        if (Directory.Exists(dir))
-        {
-            try { Directory.Delete(dir, recursive: true); } catch { /* ignore */ }
-        }
+        await blobStorage.DeletePrefixAsync($"sequences/{id:N}/", ct);
 
         return Result.Ok();
     }
@@ -449,44 +446,59 @@ public sealed class FilmSequenceService(
             var preferUpscaled = req?.PreferUpscaled ?? seq.PreferUpscaled;
             var burnInSlate = req?.BurnInSlate ?? seq.BurnInSlate;
             var profile = SequenceOutputProfile.Resolve(seq.OutputProfile, seq.TargetFps);
-            var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
 
             var slotInputs = new List<SequenceSlotInput>(orderedShots.Count);
-            foreach (var shot in orderedShots)
+            var leases = new List<BlobScratchLease>(orderedShots.Count);
+            SequenceAssemblyResult assembly;
+            try
             {
-                var clip = shot.OutputClip
-                    ?? throw new InvalidOperationException($"Shot {shot.OrderIndex} is missing its OutputClip.");
+                foreach (var shot in orderedShots)
+                {
+                    var clip = shot.OutputClip
+                        ?? throw new InvalidOperationException($"Shot {shot.OrderIndex} is missing its OutputClip.");
 
-                var useUpscaled = preferUpscaled &&
-                    clip.MediaType == MediaType.Video &&
-                    clip.UpscaleStatus == ClipUpscaleStatus.Ready &&
-                    !string.IsNullOrWhiteSpace(clip.UpscaledFilePath) &&
-                    File.Exists(Path.Combine(mediaRoot, clip.UpscaledFilePath));
+                    var upscaledKey = !string.IsNullOrWhiteSpace(clip.UpscaledFilePath)
+                        ? BlobKeys.Normalize(clip.UpscaledFilePath)
+                        : null;
+                    var useUpscaled = preferUpscaled &&
+                        clip.MediaType == MediaType.Video &&
+                        clip.UpscaleStatus == ClipUpscaleStatus.Ready &&
+                        upscaledKey is not null &&
+                        await blobStorage.ExistsAsync(upscaledKey, ct);
 
-                var absPath = Path.Combine(mediaRoot, useUpscaled ? clip.UpscaledFilePath! : clip.StoragePath);
-                slotInputs.Add(new SequenceSlotInput(
-                    OrderIndex: shot.OrderIndex,
-                    AbsFilePath: absPath,
-                    MediaType: clip.MediaType,
-                    ClipDurationSec: clip.DurationMs / 1000.0,
-                    TrimStartSec: shot.TrimStartSec,
-                    TrimEndSec: shot.TrimEndSec,
-                    HoldDurationSec: shot.HoldDurationSec,
-                    ShotLabel: !string.IsNullOrWhiteSpace(shot.ShotCode) ? shot.ShotCode! : $"Shot {shot.OrderIndex + 1}",
-                    Seed: clip.Seed,
-                    TemplateKey: clip.TemplateKey));
+                    var chosenKey = useUpscaled ? upscaledKey! : BlobKeys.Normalize(clip.StoragePath);
+                    var lease = await blobStorage.MaterializeToTempFileAsync(chosenKey, ct);
+                    leases.Add(lease);
+
+                    slotInputs.Add(new SequenceSlotInput(
+                        OrderIndex: shot.OrderIndex,
+                        AbsFilePath: lease.FilePath,
+                        MediaType: clip.MediaType,
+                        ClipDurationSec: clip.DurationMs / 1000.0,
+                        TrimStartSec: shot.TrimStartSec,
+                        TrimEndSec: shot.TrimEndSec,
+                        HoldDurationSec: shot.HoldDurationSec,
+                        ShotLabel: !string.IsNullOrWhiteSpace(shot.ShotCode) ? shot.ShotCode! : $"Shot {shot.OrderIndex + 1}",
+                        Seed: clip.Seed,
+                        TemplateKey: clip.TemplateKey));
+                }
+
+                assembly = await assembler.AssembleAsync(
+                    new SequenceAssemblyRequest(
+                        OutputRelDir: $"sequences/{seq.Id:N}",
+                        OutputFileName: "animatic.mp4",
+                        OutputProfile: profile,
+                        ScaleMode: seq.ScaleMode,
+                        BurnInSlate: burnInSlate,
+                        StripAudio: true),
+                    slotInputs,
+                    ct);
             }
-
-            var assembly = await assembler.AssembleAsync(
-                new SequenceAssemblyRequest(
-                    OutputRelDir: $"sequences/{seq.Id:N}",
-                    OutputFileName: "animatic.mp4",
-                    OutputProfile: profile,
-                    ScaleMode: seq.ScaleMode,
-                    BurnInSlate: burnInSlate,
-                    StripAudio: true),
-                slotInputs,
-                ct);
+            finally
+            {
+                foreach (var lease in leases)
+                    await lease.DisposeAsync();
+            }
 
             seq.Status = FilmSequenceStatus.Ready;
             seq.OutputMp4Path = assembly.RelMp4Path;
@@ -521,11 +533,11 @@ public sealed class FilmSequenceService(
         if (seq is null || string.IsNullOrWhiteSpace(seq.OutputMp4Path))
             return Result<(StoredFileResponse, string)>.NotFound("");
 
-        var abs = Path.Combine(Path.GetFullPath(storageOptions.Value.MediaRoot), seq.OutputMp4Path);
-        if (!File.Exists(abs)) return Result<(StoredFileResponse, string)>.NotFound("");
+        var key = BlobKeys.Normalize(seq.OutputMp4Path);
+        if (!await blobStorage.ExistsAsync(key, ct)) return Result<(StoredFileResponse, string)>.NotFound("");
 
         return Result<(StoredFileResponse, string)>.Ok((
-            new StoredFileResponse(abs, "video/mp4", EnableRangeProcessing: true),
+            new StoredFileResponse(key, "video/mp4", EnableRangeProcessing: true, AbsolutePath: blobStorage.TryGetLocalPath(key)),
             $"{seq.Id:N}_animatic.mp4"));
     }
 

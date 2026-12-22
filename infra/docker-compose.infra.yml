@@ -1,0 +1,76 @@
+name: comfy-orchestrator-infra
+
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: comfy-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-comfy}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-comfy_orchestrator}
+      TZ: UTC
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - ${DATA_ROOT:-/data/comfy-orchestrator}/postgres:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-comfy} -d ${POSTGRES_DB:-comfy_orchestrator}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  seaweed-master:
+    image: chrislusf/seaweedfs:3.80
+    container_name: comfy-seaweed-master
+    restart: unless-stopped
+    command: "master -ip=seaweed-master -ip.bind=0.0.0.0 -port=9333 -mdir=/data -volumeSizeLimitMB=10240"
+    volumes:
+      - ${DATA_ROOT:-/data/comfy-orchestrator}/seaweedfs/master:/data
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9333/cluster/status >/dev/null 2>&1 || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  seaweed-volume:
+    image: chrislusf/seaweedfs:3.80
+    container_name: comfy-seaweed-volume
+    restart: unless-stopped
+    depends_on:
+      seaweed-master:
+        condition: service_healthy
+    command: "volume -mserver=seaweed-master:9333 -ip=seaweed-volume -ip.bind=0.0.0.0 -port=8080 -dir=/data -max=0"
+    volumes:
+      - ${DATA_ROOT:-/data/comfy-orchestrator}/seaweedfs/volume:/data
+
+  seaweed-filer:
+    image: chrislusf/seaweedfs:3.80
+    container_name: comfy-seaweed-filer
+    restart: unless-stopped
+    depends_on:
+      seaweed-master:
+        condition: service_healthy
+      seaweed-volume:
+        condition: service_started
+    command: "filer -master=seaweed-master:9333 -ip=seaweed-filer -ip.bind=0.0.0.0 -port=8888"
+    volumes:
+      - ${DATA_ROOT:-/data/comfy-orchestrator}/seaweedfs/filer:/data
+
+  seaweed-s3:
+    image: chrislusf/seaweedfs:3.80
+    container_name: comfy-seaweed-s3
+    restart: unless-stopped
+    depends_on:
+      seaweed-filer:
+        condition: service_started
+    command: "s3 -filer=seaweed-filer:8888 -ip.bind=0.0.0.0 -port=8333 -config=/etc/seaweedfs/s3.json"
+    ports:
+      - "${SEAWEED_S3_PORT:-8334}:8333"
+    volumes:
+      - ./seaweedfs/s3.json:/etc/seaweedfs/s3.json:ro
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8333/status >/dev/null 2>&1 || nc -z 127.0.0.1 8333"]
+      interval: 10s
+      timeout: 5s
+      retries: 5

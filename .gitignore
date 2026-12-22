@@ -42,5 +42,7 @@ logs/
 # CI/CD release staging & local server env
 dist-ubuntu-release/
 dist-ci/
+dist-migrator-linux/
 cicd/ubuntu/deploy.env
 cicd/ubuntu/app.env
+src/ComfyOrchestrator.Api/appsettings.Development.json

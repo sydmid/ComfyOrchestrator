@@ -11,4 +11,7 @@
     <Project Path="tests/ComfyOrchestrator.IntegrationTests/ComfyOrchestrator.IntegrationTests.csproj" />
     <Project Path="tests/ComfyOrchestrator.UnitTests/ComfyOrchestrator.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/tools/">
+    <Project Path="tools/ComfyOrchestrator.Migrator/ComfyOrchestrator.Migrator.csproj" />
+  </Folder>
 </Solution>

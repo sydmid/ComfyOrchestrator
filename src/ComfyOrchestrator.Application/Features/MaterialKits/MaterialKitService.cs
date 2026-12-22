@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
@@ -23,7 +24,7 @@ public sealed partial class MaterialKitService(
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
     IOptions<QueueOptions> queueOpts,
-    IOptions<StorageOptions> storage,
+    IBlobStorage blobStorage,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
 {
@@ -185,11 +186,9 @@ public sealed partial class MaterialKitService(
         db.MaterialKits.Remove(kit);
         await db.SaveChangesAsync(ct);
 
-        var mediaRoot = Path.GetFullPath(storage.Value.MediaRoot);
         foreach (var reelId in reelIds)
         {
-            var reelDir = Path.Combine(mediaRoot, "reels", reelId.ToString("N"));
-            try { if (Directory.Exists(reelDir)) Directory.Delete(reelDir, recursive: true); } catch { /* best-effort */ }
+            await blobStorage.DeletePrefixAsync($"reels/{reelId:N}/", ct);
         }
         return Result.Ok();
     }

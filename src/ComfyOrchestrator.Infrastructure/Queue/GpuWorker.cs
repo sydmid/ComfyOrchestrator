@@ -29,6 +29,8 @@ public sealed class GpuWorker(
     IOptionsMonitor<ComfyUiOptions> comfyOptions,
     IOptionsMonitor<QueueOptions> queueOptions,
     IOptions<StorageOptions> storageOptions,
+    IOptions<DatabaseOptions> databaseOptions,
+    IBlobStorage blobStorage,
     TimeProvider timeProvider,
     ILogger<GpuWorker> logger) : BackgroundService
 {
@@ -344,26 +346,70 @@ public sealed class GpuWorker(
             Interlocked.Exchange(ref _consecutiveFailures, 0);
         }
 
-        // Enforce single active job on GPU
-        var hasActive = await db.Jobs.AnyAsync(j =>
-            j.State == JobState.PreparingAssets ||
-            j.State == JobState.Submitted ||
-            j.State == JobState.Running, ct);
-        if (hasActive) return false;
+        // Enforce single active job on GPU and atomically claim on Postgres
+        Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction? claimTx = null;
+        Job? job;
+        if (db.Database.IsNpgsql())
+        {
+            claimTx = await db.Database.BeginTransactionAsync(ct);
+            var hasActive = await db.Jobs.AnyAsync(j =>
+                j.State == JobState.PreparingAssets ||
+                j.State == JobState.Submitted ||
+                j.State == JobState.Running, ct);
+            if (hasActive)
+            {
+                await claimTx.DisposeAsync();
+                return false;
+            }
 
-        var job = await db.Jobs
-            .Include(j => j.Template)
-            .Include(j => j.Assets).ThenInclude(ja => ja.Asset)
-            .Where(j => j.State == JobState.Pending)
-            .OrderBy(j => j.QueueOrder)
-            .FirstOrDefaultAsync(ct);
+            var nextJobId = await db.Database
+                .SqlQueryRaw<Guid>("""SELECT "Id" AS "Value" FROM "Jobs" WHERE "State" = 'Pending' ORDER BY "QueueOrder" ASC LIMIT 1 FOR UPDATE SKIP LOCKED""")
+                .FirstOrDefaultAsync(ct);
 
-        if (job is null) return false;
+            if (nextJobId == Guid.Empty)
+            {
+                await claimTx.DisposeAsync();
+                return false;
+            }
+
+            job = await db.Jobs
+                .Include(j => j.Template)
+                .Include(j => j.Assets).ThenInclude(ja => ja.Asset)
+                .FirstOrDefaultAsync(j => j.Id == nextJobId, ct);
+
+            if (job is null)
+            {
+                await claimTx.DisposeAsync();
+                return false;
+            }
+        }
+        else
+        {
+            var hasActive = await db.Jobs.AnyAsync(j =>
+                j.State == JobState.PreparingAssets ||
+                j.State == JobState.Submitted ||
+                j.State == JobState.Running, ct);
+            if (hasActive) return false;
+
+            job = await db.Jobs
+                .Include(j => j.Template)
+                .Include(j => j.Assets).ThenInclude(ja => ja.Asset)
+                .Where(j => j.State == JobState.Pending)
+                .OrderBy(j => j.QueueOrder)
+                .FirstOrDefaultAsync(ct);
+
+            if (job is null) return false;
+        }
 
         if (job.CancelRequested)
         {
             JobStateMachine.Transition(job, JobState.Cancelled, timeProvider);
             await db.SaveChangesAsync(ct);
+            if (claimTx is not null)
+            {
+                await claimTx.CommitAsync(ct);
+                await claimTx.DisposeAsync();
+            }
             await PublishJobChangedAsync(job, ct);
             return true;
         }
@@ -386,6 +432,11 @@ public sealed class GpuWorker(
         };
         db.JobRuns.Add(run);
         await db.SaveChangesAsync(ct);
+        if (claimTx is not null)
+        {
+            await claimTx.CommitAsync(ct);
+            await claimTx.DisposeAsync();
+        }
         await PublishJobChangedAsync(job, ct);
 
         try
@@ -835,6 +886,9 @@ public sealed class GpuWorker(
 
     private async Task MaybeRunNightlyBackupAsync(CancellationToken ct)
     {
+        if (!string.Equals(databaseOptions.Value.Provider, "Sqlite", StringComparison.OrdinalIgnoreCase))
+            return;
+
         var today = timeProvider.GetUtcNow().Date;
         if (today <= _lastBackupDate.Date) return;
 
@@ -883,7 +937,7 @@ public sealed class GpuWorker(
             if (job.State == JobState.Cancelled)
             {
                 await UpscaleCancellationHelper.ResetCancelledUpscaleAsync(
-                    db, eventBus, Path.GetFullPath(storageOptions.Value.MediaRoot), clipId, ct);
+                    db, eventBus, blobStorage, clipId, ct);
                 return;
             }
             var nextStatus = job.State == JobState.Running ? ClipUpscaleStatus.Running : ClipUpscaleStatus.Failed;

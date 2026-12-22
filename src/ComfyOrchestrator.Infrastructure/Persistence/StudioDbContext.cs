@@ -5,8 +5,10 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace ComfyOrchestrator.Infrastructure.Persistence;
 
-public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) : DbContext(options), IStudioDbContext
+public class StudioDbContext : DbContext, IStudioDbContext
 {
+    public StudioDbContext(DbContextOptions<StudioDbContext> options) : base(options) { }
+    protected StudioDbContext(DbContextOptions options) : base(options) { }
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<Collection> Collections => Set<Collection>();
     public DbSet<CollectionClip> CollectionClips => Set<CollectionClip>();
@@ -36,25 +38,41 @@ public sealed class StudioDbContext(DbContextOptions<StudioDbContext> options) :
 
     protected override void OnModelCreating(ModelBuilder b)
     {
-        var dtoConverter = new ValueConverter<DateTimeOffset, string>(
-            v => v.ToUniversalTime().ToString("O"),
-            v => DateTimeOffset.Parse(v, null, System.Globalization.DateTimeStyles.RoundtripKind));
-
-        var nullableDtoConverter = new ValueConverter<DateTimeOffset?, string?>(
-            v => v.HasValue ? v.Value.ToUniversalTime().ToString("O") : null,
-            v => string.IsNullOrEmpty(v) ? null : DateTimeOffset.Parse(v, null, System.Globalization.DateTimeStyles.RoundtripKind));
-
-        foreach (var entityType in b.Model.GetEntityTypes())
+        if (Database.IsSqlite())
         {
-            foreach (var prop in entityType.GetProperties())
+            var dtoConverter = new ValueConverter<DateTimeOffset, string>(
+                v => v.ToUniversalTime().ToString("O"),
+                v => DateTimeOffset.Parse(v, null, System.Globalization.DateTimeStyles.RoundtripKind));
+
+            var nullableDtoConverter = new ValueConverter<DateTimeOffset?, string?>(
+                v => v.HasValue ? v.Value.ToUniversalTime().ToString("O") : null,
+                v => string.IsNullOrEmpty(v) ? null : DateTimeOffset.Parse(v, null, System.Globalization.DateTimeStyles.RoundtripKind));
+
+            foreach (var entityType in b.Model.GetEntityTypes())
             {
-                if (prop.ClrType == typeof(DateTimeOffset))
-                    prop.SetValueConverter(dtoConverter);
-                else if (prop.ClrType == typeof(DateTimeOffset?))
-                    prop.SetValueConverter(nullableDtoConverter);
+                foreach (var prop in entityType.GetProperties())
+                {
+                    if (prop.ClrType == typeof(DateTimeOffset))
+                        prop.SetValueConverter(dtoConverter);
+                    else if (prop.ClrType == typeof(DateTimeOffset?))
+                        prop.SetValueConverter(nullableDtoConverter);
+                }
             }
         }
 
         b.ApplyConfigurationsFromAssembly(typeof(StudioDbContext).Assembly);
+
+        if (!Database.IsSqlite())
+        {
+            // Remove SQLite-only collations (e.g. NOCASE on Tags.Name) when targeting PostgreSQL.
+            foreach (var entityType in b.Model.GetEntityTypes())
+            {
+                foreach (var prop in entityType.GetProperties())
+                {
+                    if (string.Equals(prop.GetCollation(), "NOCASE", StringComparison.OrdinalIgnoreCase))
+                        prop.SetCollation(null);
+                }
+            }
+        }
     }
 }

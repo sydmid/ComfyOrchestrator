@@ -18,6 +18,8 @@ public sealed record PatchAssetRequest(
 
 public sealed record ExtractFrameRequest(Guid ClipId, int AtMs = 0);
 
+public sealed record CaptureAssetFrameRequest(int AtMs = 0);
+
 public sealed record UploadAssetMetadata(
     Guid? ProjectId,
     Guid? MaterialKitId,
@@ -43,6 +45,7 @@ public sealed record AssetDto(
     int? AudioChannels,
     string Origin,
     Guid? DerivedFromClipId,
+    Guid? DerivedFromAssetId,
     int? DerivedAtMs,
     string? Label,
     Guid? MaterialKitId,
