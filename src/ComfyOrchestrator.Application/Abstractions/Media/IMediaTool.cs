@@ -23,6 +23,7 @@ public interface IMediaTool
     Task ExtractPosterAsync(string videoPath, double atSeconds, string outJpgPath, CancellationToken ct = default);
     Task ExtractImageThumbAsync(string imagePath, string outJpgPath, CancellationToken ct = default);
     Task ExtractFrameAsync(string videoPath, int atMs, string outPngPath, CancellationToken ct = default);
+    Task TrimVideoAsync(string videoPath, int startMs, int endMs, string outMp4Path, bool stripAudio = false, CancellationToken ct = default);
     Task AssembleFilterComplexAsync(
         IReadOnlyList<string> inputPaths,
         string filterComplex,

@@ -70,6 +70,18 @@ public sealed record ReelAssemblyFailedEvent(long Seq, Guid ReelId, Guid Materia
 public sealed record ClipUpscaledEvent(long Seq, Guid ClipId, string UpscaleStatus, int? UpscaledWidth, int? UpscaledHeight, string? Error);
 public sealed record FilmSequenceAssembledEvent(long Seq, Guid SequenceId, string Status, double? ActualDurationSec, string? VideoUrl);
 public sealed record FilmSequenceAssemblyFailedEvent(long Seq, Guid SequenceId, string Error);
+public sealed record PipelineRunChangedEvent(long Seq, Guid RunId, Guid PipelineGraphId, string Status, string? ErrorSummary);
+public sealed record PipelineNodeChangedEvent(
+    long Seq,
+    Guid RunId,
+    string NodeId,
+    string Status,
+    double? ProgressPct,
+    Guid? JobId,
+    Guid? OutputAssetId,
+    Guid? OutputClipId,
+    string? PreviewUrl,
+    string? Error);
 
 public interface IStudioEventBus
 {
@@ -86,4 +98,6 @@ public interface IStudioEventBus
     Task PublishClipUpscaledAsync(ClipUpscaledEvent ev, CancellationToken ct = default);
     Task PublishFilmSequenceAssembledAsync(FilmSequenceAssembledEvent ev, CancellationToken ct = default);
     Task PublishFilmSequenceAssemblyFailedAsync(FilmSequenceAssemblyFailedEvent ev, CancellationToken ct = default);
+    Task PublishPipelineRunChangedAsync(PipelineRunChangedEvent ev, CancellationToken ct = default);
+    Task PublishPipelineNodeChangedAsync(PipelineNodeChangedEvent ev, CancellationToken ct = default);
 }

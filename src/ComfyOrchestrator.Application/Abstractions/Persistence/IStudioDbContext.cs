@@ -32,6 +32,9 @@ public interface IStudioDbContext
     DbSet<FilmSequence> FilmSequences { get; }
     DbSet<FilmSequenceShot> FilmSequenceShots { get; }
     DbSet<TaxonomyItem> TaxonomyItems { get; }
+    DbSet<PipelineGraph> PipelineGraphs { get; }
+    DbSet<PipelineRun> PipelineRuns { get; }
+    DbSet<PipelineNodeRun> PipelineNodeRuns { get; }
 
     DatabaseFacade Database { get; }
     Task<int> SaveChangesAsync(CancellationToken ct = default);

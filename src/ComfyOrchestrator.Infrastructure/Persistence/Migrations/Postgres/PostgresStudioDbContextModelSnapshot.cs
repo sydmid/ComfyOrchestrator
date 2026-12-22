@@ -961,6 +961,213 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations.Postgres
                     b.ToTable("OutputClips");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineGraph", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset?>("DeletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Description")
+                        .HasColumnType("text");
+
+                    b.Property<Guid?>("FilmSequenceId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("GraphJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<bool>("IsStarterPreset")
+                        .HasColumnType("boolean");
+
+                    b.Property<Guid?>("MaterialKitId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("character varying(200)");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("ReelDraftId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("SceneBoardId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("Scope")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<DateTimeOffset>("UpdatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("FilmSequenceId");
+
+                    b.HasIndex("MaterialKitId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("ReelDraftId");
+
+                    b.HasIndex("SceneBoardId");
+
+                    b.HasIndex("Scope", "DeletedAt", "UpdatedAt");
+
+                    b.ToTable("PipelineGraphs");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineNodeRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ErrorMessage")
+                        .HasColumnType("text");
+
+                    b.Property<string>("InputHash")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("JobId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("NodeId")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<string>("NodeType")
+                        .IsRequired()
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.Property<Guid?>("OutputAssetId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("OutputClipId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("OutputsJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<Guid>("PipelineRunId")
+                        .HasColumnType("uuid");
+
+                    b.Property<double>("ProgressPct")
+                        .HasColumnType("double precision");
+
+                    b.Property<DateTimeOffset?>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid?>("TemplateId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("TemplateSha256")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("JobId");
+
+                    b.HasIndex("OutputAssetId");
+
+                    b.HasIndex("OutputClipId");
+
+                    b.HasIndex("TemplateId");
+
+                    b.HasIndex("InputHash", "Status");
+
+                    b.HasIndex("PipelineRunId", "NodeId")
+                        .IsUnique();
+
+                    b.ToTable("PipelineNodeRuns");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineRun", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid?>("BatchId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("CompletedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ErrorSummary")
+                        .HasColumnType("text");
+
+                    b.Property<string>("GraphSnapshotJson")
+                        .IsRequired()
+                        .HasColumnType("text");
+
+                    b.Property<string>("Mode")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<Guid>("PipelineGraphId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("ProjectId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("StartedAt")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Status")
+                        .IsRequired()
+                        .HasMaxLength(32)
+                        .HasColumnType("character varying(32)");
+
+                    b.Property<string>("TargetNodeId")
+                        .HasMaxLength(128)
+                        .HasColumnType("character varying(128)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("BatchId");
+
+                    b.HasIndex("ProjectId");
+
+                    b.HasIndex("PipelineGraphId", "CreatedAt");
+
+                    b.HasIndex("Status", "CreatedAt");
+
+                    b.ToTable("PipelineRuns");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.Project", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1735,6 +1942,110 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Project");
                 });
 
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineGraph", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.FilmSequence", "FilmSequence")
+                        .WithMany()
+                        .HasForeignKey("FilmSequenceId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.MaterialKit", "MaterialKit")
+                        .WithMany()
+                        .HasForeignKey("MaterialKitId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.ReelDraft", "ReelDraft")
+                        .WithMany()
+                        .HasForeignKey("ReelDraftId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.SceneBoard", "SceneBoard")
+                        .WithMany()
+                        .HasForeignKey("SceneBoardId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("FilmSequence");
+
+                    b.Navigation("MaterialKit");
+
+                    b.Navigation("Project");
+
+                    b.Navigation("ReelDraft");
+
+                    b.Navigation("SceneBoard");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineNodeRun", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.Job", "Job")
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.Asset", "OutputAsset")
+                        .WithMany()
+                        .HasForeignKey("OutputAssetId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.OutputClip", "OutputClip")
+                        .WithMany()
+                        .HasForeignKey("OutputClipId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.PipelineRun", "PipelineRun")
+                        .WithMany("NodeRuns")
+                        .HasForeignKey("PipelineRunId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.WorkflowTemplate", "Template")
+                        .WithMany()
+                        .HasForeignKey("TemplateId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Job");
+
+                    b.Navigation("OutputAsset");
+
+                    b.Navigation("OutputClip");
+
+                    b.Navigation("PipelineRun");
+
+                    b.Navigation("Template");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineRun", b =>
+                {
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.Batch", "Batch")
+                        .WithMany()
+                        .HasForeignKey("BatchId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.PipelineGraph", "PipelineGraph")
+                        .WithMany("Runs")
+                        .HasForeignKey("PipelineGraphId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.HasOne("ComfyOrchestrator.Domain.Entities.Project", "Project")
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Batch");
+
+                    b.Navigation("PipelineGraph");
+
+                    b.Navigation("Project");
+                });
+
             modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PromptPreset", b =>
                 {
                     b.HasOne("ComfyOrchestrator.Domain.Entities.Project", "Project")
@@ -1796,6 +2107,16 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations.Postgres
                     b.Navigation("Assets");
 
                     b.Navigation("Runs");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineGraph", b =>
+                {
+                    b.Navigation("Runs");
+                });
+
+            modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.PipelineRun", b =>
+                {
+                    b.Navigation("NodeRuns");
                 });
 
             modelBuilder.Entity("ComfyOrchestrator.Domain.Entities.ReelDraft", b =>

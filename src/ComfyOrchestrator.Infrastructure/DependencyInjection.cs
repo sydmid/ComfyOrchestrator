@@ -99,6 +99,8 @@ public static class DependencyInjection
 
         services.AddSingleton<QueueWakeupSignal>();
         services.AddSingleton<IQueueWakeupSignal>(sp => sp.GetRequiredService<QueueWakeupSignal>());
+        services.AddSingleton<PipelineWakeupSignal>();
+        services.AddSingleton<IPipelineWakeupSignal>(sp => sp.GetRequiredService<PipelineWakeupSignal>());
 
         services.AddScoped<IngestPipeline>();
 
@@ -107,6 +109,7 @@ public static class DependencyInjection
         if (workerEnabled)
         {
             services.AddHostedService<GpuWorker>();
+            services.AddHostedService<PipelineWorker>();
         }
 
         return services;

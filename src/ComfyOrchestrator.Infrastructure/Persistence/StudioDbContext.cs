@@ -1,6 +1,7 @@
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Design;
 using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 
 namespace ComfyOrchestrator.Infrastructure.Persistence;
@@ -35,6 +36,9 @@ public class StudioDbContext : DbContext, IStudioDbContext
     public DbSet<FilmSequence> FilmSequences => Set<FilmSequence>();
     public DbSet<FilmSequenceShot> FilmSequenceShots => Set<FilmSequenceShot>();
     public DbSet<TaxonomyItem> TaxonomyItems => Set<TaxonomyItem>();
+    public DbSet<PipelineGraph> PipelineGraphs => Set<PipelineGraph>();
+    public DbSet<PipelineRun> PipelineRuns => Set<PipelineRun>();
+    public DbSet<PipelineNodeRun> PipelineNodeRuns => Set<PipelineNodeRun>();
 
     protected override void OnModelCreating(ModelBuilder b)
     {
@@ -74,5 +78,16 @@ public class StudioDbContext : DbContext, IStudioDbContext
                 }
             }
         }
+    }
+}
+
+public sealed class StudioDbContextFactory : IDesignTimeDbContextFactory<StudioDbContext>
+{
+    public StudioDbContext CreateDbContext(string[] args)
+    {
+        var opts = new DbContextOptionsBuilder<StudioDbContext>()
+            .UseSqlite("Data Source=design-time.db")
+            .Options;
+        return new StudioDbContext(opts);
     }
 }

@@ -157,13 +157,14 @@ public sealed class IngestPipeline(
 
             // 6. Commit OutputClip + Job.Completed in a single transaction
             var isSmokeTest = job.Label?.StartsWith("Smoke Test ·", StringComparison.Ordinal) == true;
+            var isPipelineIntermediate = job.Label?.StartsWith("Pipeline Intermediate ·", StringComparison.Ordinal) == true;
             var clip = new OutputClip
             {
                 Id = clipId,
                 JobRunId = run.Id,
                 JobId = job.Id,
                 ProjectId = job.ProjectId,
-                Status = isSmokeTest ? ClipStatus.Archived : ClipStatus.Inbox,
+                Status = (isSmokeTest || isPipelineIntermediate) ? ClipStatus.Archived : ClipStatus.Inbox,
                 StatusChangedAt = now,
                 StoragePath = relVideoPath,
                 PosterPath = relPosterPath,
@@ -208,6 +209,16 @@ public sealed class IngestPipeline(
                     db.Tags.Add(smokeTag);
                 }
                 db.ClipTags.Add(new ClipTag { ClipId = clip.Id, TagId = smokeTag.Id });
+            }
+            if (isPipelineIntermediate)
+            {
+                var interTag = await db.Tags.FirstOrDefaultAsync(t => t.Name == "pipeline-intermediate", ct);
+                if (interTag is null)
+                {
+                    interTag = new Tag { Id = Guid.CreateVersion7(), Name = "pipeline-intermediate" };
+                    db.Tags.Add(interTag);
+                }
+                db.ClipTags.Add(new ClipTag { ClipId = clip.Id, TagId = interTag.Id });
             }
             run.State = JobRunState.Succeeded;
             run.FinishedAt ??= now;

@@ -149,3 +149,40 @@ public enum SequenceScaleMode
     FillCrop,
     FitLetterbox
 }
+
+public enum PipelineScope
+{
+    Generic,
+    Film,
+    Reels
+}
+
+public enum PipelineRunMode
+{
+    Full,
+    FromNode,
+    ToNode
+}
+
+public enum PipelineRunStatus
+{
+    Queued,
+    Running,
+    Paused,
+    Completed,
+    Failed,
+    Cancelled
+}
+
+public enum PipelineNodeStatus
+{
+    Pending,
+    Queued,
+    Running,
+    Cached,
+    Succeeded,
+    Failed,
+    Blocked,
+    Skipped,
+    Bypassed
+}

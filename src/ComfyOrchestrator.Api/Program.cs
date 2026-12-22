@@ -7,6 +7,7 @@ using ComfyOrchestrator.Api.Features.Hub;
 using ComfyOrchestrator.Api.Features.Jobs;
 using ComfyOrchestrator.Api.Features.MaterialKits;
 using ComfyOrchestrator.Api.Features.Organization;
+using ComfyOrchestrator.Api.Features.Pipelines;
 using ComfyOrchestrator.Api.Features.Presets;
 using ComfyOrchestrator.Api.Features.Queue;
 using ComfyOrchestrator.Api.Features.Reels;
@@ -106,6 +107,7 @@ app.MapPresetEndpoints();
 app.MapSceneBoardEndpoints();
 app.MapFilmSequenceEndpoints();
 app.MapTaxonomyEndpoints();
+app.MapPipelineEndpoints();
 
 if (app.Environment.IsEnvironment("Testing"))
 {
@@ -115,6 +117,9 @@ if (app.Environment.IsEnvironment("Testing"))
         {
             await db.Database.ExecuteSqlRawAsync("""
                 PRAGMA foreign_keys = OFF;
+                DELETE FROM PipelineNodeRuns;
+                DELETE FROM PipelineRuns;
+                DELETE FROM PipelineGraphs;
                 DELETE FROM ReelSlots;
                 DELETE FROM ReelDrafts;
                 DELETE FROM ReelRecipes;
@@ -148,6 +153,7 @@ if (app.Environment.IsEnvironment("Testing"))
         {
             await db.Database.ExecuteSqlRawAsync("""
                 TRUNCATE TABLE
+                    "PipelineNodeRuns", "PipelineRuns", "PipelineGraphs",
                     "ReelSlots", "ReelDrafts", "ReelRecipes",
                     "FilmSequenceShots", "FilmSequences",
                     "PromptPresets", "TaxonomyItems",

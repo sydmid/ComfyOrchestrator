@@ -92,6 +92,43 @@ public sealed class FfmpegMediaTool(
             throw new InvalidOperationException($"ffmpeg frame extract failed ({code}): {stderr}");
     }
 
+    public async Task TrimVideoAsync(string videoPath, int startMs, int endMs, string outMp4Path, bool stripAudio = false, CancellationToken ct = default)
+    {
+        if (startMs < 0 || endMs <= startMs)
+            throw new ArgumentOutOfRangeException(nameof(endMs), $"Invalid trim range [{startMs}ms, {endMs}ms].");
+
+        Directory.CreateDirectory(Path.GetDirectoryName(outMp4Path)!);
+        var ffmpeg = ResolveTool(mediaOptions.CurrentValue.FfmpegPath);
+        var ss = (startMs / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+        var to = (endMs / 1000.0).ToString("0.###", System.Globalization.CultureInfo.InvariantCulture);
+
+        var argList = new List<string>
+        {
+            "-y",
+            "-ss", ss,
+            "-to", to,
+            "-i", videoPath,
+            "-c:v", "libx264",
+            "-preset", "fast",
+            "-crf", "18",
+            "-pix_fmt", "yuv420p"
+        };
+        if (stripAudio)
+            argList.Add("-an");
+        else
+        {
+            argList.Add("-c:a");
+            argList.Add("aac");
+        }
+        argList.Add("-movflags");
+        argList.Add("+faststart");
+        argList.Add(outMp4Path);
+
+        var (code, _, stderr) = await RunProcessAsync(ffmpeg, argList, ct);
+        if (code != 0 || !File.Exists(outMp4Path))
+            throw new InvalidOperationException($"ffmpeg trim failed ({code}): {stderr}");
+    }
+
     public Task AssembleFilterComplexAsync(
         IReadOnlyList<string> inputPaths,
         string filterComplex,

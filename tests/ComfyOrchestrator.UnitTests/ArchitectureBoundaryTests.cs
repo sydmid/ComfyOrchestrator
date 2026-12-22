@@ -96,7 +96,7 @@ public sealed class ArchitectureBoundaryTests
         var repoRoot = FindRepoRoot();
         var featuresDir = Path.Combine(repoRoot, "src", "ComfyOrchestrator.Api", "Features");
         var endpointFiles = Directory.GetFiles(featuresDir, "*Endpoints.cs", SearchOption.AllDirectories);
-        endpointFiles.Length.ShouldBe(14);
+        endpointFiles.Length.ShouldBe(15);
 
         string[] forbidden =
         [

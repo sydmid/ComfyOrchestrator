@@ -6,6 +6,7 @@ using ComfyOrchestrator.Application.Features.FilmSequences;
 using ComfyOrchestrator.Application.Features.Jobs;
 using ComfyOrchestrator.Application.Features.MaterialKits;
 using ComfyOrchestrator.Application.Features.Organization;
+using ComfyOrchestrator.Application.Features.Pipelines;
 using ComfyOrchestrator.Application.Features.Presets;
 using ComfyOrchestrator.Application.Features.Queue;
 using ComfyOrchestrator.Application.Features.Reels;
@@ -40,6 +41,8 @@ public static class DependencyInjection
         services.AddScoped<SceneBoardService>();
         services.AddScoped<FilmSequenceService>();
         services.AddScoped<TaxonomyService>();
+        services.AddScoped<PipelineService>();
+        services.AddScoped<PipelineOrchestrator>();
         return services;
     }
 }

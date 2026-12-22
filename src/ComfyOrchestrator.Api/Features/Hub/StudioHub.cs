@@ -45,6 +45,12 @@ public sealed class StudioHubNotifier(IHubContext<StudioHub> hub) : IStudioEvent
 
     public Task PublishFilmSequenceAssemblyFailedAsync(FilmSequenceAssemblyFailedEvent ev, CancellationToken ct = default)
         => hub.Clients.All.SendAsync("FilmSequenceAssemblyFailed", ev, ct);
+
+    public Task PublishPipelineRunChangedAsync(PipelineRunChangedEvent ev, CancellationToken ct = default)
+        => hub.Clients.All.SendAsync("PipelineRunChanged", ev, ct);
+
+    public Task PublishPipelineNodeChangedAsync(PipelineNodeChangedEvent ev, CancellationToken ct = default)
+        => hub.Clients.All.SendAsync("PipelineNodeChanged", ev, ct);
 }
 
 public sealed class StudioHub(IServerStatusMonitor statusMonitor) : Microsoft.AspNetCore.SignalR.Hub

@@ -63,7 +63,21 @@ public sealed class JobService(
                     if (!assets.ContainsKey(aid))
                         return Result<JobSummaryDto>.Validation($"Asset {aid} not found.");
                 }
-                mediaRefs[role] = ids.Select(id => $"{id:N}.png").ToList();
+                mediaRefs[role] = ids.Select(id =>
+                {
+                    var asset = assets[id];
+                    var ext = Path.GetExtension(asset.StoragePath);
+                    if (string.IsNullOrWhiteSpace(ext))
+                    {
+                        ext = asset.MediaType switch
+                        {
+                            MediaType.Video => ".mp4",
+                            MediaType.Audio => ".wav",
+                            _ => ".png"
+                        };
+                    }
+                    return $"{id:N}{ext}";
+                }).ToList();
             }
         }
 
