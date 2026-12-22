@@ -12,7 +12,7 @@ using Npgsql.EntityFrameworkCore.PostgreSQL.Metadata;
 namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations.Postgres
 {
     [DbContext(typeof(PostgresStudioDbContext))]
-    [Migration("20261222133830_InitialPostgres")]
+    [Migration("20261222155835_InitialPostgres")]
     partial class InitialPostgres
     {
         /// <inheritdoc />
@@ -1263,8 +1263,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("text")
-                        .UseCollation("NOCASE");
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 

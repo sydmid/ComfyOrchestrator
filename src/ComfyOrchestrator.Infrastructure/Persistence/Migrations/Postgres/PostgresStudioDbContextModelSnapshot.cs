@@ -1260,8 +1260,7 @@ namespace ComfyOrchestrator.Infrastructure.Persistence.Migrations.Postgres
 
                     b.Property<string>("Name")
                         .IsRequired()
-                        .HasColumnType("text")
-                        .UseCollation("NOCASE");
+                        .HasColumnType("text");
 
                     b.HasKey("Id");
 

@@ -43,19 +43,29 @@ Console.WriteLine($"SeaweedFS S3  : {parsed.S3ServiceUrl} / bucket={parsed.S3Buc
 Console.WriteLine();
 
 // Build SQLite source context
+var sqliteMode = parsed.ApplySqliteMigrations ? "ReadWrite" : "ReadOnly";
 var sqliteOpts = new DbContextOptionsBuilder<StudioDbContext>()
-    .UseSqlite($"Data Source={sqlitePath};Mode=ReadOnly")
+    .UseSqlite($"Data Source={sqlitePath};Mode={sqliteMode}")
     .Options;
 await using var sqlite = new StudioDbContext(sqliteOpts);
 
 var pendingSqlite = (await sqlite.Database.GetPendingMigrationsAsync()).ToList();
 if (pendingSqlite.Count > 0)
 {
-    Console.Error.WriteLine($"ERROR: Source SQLite database has {pendingSqlite.Count} pending migration(s):");
-    foreach (var m in pendingSqlite)
-        Console.Error.WriteLine($"  - {m}");
-    Console.Error.WriteLine("Start the API once against this SQLite DB (or run 'dotnet ef database update') so the source schema matches the current model before migrating.");
-    return 1;
+    if (parsed.ApplySqliteMigrations)
+    {
+        Console.WriteLine($"Applying {pendingSqlite.Count} pending migration(s) to source SQLite DB...");
+        await sqlite.Database.MigrateAsync();
+        Console.WriteLine("Source SQLite DB upgraded successfully.");
+    }
+    else
+    {
+        Console.Error.WriteLine($"ERROR: Source SQLite database has {pendingSqlite.Count} pending migration(s):");
+        foreach (var m in pendingSqlite)
+            Console.Error.WriteLine($"  - {m}");
+        Console.Error.WriteLine("Re-run with --apply-sqlite-migrations (after backing up studio.db) or start the API once against this SQLite DB.");
+        return 1;
+    }
 }
 
 // Build Postgres destination context
@@ -107,9 +117,21 @@ await MigrateTableAsync("MaterialKits", sqlite.MaterialKits, pg.MaterialKits, x 
 await MigrateTableAsync("SceneBoards", sqlite.SceneBoards, pg.SceneBoards, x => x.Id);
 await MigrateTableAsync("LookbookSubjects", sqlite.LookbookSubjects, pg.LookbookSubjects, x => x.Id);
 
+// Assets <-> OutputClips has a cycle via Assets.DerivedFromClipId and JobAssets.AssetId.
+// Insert Assets with DerivedFromClipId = null first, then backfill after OutputClips are inserted.
+var assetClipBackfills = (await sqlite.Assets.AsNoTracking()
+    .Where(a => a.DerivedFromClipId.HasValue)
+    .Select(a => new { a.Id, a.DerivedFromClipId })
+    .ToListAsync())
+    .ToDictionary(x => x.Id, x => x.DerivedFromClipId);
+
 // Self-referencing Assets: insert roots before derived frames
 await MigrateTableAsync("Assets", sqlite.Assets, pg.Assets, x => x.Id,
-    rows => rows.OrderBy(a => a.DerivedFromAssetId.HasValue ? 1 : 0).ThenBy(a => a.CreatedAt).ToList());
+    rows => rows
+        .OrderBy(a => a.DerivedFromAssetId.HasValue ? 1 : 0)
+        .ThenBy(a => a.CreatedAt)
+        .Select(a => { a.DerivedFromClipId = null; return a; })
+        .ToList());
 await MigrateTableAsync("AssetRemoteCopies", sqlite.AssetRemoteCopies, pg.AssetRemoteCopies, x => new { x.AssetId, x.ServerKey });
 await MigrateTableAsync("AssetTags", sqlite.AssetTags, pg.AssetTags, x => new { x.AssetId, x.TagId });
 
@@ -121,6 +143,22 @@ await MigrateTableAsync("JobRuns", sqlite.JobRuns, pg.JobRuns, x => x.Id);
 // Self-referencing OutputClips: insert roots before children
 await MigrateTableAsync("OutputClips", sqlite.OutputClips, pg.OutputClips, x => x.Id,
     rows => rows.OrderBy(c => c.ParentClipId.HasValue ? 1 : 0).ThenBy(c => c.IngestedAt).ToList());
+
+// Backfill Assets.DerivedFromClipId now that OutputClips exist
+if (!parsed.DryRun && assetClipBackfills.Count > 0)
+{
+    var assetsToUpdate = await pg.Assets
+        .Where(a => assetClipBackfills.Keys.Contains(a.Id) && a.DerivedFromClipId == null)
+        .ToListAsync();
+    foreach (var asset in assetsToUpdate)
+        asset.DerivedFromClipId = assetClipBackfills[asset.Id];
+    if (assetsToUpdate.Count > 0)
+    {
+        await pg.SaveChangesAsync();
+        pg.ChangeTracker.Clear();
+        Console.WriteLine($"  Backfilled {assetsToUpdate.Count} Assets.DerivedFromClipId link(s).");
+    }
+}
 await MigrateTableAsync("CollectionClips", sqlite.CollectionClips, pg.CollectionClips, x => new { x.CollectionId, x.ClipId });
 await MigrateTableAsync("ClipTags", sqlite.ClipTags, pg.ClipTags, x => new { x.ClipId, x.TagId });
 
@@ -293,6 +331,7 @@ static MigratorArgs ParseArgs(string[] argv)
         {
             case "--help" or "-h": a.ShowHelp = true; break;
             case "--dry-run": a.DryRun = true; break;
+            case "--apply-sqlite-migrations": a.ApplySqliteMigrations = true; break;
             case "--sqlite": a.SqlitePath = Next(argv, ref i); break;
             case "--media-root": a.MediaRoot = Next(argv, ref i); break;
             case "--postgres": a.PostgresConnection = Next(argv, ref i); break;
@@ -326,6 +365,7 @@ static void PrintHelp()
             --s3-access-key "..." \
             --s3-secret-key "..." \
             [--s3-region "us-east-1"] \
+            [--apply-sqlite-migrations] \
             [--dry-run]
         """);
 }
@@ -334,6 +374,7 @@ internal sealed class MigratorArgs
 {
     public bool ShowHelp { get; set; }
     public bool DryRun { get; set; }
+    public bool ApplySqliteMigrations { get; set; }
     public string SqlitePath { get; set; } = "";
     public string MediaRoot { get; set; } = "";
     public string PostgresConnection { get; set; } = "";

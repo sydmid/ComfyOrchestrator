@@ -70,7 +70,7 @@ public sealed class SeaweedS3BlobStorage : IBlobStorage, IDisposable
             InputStream = content,
             ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
             AutoCloseStream = false,
-            DisablePayloadSigning = _s3Options.UseHttp
+            DisablePayloadSigning = false
         };
 
         await _s3.PutObjectAsync(req, ct);
@@ -89,7 +89,7 @@ public sealed class SeaweedS3BlobStorage : IBlobStorage, IDisposable
             InputStream = fs,
             ContentType = string.IsNullOrWhiteSpace(contentType) ? "application/octet-stream" : contentType,
             AutoCloseStream = false,
-            DisablePayloadSigning = _s3Options.UseHttp
+            DisablePayloadSigning = false
         };
 
         await _s3.PutObjectAsync(req, ct);

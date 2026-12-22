@@ -61,5 +61,18 @@ public class StudioDbContext : DbContext, IStudioDbContext
         }
 
         b.ApplyConfigurationsFromAssembly(typeof(StudioDbContext).Assembly);
+
+        if (!Database.IsSqlite())
+        {
+            // Remove SQLite-only collations (e.g. NOCASE on Tags.Name) when targeting PostgreSQL.
+            foreach (var entityType in b.Model.GetEntityTypes())
+            {
+                foreach (var prop in entityType.GetProperties())
+                {
+                    if (string.Equals(prop.GetCollation(), "NOCASE", StringComparison.OrdinalIgnoreCase))
+                        prop.SetCollation(null);
+                }
+            }
+        }
     }
 }
