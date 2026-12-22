@@ -1,25 +1,25 @@
 using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using ComfyOrchestrator.Infrastructure.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Media;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Features.Templates;
-using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Comfy;
 using ComfyOrchestrator.Domain.Entities;
 using ComfyOrchestrator.Domain.Enums;
 using ComfyOrchestrator.Domain.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Infrastructure.Queue;
 
 public sealed class IngestPipeline(
     IComfyUiClient comfyClient,
     IMediaTool mediaTool,
-    IOptions<StorageOptions> storageOptions,
+    IBlobStorage blobStorage,
     IStudioEventBus eventBus,
     TimeProvider timeProvider,
     ILogger<IngestPipeline> logger)
@@ -59,15 +59,12 @@ public sealed class IngestPipeline(
         var outputFile = SelectOutputFile(history, descriptor, resolvedWorkflow)
             ?? throw new InvalidOperationException($"No matching output file found in history for prompt '{run.PromptId}'.");
 
-        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
-        var tmpDir = Path.Combine(mediaRoot, "tmp");
-        Directory.CreateDirectory(tmpDir);
-        var tmpPart = Path.Combine(tmpDir, $"{Guid.NewGuid():N}.part");
+        var tmpPart = blobStorage.CreateTempFilePath(".part");
+        string? tmpPoster = null;
 
         var clipId = Guid.CreateVersion7();
         var now = timeProvider.GetUtcNow();
-        var relClipDir = Path.Combine("clips", now.ToString("yyyy"), now.ToString("MM"), clipId.ToString("N")).Replace('\\', '/');
-        var absClipDir = Path.Combine(mediaRoot, relClipDir);
+        var relClipDir = BlobKeys.Combine("clips", now.ToString("yyyy"), now.ToString("MM"), clipId.ToString("N"));
 
         try
         {
@@ -101,24 +98,25 @@ public sealed class IngestPipeline(
             if (mediaType != MediaType.Audio && (probe.Width <= 0 || probe.Height <= 0))
                 throw new InvalidOperationException("Downloaded file has no valid visual stream.");
 
-            Directory.CreateDirectory(absClipDir);
-
-            // 3. Extract poster
-            var relPosterPath = $"{relClipDir}/poster.jpg";
-            var absPosterPath = Path.Combine(absClipDir, "poster.jpg");
+            // 3. Extract poster to temp file & upload
+            var relPosterPath = BlobKeys.Combine(relClipDir, "poster.jpg");
+            tmpPoster = blobStorage.CreateTempFilePath(".jpg");
             if (mediaType == MediaType.Image)
             {
-                await mediaTool.ExtractImageThumbAsync(tmpPart, absPosterPath, ct);
+                await mediaTool.ExtractImageThumbAsync(tmpPart, tmpPoster, ct);
             }
             else
             {
                 var midSec = probe.DurationMs > 0 ? probe.DurationMs / 2000.0 : 0.0;
-                await mediaTool.ExtractPosterAsync(tmpPart, midSec, absPosterPath, ct);
+                await mediaTool.ExtractPosterAsync(tmpPart, midSec, tmpPoster, ct);
             }
+            await blobStorage.PutFileAsync(relPosterPath, tmpPoster, "image/jpeg", ct);
 
-            // 4. Write sidecars
-            await File.WriteAllTextAsync(Path.Combine(absClipDir, "probe.json"), probe.RawJson, ct);
-            await File.WriteAllTextAsync(Path.Combine(absClipDir, "workflow.frozen.json"), run.ResolvedWorkflowJson, ct);
+            // 4. Write sidecars to blob storage
+            await using (var s = new MemoryStream(Encoding.UTF8.GetBytes(probe.RawJson)))
+                await blobStorage.PutAsync(BlobKeys.Combine(relClipDir, "probe.json"), s, "application/json; charset=utf-8", ct);
+            await using (var s = new MemoryStream(Encoding.UTF8.GetBytes(run.ResolvedWorkflowJson)))
+                await blobStorage.PutAsync(BlobKeys.Combine(relClipDir, "workflow.frozen.json"), s, "application/json; charset=utf-8", ct);
 
             var paramsObj = JsonNode.Parse(job.ParamsJson)?.AsObject();
             var promptText = paramsObj?["prompt"]?.GetValue<string>() ?? "";
@@ -148,14 +146,14 @@ public sealed class IngestPipeline(
                 probe.AudioChannels,
                 ingestedAt = now
             }, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(Path.Combine(absClipDir, "provenance.json"), provenance, ct);
+            await using (var s = new MemoryStream(Encoding.UTF8.GetBytes(provenance)))
+                await blobStorage.PutAsync(BlobKeys.Combine(relClipDir, "provenance.json"), s, "application/json; charset=utf-8", ct);
 
-            // 5. Move clip into place atomically
+            // 5. Upload clip into place
             var ext = Path.GetExtension(outputFile.Filename);
             if (string.IsNullOrEmpty(ext)) ext = defaultExt;
-            var relVideoPath = $"{relClipDir}/clip{ext}";
-            var absVideoPath = Path.Combine(absClipDir, $"clip{ext}");
-            File.Move(tmpPart, absVideoPath, overwrite: true);
+            var relVideoPath = BlobKeys.Combine(relClipDir, $"clip{ext}");
+            await blobStorage.PutFileAsync(relVideoPath, tmpPart, mimeType, ct);
 
             // 6. Commit OutputClip + Job.Completed in a single transaction
             var isSmokeTest = job.Label?.StartsWith("Smoke Test ·", StringComparison.Ordinal) == true;
@@ -245,15 +243,13 @@ public sealed class IngestPipeline(
         catch (Exception ex)
         {
             logger.LogError(ex, "Ingest failed for job {JobId} run {RunId}", job.Id, run.Id);
-            if (Directory.Exists(absClipDir))
-            {
-                try { Directory.Delete(absClipDir, recursive: true); } catch { /* ignore */ }
-            }
+            await blobStorage.DeletePrefixAsync(relClipDir + "/", CancellationToken.None);
             throw;
         }
         finally
         {
             try { if (File.Exists(tmpPart)) File.Delete(tmpPart); } catch { /* ignore */ }
+            if (tmpPoster is not null) { try { if (File.Exists(tmpPoster)) File.Delete(tmpPoster); } catch { /* ignore */ } }
         }
     }
 
@@ -277,14 +273,8 @@ public sealed class IngestPipeline(
         var outputFile = SelectOutputFile(history, descriptor, resolvedWorkflow)
             ?? throw new InvalidOperationException($"No matching output file found in history for upscale prompt '{run.PromptId}'.");
 
-        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
-        var tmpDir = Path.Combine(mediaRoot, "tmp");
-        Directory.CreateDirectory(tmpDir);
-        var tmpPart = Path.Combine(tmpDir, $"{Guid.NewGuid():N}.part");
-
-        var relUpscaledPath = $"upscaled/{targetClipId:N}.mp4";
-        var absUpscaledPath = Path.Combine(mediaRoot, relUpscaledPath);
-        Directory.CreateDirectory(Path.GetDirectoryName(absUpscaledPath)!);
+        var tmpPart = blobStorage.CreateTempFilePath(".part");
+        var relUpscaledPath = BlobKeys.Combine("upscaled", $"{targetClipId:N}.mp4");
 
         try
         {
@@ -302,7 +292,7 @@ public sealed class IngestPipeline(
             if (probe.Width <= 0 || probe.Height <= 0)
                 throw new InvalidOperationException("Upscaled file has no valid video stream.");
 
-            File.Move(tmpPart, absUpscaledPath, overwrite: true);
+            await blobStorage.PutFileAsync(relUpscaledPath, tmpPart, "video/mp4", ct);
 
             var now = timeProvider.GetUtcNow();
             targetClip.UpscaledFilePath = relUpscaledPath;

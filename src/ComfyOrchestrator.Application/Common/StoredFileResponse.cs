@@ -1,6 +1,7 @@
 namespace ComfyOrchestrator.Application.Common;
 
 public sealed record StoredFileResponse(
-    string AbsolutePath,
+    string StorageKey,
     string ContentType,
-    bool EnableRangeProcessing = false);
+    bool EnableRangeProcessing = false,
+    string? AbsolutePath = null);

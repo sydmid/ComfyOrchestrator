@@ -1,10 +1,9 @@
 using System.Globalization;
 using System.Text;
 using ComfyOrchestrator.Application.Abstractions.Media;
-using ComfyOrchestrator.Application.Options;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Application.Features.SequenceAssembly;
 
@@ -30,7 +29,6 @@ public sealed record SequenceAssemblyRequest(
 
 public sealed record SequenceAssemblyResult(
     string RelMp4Path,
-    string AbsMp4Path,
     double ActualDurationSec,
     int Width,
     int Height,
@@ -42,7 +40,7 @@ public sealed record SequenceAssemblyResult(
 /// </summary>
 public sealed class SequenceAssemblerService(
     IMediaTool mediaTool,
-    IOptions<StorageOptions> storageOptions,
+    IBlobStorage blobStorage,
     ILogger<SequenceAssemblerService> logger)
 {
     private static readonly string[] FontCandidates =
@@ -61,7 +59,6 @@ public sealed class SequenceAssemblerService(
         if (orderedSlots.Count == 0)
             throw new InvalidOperationException("Cannot assemble a sequence with zero shots.");
 
-        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
         var profile = request.OutputProfile;
         var fpsStr = profile.Fps.ToString("0.###", CultureInfo.InvariantCulture);
 
@@ -159,13 +156,8 @@ public sealed class SequenceAssemblerService(
             filterSb.Append(";[concatv]null[outv]");
         }
 
-        var relDir = request.OutputRelDir.Replace('\\', '/').Trim('/');
-        var absDir = Path.Combine(mediaRoot, relDir);
-        Directory.CreateDirectory(absDir);
-
-        var relOut = $"{relDir}/{request.OutputFileName}";
-        var absOut = Path.Combine(absDir, request.OutputFileName);
-        var tmpOut = Path.Combine(absDir, $"{Path.GetFileNameWithoutExtension(request.OutputFileName)}.{Guid.NewGuid():N}.tmp.mp4");
+        var relOut = BlobKeys.Combine(request.OutputRelDir, request.OutputFileName);
+        var tmpOut = blobStorage.CreateTempFilePath(".mp4");
 
         try
         {
@@ -184,10 +176,9 @@ public sealed class SequenceAssemblerService(
             if (probe.DurationMs <= 0)
                 throw new InvalidOperationException("Assembled sequence has zero duration.");
 
-            File.Move(tmpOut, absOut, overwrite: true);
+            await blobStorage.PutFileAsync(relOut, tmpOut, "video/mp4", ct);
             return new SequenceAssemblyResult(
                 RelMp4Path: relOut,
-                AbsMp4Path: absOut,
                 ActualDurationSec: Math.Round(probe.DurationMs / 1000.0, 3),
                 Width: probe.Width,
                 Height: probe.Height,

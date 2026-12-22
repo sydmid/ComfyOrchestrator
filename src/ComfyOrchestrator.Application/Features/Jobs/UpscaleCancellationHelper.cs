@@ -1,5 +1,6 @@
 using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
 
@@ -10,7 +11,7 @@ public static class UpscaleCancellationHelper
     public static async Task ResetCancelledUpscaleAsync(
         IStudioDbContext db,
         IStudioEventBus bus,
-        string mediaRoot,
+        IBlobStorage blobStorage,
         Guid clipId,
         CancellationToken ct)
     {
@@ -18,7 +19,7 @@ public static class UpscaleCancellationHelper
         if (clip is null) return;
 
         var hasValidUpscaled = !string.IsNullOrWhiteSpace(clip.UpscaledFilePath)
-            && File.Exists(Path.Combine(mediaRoot, clip.UpscaledFilePath));
+            && await blobStorage.ExistsAsync(BlobKeys.Normalize(clip.UpscaledFilePath), ct);
         clip.UpscaleStatus = hasValidUpscaled ? ClipUpscaleStatus.Ready : ClipUpscaleStatus.None;
         clip.UpscaleJobId = null;
         await db.SaveChangesAsync(ct);

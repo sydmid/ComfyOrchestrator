@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\ComfyOrchestrator.Application\ComfyOrchestrator.Application.csproj" />
+    <ProjectReference Include="..\..\src\ComfyOrchestrator.Domain\ComfyOrchestrator.Domain.csproj" />
+    <ProjectReference Include="..\..\src\ComfyOrchestrator.Infrastructure\ComfyOrchestrator.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" />
+    <PackageReference Include="Microsoft.Extensions.Logging.Abstractions" />
+    <PackageReference Include="Microsoft.Extensions.Options" />
+  </ItemGroup>
+</Project>

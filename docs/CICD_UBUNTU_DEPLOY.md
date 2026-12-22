@@ -139,3 +139,50 @@ Every deployment via `deploy-comfy.sh`:
 ```bash
 sudo journalctl -u comfy-orchestrator -n 100 --no-pager
 ```
+
+---
+
+## 6. Shared Data Infrastructure (PostgreSQL + SeaweedFS S3)
+
+To share the database and media blobs safely between the Ubuntu lab server (`192.168.1.21`) and local Windows dev builds (without sharing SQLite over SMB/NFS):
+
+1. **Bootstrap Compose stack on `192.168.1.21`:**
+   ```bash
+   cp infra/.env.example infra/.env
+   cp infra/seaweedfs/s3.json.template infra/seaweedfs/s3.json
+   # Edit infra/.env and infra/seaweedfs/s3.json with strong secrets
+   docker compose -f infra/docker-compose.infra.yml --env-file infra/.env up -d
+   ```
+2. **Optional LAN-scoped UFW rules:**
+   ```bash
+   sudo ufw allow from 192.168.1.0/24 to any port 5432 proto tcp comment 'ComfyOrchestrator Postgres LAN'
+   sudo ufw allow from 192.168.1.0/24 to any port 8333 proto tcp comment 'ComfyOrchestrator SeaweedFS S3 LAN'
+   ```
+3. **Run the idempotent migrator (`--dry-run` first, then live):**
+   ```bash
+   dotnet run --project tools/ComfyOrchestrator.Migrator -- \
+     --media-root /data/comfy-orchestrator/shared/data \
+     --postgres "Host=192.168.1.21;Port=5432;Database=comfy_orchestrator;Username=comfy;Password=<SECRET>" \
+     --s3-url "http://192.168.1.21:8333" \
+     --s3-bucket "comfy-orchestrator" \
+     --s3-access-key "<ACCESS_KEY>" \
+     --s3-secret-key "<SECRET_KEY>" \
+     --dry-run
+   ```
+4. **Update `/data/comfy-orchestrator/shared/app.env` on the lab server:**
+   - `Database__Provider=Postgres`
+   - `Database__ConnectionString=Host=127.0.0.1;Port=5432;Database=comfy_orchestrator;Username=comfy;Password=<SECRET>`
+   - `Storage__Provider=SeaweedS3`
+   - `Storage__LocalCacheRoot=/data/comfy-orchestrator/shared/data` *(keeps `logs/` and `tmp/` local)*
+   - `Storage__S3__ServiceURL=http://127.0.0.1:8333`
+   - `Storage__S3__Bucket=comfy-orchestrator`
+   - `Storage__S3__AccessKey=<ACCESS_KEY>`
+   - `Storage__S3__SecretKey=<SECRET_KEY>`
+   - `Storage__S3__ForcePathStyle=true`
+   - `Queue__WorkerEnabled=true`
+5. **Connect local Windows dev build to the lab server:**
+   - Copy `src/ComfyOrchestrator.Api/appsettings.LabDev.example.json` to `appsettings.Development.local.json` (or use `dotnet user-secrets`) with **`Queue:WorkerEnabled: false`** so your dev instance does not compete with the lab server's `GpuWorker`.
+6. **Nightly Postgres backup cron:**
+   ```bash
+   0 3 * * * /data/comfy-orchestrator/infra/backup-postgres.sh >> /var/log/comfy-pg-backup.log 2>&1
+   ```

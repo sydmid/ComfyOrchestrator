@@ -1,11 +1,10 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
-using ComfyOrchestrator.Application.Options;
 using ComfyOrchestrator.Domain.Catalogs;
 using ComfyOrchestrator.Domain.Entities;
-using Microsoft.Extensions.Options;
 
 namespace ComfyOrchestrator.Application.Features.Reels;
 
@@ -42,7 +41,7 @@ public sealed record CueSheetGenerationResult(
     string ElevenLabsPromptMarkdown);
 
 public sealed class ReelCueSheetGenerator(
-    IOptions<StorageOptions> storageOptions,
+    IBlobStorage blobStorage,
     ITaxonomyRegistry taxonomy)
 {
     private static readonly JsonSerializerOptions PrettyJson = new(JsonSerializerDefaults.Web)
@@ -123,16 +122,14 @@ public sealed class ReelCueSheetGenerator(
 
         var markdown = BuildElevenLabsMarkdown(cueSheet, sellingPoints);
 
-        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
-        var relDir = Path.Combine("reels", reel.Id.ToString("N")).Replace('\\', '/');
-        var absDir = Path.Combine(mediaRoot, relDir);
-        Directory.CreateDirectory(absDir);
+        var relDir = BlobKeys.Combine("reels", reel.Id.ToString("N"));
+        var relJson = BlobKeys.Combine(relDir, "cue_sheet.json");
+        var relMd = BlobKeys.Combine(relDir, "elevenlabs_prompt.md");
 
-        var relJson = $"{relDir}/cue_sheet.json";
-        var relMd = $"{relDir}/elevenlabs_prompt.md";
-
-        await File.WriteAllTextAsync(Path.Combine(absDir, "cue_sheet.json"), JsonSerializer.Serialize(cueSheet, PrettyJson), Encoding.UTF8, ct);
-        await File.WriteAllTextAsync(Path.Combine(absDir, "elevenlabs_prompt.md"), markdown, Encoding.UTF8, ct);
+        await using (var jsonStream = new MemoryStream(Encoding.UTF8.GetBytes(JsonSerializer.Serialize(cueSheet, PrettyJson))))
+            await blobStorage.PutAsync(relJson, jsonStream, "application/json; charset=utf-8", ct);
+        await using (var mdStream = new MemoryStream(Encoding.UTF8.GetBytes(markdown)))
+            await blobStorage.PutAsync(relMd, mdStream, "text/markdown; charset=utf-8", ct);
 
         return new CueSheetGenerationResult(relJson, relMd, cueSheet, markdown);
     }

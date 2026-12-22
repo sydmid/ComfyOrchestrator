@@ -1,4 +1,5 @@
 using ComfyOrchestrator.Api.Common;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Features.FilmSequences;
 
 namespace ComfyOrchestrator.Api.Features.FilmSequences;
@@ -33,9 +34,13 @@ public static class FilmSequenceEndpoints
         group.MapPost("/{id:guid}/assemble", async (Guid id, AssembleFilmSequenceRequest? req, FilmSequenceService svc, CancellationToken ct) =>
             (await svc.AssembleAsync(id, req, ct)).ToHttpResult());
 
-        group.MapGet("/{id:guid}/video", async (Guid id, FilmSequenceService svc, CancellationToken ct) =>
-            (await svc.GetVideoFileAsync(id, ct)).ToHttpResult(res =>
-                Results.File(res.File.AbsolutePath, res.File.ContentType, fileDownloadName: res.DownloadName, enableRangeProcessing: res.File.EnableRangeProcessing)));
+        group.MapGet("/{id:guid}/video", async (Guid id, FilmSequenceService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetVideoFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value.File.ToBlobResultAsync(http, blobStorage, fileDownloadName: res.Value.DownloadName, ct: ct)
+                : res.ToHttpResult();
+        });
 
         group.MapGet("/{id:guid}/export.otio", async (Guid id, string? uriMode, FilmSequenceService svc, CancellationToken ct) =>
             (await svc.ExportOtioAsync(id, uriMode, ct)).ToHttpResult(d =>

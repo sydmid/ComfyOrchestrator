@@ -31,6 +31,7 @@ public static class DependencyInjection
         services.TryAddSingleton(TimeProvider.System);
 
         services.Configure<ComfyUiOptions>(configuration.GetSection(ComfyUiOptions.SectionName));
+        services.Configure<DatabaseOptions>(configuration.GetSection(DatabaseOptions.SectionName));
         services.Configure<StorageOptions>(configuration.GetSection(StorageOptions.SectionName));
         services.Configure<MediaOptions>(configuration.GetSection(MediaOptions.SectionName));
         services.Configure<QueueOptions>(configuration.GetSection(QueueOptions.SectionName));
@@ -38,17 +39,53 @@ public static class DependencyInjection
         services.AddSingleton<SqlitePragmaInterceptor>();
         services.AddSingleton<ITaxonomyRegistry, TaxonomyRegistryService>();
         services.AddSingleton<StorageInitializer>();
-
-        services.AddDbContext<StudioDbContext>((sp, opts) =>
+        var storageProvider = configuration[$"{StorageOptions.SectionName}:Provider"] ?? "Local";
+        if (string.Equals(storageProvider, "SeaweedS3", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(storageProvider, "S3", StringComparison.OrdinalIgnoreCase))
         {
-            var storageOpts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
-            var dbDir = Path.Combine(Path.GetFullPath(storageOpts.MediaRoot), "db");
-            Directory.CreateDirectory(dbDir);
-            var dbPath = Path.Combine(dbDir, "studio.db");
-            opts.UseSqlite($"Data Source={dbPath}")
-                .AddInterceptors(sp.GetRequiredService<SqlitePragmaInterceptor>());
-        });
-        services.AddScoped<IStudioDbContext>(sp => sp.GetRequiredService<StudioDbContext>());
+            services.AddSingleton<IBlobStorage, SeaweedS3BlobStorage>();
+        }
+        else
+        {
+            services.AddSingleton<IBlobStorage, LocalBlobStorage>();
+        }
+
+        var dbProvider = configuration[$"{DatabaseOptions.SectionName}:Provider"] ?? "Sqlite";
+        if (string.Equals(dbProvider, "Postgres", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(dbProvider, "PostgreSQL", StringComparison.OrdinalIgnoreCase))
+        {
+            var connStr = configuration[$"{DatabaseOptions.SectionName}:ConnectionString"];
+            if (string.IsNullOrWhiteSpace(connStr))
+                throw new InvalidOperationException("Database:ConnectionString is required when Database:Provider is 'Postgres'.");
+
+            services.AddDbContext<PostgresStudioDbContext>(opts => opts.UseNpgsql(connStr));
+            services.AddScoped<StudioDbContext>(sp => sp.GetRequiredService<PostgresStudioDbContext>());
+            services.AddScoped<IStudioDbContext>(sp => sp.GetRequiredService<PostgresStudioDbContext>());
+        }
+        else
+        {
+            services.AddDbContext<StudioDbContext>((sp, opts) =>
+            {
+                var dbOpts = sp.GetRequiredService<IOptions<DatabaseOptions>>().Value;
+                string cs;
+                if (!string.IsNullOrWhiteSpace(dbOpts.ConnectionString))
+                {
+                    cs = dbOpts.ConnectionString;
+                }
+                else
+                {
+                    var storageOpts = sp.GetRequiredService<IOptions<StorageOptions>>().Value;
+                    var dbDir = Path.Combine(Path.GetFullPath(storageOpts.MediaRoot), "db");
+                    Directory.CreateDirectory(dbDir);
+                    var dbPath = Path.Combine(dbDir, "studio.db");
+                    cs = $"Data Source={dbPath}";
+                }
+
+                opts.UseSqlite(cs)
+                    .AddInterceptors(sp.GetRequiredService<SqlitePragmaInterceptor>());
+            });
+            services.AddScoped<IStudioDbContext>(sp => sp.GetRequiredService<StudioDbContext>());
+        }
 
         services.AddComfyClient();
         services.AddSingleton<IComfyGateway, ComfyGatewayAdapter>();
@@ -66,7 +103,11 @@ public static class DependencyInjection
         services.AddScoped<IngestPipeline>();
 
         services.AddHostedService<HeartbeatService>();
-        services.AddHostedService<GpuWorker>();
+        var workerEnabled = configuration.GetValue<bool?>($"{QueueOptions.SectionName}:WorkerEnabled") ?? true;
+        if (workerEnabled)
+        {
+            services.AddHostedService<GpuWorker>();
+        }
 
         return services;
     }

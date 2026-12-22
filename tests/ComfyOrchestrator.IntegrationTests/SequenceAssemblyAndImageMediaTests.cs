@@ -157,7 +157,9 @@ public sealed class SequenceAssemblyAndImageMediaTests : IAsyncLifetime
         result239.Height.ShouldBe(804);
         result239.ActualDurationSec.ShouldBeInRange(2.5, 2.9);
 
-        var probe239 = await mediaTool.ProbeAsync(result239.AbsMp4Path);
+        var blobStorage = scope.ServiceProvider.GetRequiredService<ComfyOrchestrator.Application.Abstractions.Storage.IBlobStorage>();
+        await using var lease239 = await blobStorage.MaterializeToTempFileAsync(result239.RelMp4Path);
+        var probe239 = await mediaTool.ProbeAsync(lease239.FilePath);
         probe239.Width.ShouldBe(1920);
         probe239.Height.ShouldBe(804);
         probe239.Fps.ShouldBeInRange(23.9, 24.1);

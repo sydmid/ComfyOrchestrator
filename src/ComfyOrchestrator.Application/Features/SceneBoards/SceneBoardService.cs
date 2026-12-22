@@ -6,6 +6,7 @@ using ComfyOrchestrator.Application.Abstractions.Events;
 using ComfyOrchestrator.Application.Abstractions.Media;
 using ComfyOrchestrator.Application.Abstractions.Persistence;
 using ComfyOrchestrator.Application.Abstractions.Queue;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Common;
 using ComfyOrchestrator.Application.Features.Assets;
@@ -24,7 +25,7 @@ public sealed partial class SceneBoardService(
     IQueueWakeupSignal wakeup,
     IStudioEventBus bus,
     IMediaTool mediaTool,
-    IOptions<StorageOptions> storageOptions,
+    IBlobStorage blobStorage,
     IOptions<QueueOptions> queueOpts,
     ITaxonomyRegistry taxonomy,
     TimeProvider timeProvider)
@@ -573,15 +574,12 @@ public sealed partial class SceneBoardService(
             validLookbookId = meta.LookbookSubjectId.Value;
         }
 
-        var mediaRoot = Path.GetFullPath(storageOptions.Value.MediaRoot);
-        var tmpDir = Path.Combine(mediaRoot, "tmp");
-        Directory.CreateDirectory(tmpDir);
-        var tmpPart = Path.Combine(tmpDir, $"{Guid.NewGuid():N}{defaultExt}.part");
+        var tmpPart = blobStorage.CreateTempFilePath($"{defaultExt}.part");
+        string? tmpPoster = null;
 
         var clipId = Guid.CreateVersion7();
         var now = timeProvider.GetUtcNow();
-        var relClipDir = Path.Combine("clips", now.ToString("yyyy"), now.ToString("MM"), clipId.ToString("N")).Replace('\\', '/');
-        var absClipDir = Path.Combine(mediaRoot, relClipDir);
+        var relClipDir = BlobKeys.Combine("clips", now.ToString("yyyy"), now.ToString("MM"), clipId.ToString("N"));
 
         try
         {
@@ -610,25 +608,24 @@ public sealed partial class SceneBoardService(
             if (probe.Width <= 0 || probe.Height <= 0)
                 return Result<ClipDto>.Validation("Uploaded file does not contain a valid image or video stream.");
 
-            Directory.CreateDirectory(absClipDir);
-            var relPosterPath = $"{relClipDir}/poster.jpg";
-            var absPosterPath = Path.Combine(absClipDir, "poster.jpg");
+            var relPosterPath = BlobKeys.Combine(relClipDir, "poster.jpg");
+            tmpPoster = blobStorage.CreateTempFilePath(".jpg");
             if (mediaType == MediaType.Image)
             {
-                await mediaTool.ExtractImageThumbAsync(tmpPart, absPosterPath, ct);
+                await mediaTool.ExtractImageThumbAsync(tmpPart, tmpPoster, ct);
             }
             else
             {
                 var midSec = probe.DurationMs > 0 ? probe.DurationMs / 2000.0 : 0.0;
-                await mediaTool.ExtractPosterAsync(tmpPart, midSec, absPosterPath, ct);
+                await mediaTool.ExtractPosterAsync(tmpPart, midSec, tmpPoster, ct);
             }
 
             var finalExt = string.IsNullOrEmpty(ext) ? defaultExt : ext;
-            var relStoragePath = $"{relClipDir}/clip{finalExt}";
-            var absStoragePath = Path.Combine(absClipDir, $"clip{finalExt}");
-            File.Move(tmpPart, absStoragePath, overwrite: true);
-
-            await File.WriteAllTextAsync(Path.Combine(absClipDir, "probe.json"), probe.RawJson, ct);
+            var relStoragePath = BlobKeys.Combine(relClipDir, $"clip{finalExt}");
+            await blobStorage.PutFileAsync(relStoragePath, tmpPart, mimeType, ct);
+            await blobStorage.PutFileAsync(relPosterPath, tmpPoster, "image/jpeg", ct);
+            await using (var probeStream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(probe.RawJson)))
+                await blobStorage.PutAsync(BlobKeys.Combine(relClipDir, "probe.json"), probeStream, "application/json; charset=utf-8", ct);
 
             // Ensure idempotent inactive system provenance template (__external-import)
             var sysTpl = await db.WorkflowTemplates
@@ -750,9 +747,13 @@ public sealed partial class SceneBoardService(
         }
         catch (Exception)
         {
-            if (File.Exists(tmpPart)) { try { File.Delete(tmpPart); } catch { /* ignore */ } }
-            if (Directory.Exists(absClipDir)) { try { Directory.Delete(absClipDir, recursive: true); } catch { /* ignore */ } }
+            await blobStorage.DeletePrefixAsync(relClipDir + "/", CancellationToken.None);
             throw;
+        }
+        finally
+        {
+            if (File.Exists(tmpPart)) { try { File.Delete(tmpPart); } catch { /* ignore */ } }
+            if (tmpPoster is not null && File.Exists(tmpPoster)) { try { File.Delete(tmpPoster); } catch { /* ignore */ } }
         }
     }
 

@@ -1,4 +1,5 @@
 using ComfyOrchestrator.Api.Common;
+using ComfyOrchestrator.Application.Abstractions.Storage;
 using ComfyOrchestrator.Application.Abstractions.Taxonomies;
 using ComfyOrchestrator.Application.Features.Assets;
 using ComfyOrchestrator.Domain.Entities;
@@ -87,13 +88,21 @@ public static class AssetEndpoints
         group.MapDelete("/{id:guid}", async (Guid id, AssetService svc, CancellationToken ct) =>
             (await svc.DeleteAsync(id, ct)).ToHttpResult());
 
-        group.MapGet("/{id:guid}/content", async (Guid id, AssetService svc, CancellationToken ct) =>
-            (await svc.GetContentFileAsync(id, ct)).ToHttpResult(f =>
-                Results.File(f.AbsolutePath, f.ContentType, enableRangeProcessing: f.EnableRangeProcessing)));
+        group.MapGet("/{id:guid}/content", async (Guid id, AssetService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetContentFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value!.ToBlobResultAsync(http, blobStorage, ct: ct)
+                : res.ToHttpResult();
+        });
 
-        group.MapGet("/{id:guid}/thumb", async (Guid id, AssetService svc, CancellationToken ct) =>
-            (await svc.GetThumbFileAsync(id, ct)).ToHttpResult(f =>
-                Results.File(f.AbsolutePath, f.ContentType)));
+        group.MapGet("/{id:guid}/thumb", async (Guid id, AssetService svc, IBlobStorage blobStorage, HttpContext http, CancellationToken ct) =>
+        {
+            var res = await svc.GetThumbFileAsync(id, ct);
+            return res.IsSuccess
+                ? await res.Value!.ToBlobResultAsync(http, blobStorage, ct: ct)
+                : res.ToHttpResult();
+        });
 
         group.MapPost("/from-clip", async (ExtractFrameRequest req, AssetService svc, CancellationToken ct) =>
             (await svc.CreateFromClipAsync(req, ct)).ToCreatedResult(a => $"/api/assets/{a.Id}"));
