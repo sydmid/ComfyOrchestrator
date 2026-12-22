@@ -27,7 +27,7 @@ description: Principal architecture and operations guide for ComfyOrchestrator (
 6. **Protect Remote Server & Local Hygiene:** Automated tests never touch `192.168.1.156`; they run against `MockComfy` (`src/ComfyOrchestrator.MockComfy`), Chromium-only Playwright (`channel: 'chrome'`), and must pass `scripts/check-clean.ps1`.
 
 ## Verified Test Baseline & Essential Commands
-- **Current Baseline:** `.NET` **`34/34` Unit** + **`35/35` Integration** (`69/69`), Angular **`20/20` Vitest** (`7` spec files), Playwright **`29/29` E2E** (`18` active spec files; `live-smoke.spec.ts` excluded).
+- **Current Baseline:** `.NET` **`34/34` Unit** + **`36/36` Integration** (`70/70`), Angular **`25/25` Vitest** (`8` spec files), Playwright **`30/30` E2E** (`19` active spec files; `live-smoke.spec.ts` excluded).
 
 | Task | Command |
 |---|---|
@@ -37,8 +37,8 @@ description: Principal architecture and operations guide for ComfyOrchestrator (
 | Production build & run (`:5080`) | `just run` |
 | Run all .NET tests (`34` Unit + `35` Integration) | `dotnet test ComfyOrchestrator.slnx --nologo` |
 | Add EF Core migration | `dotnet tool run dotnet-ef migrations add <Name> --project src/ComfyOrchestrator.Infrastructure --startup-project src/ComfyOrchestrator.Api --output-dir Persistence/Migrations` |
-| Angular lint, prod build & Vitest (`20` tests) | `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test -- --watch=false` |
-| Playwright E2E (`29` tests + cleanup) | `npm --prefix web run e2e && npm --prefix web run e2e:clean` |
+| Angular lint, prod build & Vitest (`25` tests) | `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test -- --watch=false` |
+| Playwright E2E (`30` tests + cleanup) | `npm --prefix web run e2e && npm --prefix web run e2e:clean` |
 | Repo cleanliness check | `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` |
 | Configure dual-push / Ubuntu bundle | `powershell -ExecutionPolicy Bypass -File cicd/setup-dual-remote.ps1` / `.\build-and-export-ubuntu.ps1` |
 

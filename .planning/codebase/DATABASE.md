@@ -134,8 +134,9 @@ ConnectionEvents (ComfyUI server heartbeat log)
 | `AudioChannels` | `int?` | Nullable | |
 | `ProbeJson` | `string?` | Nullable | |
 | `ThumbPath` | `string?` | Nullable | |
-| `Origin` | `AssetOrigin` (string) | Required | `Upload \| ExtractedFromClip \| Generated` |
-| `DerivedFromClipId` | `Guid?` | FK → `OutputClips.Id` (`SetNull`) | Frame extraction provenance |
+| `Origin` | `AssetOrigin` (string) | Required | `Upload \| ExtractedFromClip \| ExtractedFromAsset \| Generated` |
+| `DerivedFromClipId` | `Guid?` | FK → `OutputClips.Id` (`SetNull`) | Clip frame extraction provenance |
+| `DerivedFromAssetId` | `Guid?` | FK → `Assets.Id` (`SetNull`) | Library video frame capture provenance |
 | `DerivedAtMs` | `int?` | Nullable | |
 | `Label` | `string?` | Nullable | |
 | `CreatedAt` | `DateTimeOffset` | IX(`MediaType`, `CreatedAt`) | |
@@ -458,6 +459,7 @@ Location: `src/ComfyOrchestrator.Infrastructure/Persistence/Migrations/`
 10. `20261218102127_AddDynamicTaxonomies` — `TaxonomyItems` with UQ(`GroupKey`, `Code`) and IX(`Domain`, `GroupKey`, `SortOrder`)
 11. `20261218103301_AddReelRecipes` — `ReelRecipes` with UQ(`Slug`)
 12. `20261218184514_AddMultiLookbookBindings` — Nullable `LookbookSubjectIdsJson` on `Jobs` and `OutputClips`
+13. `20261222131610_AddAssetDerivedFromAsset` — Nullable self-referencing `DerivedFromAssetId` on `Assets` + `AssetOrigin.ExtractedFromAsset`
 
 Add new migrations via:
 ```powershell
