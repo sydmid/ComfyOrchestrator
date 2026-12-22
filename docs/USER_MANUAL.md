@@ -22,6 +22,7 @@
    - [3.7 Reels Storyboard & Cue Sheets (`/reels` & `/reels/:id`)](#37-reels-storyboard--cue-sheets-reels--reelsid)
    - [3.8 Scene Boards, Beat Sheets & Dailies Triage (`/scene-boards` & `/scene-boards/:id`)](#38-scene-boards-beat-sheets--dailies-triage-scene-boards--scene-boardsid)
    - [3.9 Film Sequences & Rough-Cut Workstation (`/sequences` & `/sequences/:id`)](#39-film-sequences--rough-cut-workstation-sequences--sequencesid)
+   - [3.10 Universal Node-Based Pipeline Editor (`/node-editor`)](#310-universal-node-based-pipeline-editor-node-editor)
 4. [Reference: 12 Shot Archetypes & 5 Reel Recipes](#4-reference-12-shot-archetypes--5-reel-recipes)
 5. [Reference: Bulk CSV Import Format](#5-reference-bulk-csv-import-format)
 6. [Troubleshooting & Operational Tips](#6-troubleshooting--operational-tips)
@@ -35,7 +36,7 @@ The persistent top navigation shell appears on every page:
 
 - **Brand & Mode Badge:** `◆ ComfyOrchestrator` plus the connected server mode badge (e.g., `CoLocated` or `Mock`).
 - **Workspace Switcher & Pinned Navigation:**
-  - **Studio** (`Compose`, `Library`, `Templates`, `Taxonomies`)
+  - **Studio** (`Compose`, `Library`, `Pipelines`, `Templates`, `Taxonomies`)
   - **Reel Factory** (`Material Kits`, `Reels`)
   - **Film Studio** (`Scene Boards`, `Sequences`)
   - **Pinned 1-Click Links:** **Gallery** (`/gallery`) and **Queue** (`/queue`) stay accessible across every workspace. On viewports `≤ 960px`, click `☰` to expand navigation.
@@ -117,9 +118,11 @@ Manage declarative ComfyUI workflow templates with live server verification:
 - **Import, Dry-Run & Visual Builder:** Drag-and-drop `.json` files, inspect **Dry-Run Diff** parameter writes, toggle **Activate / Deactivate**, and jump straight to `/compose` via **Use in Compose →**.
 
 ### 3.2 Asset Library (`/library`)
-Central store for reusable input images, motion-reference videos, and extracted frames:
+Central store for reusable input images, motion-reference videos, audio references, and extracted frames:
 - Filter by **All Types** / **Images** / **Videos** / **Audio** and search by filename (`250ms` debounced).
 - Multi-file upload or drag-and-drop with automatic SHA-256 deduplication and confirmation-gated deletion.
+- **Source Monitor (`media-chrome`) & FFmpeg Frame Capture:** Click any video/image tile to inspect it in the preview modal. Step video frame-by-frame with `,` / `.` and click **Capture Frame to Library** (`POST /api/assets/{id}/capture-frame`) to save a lossless frame with full provenance (`DerivedFromAssetId` / `DerivedAtMs`).
+- **Schema-Driven Template Handoff:** Click **Use in Template** to pick any active template accepting that media type and jump straight to `/compose` pre-bound to the asset, or click **Open in Node Editor** to launch a pre-wired revision pipeline at `/node-editor?sourceAssetId=<id>`.
 
 ### 3.3 Batch & Job Composer (`/compose`)
 - **Persistent Draft State:** Prompt lines, selected template, presets, seed modes, and bound asset slots persist across tab switches.
@@ -207,6 +210,35 @@ An NLE-inspired rough-cut and animatic assembly workspace:
 | `←` / `→` | Select previous / next shot on timeline |
 | `Ctrl/Cmd` + `S` | Save timeline |
 | `Esc` | Close open drawer or picker |
+
+### 3.10 Universal Node-Based Pipeline Editor (`/node-editor`)
+Multi-step DAG pipeline studio built on `@foblex/flow` that works seamlessly across **Generic / Library revisions**, **Film Studio**, and **Reel Factory** with strict domain isolation:
+- **Entry Points:**
+  - **Studio → Pipelines (`/node-editor`):** Blank canvas, saved graphs, or built-in starter templates.
+  - **Library & Gallery:** **Open in Node Editor** (on tiles, `LibraryPreviewModal`, post-capture banner, and Gallery `ClipTheatre`) pre-wires a revision graph bound to the selected asset or clip.
+  - **Film Studio (`?scope=film`):** **Open Pipeline** from `/scene-boards/:id` or `/sequences/:id` exposes only Film context/sink nodes (`Lookbook`, `Scene Board`, `Scene Take`, `Sequence Clip`) with zero Reel Factory leakage.
+  - **Reel Factory (`?scope=reels`):** **Open Pipeline** from `/material-kits/:id` or `/reels/:id` exposes only Reel context/sink nodes (`Material Kit`, `Reel Slot`) with zero Film Studio leakage.
+- **Execution, Smart Caching & Recovery:**
+  - Runs sequentially on the depth-1 GPU queue (`1` GPU job at a time); FFmpeg nodes (`Frame Capture`, `Trim`, silent `-an` `Assemble`) run on an isolated CPU semaphore.
+  - Deterministic input-hash caching shows a **`Cached`** badge and skips re-rendering unchanged upstream nodes on subsequent runs.
+  - Use **Run All**, **Run From Selected**, **Run Up To Selected**, **Cancel**, and **Fix & Resume From Here** on any failed node (downstream dependents are safely marked `Blocked`).
+  - Intermediate clips are archived with tag `pipeline-intermediate` so `/gallery` stays uncluttered while final sink outputs land in `Inbox`, Scene Boards, Sequences, or Reel slots.
+- **Inline Previews & Full-Res Inspection:** Completed/cached nodes show static matte thumbnails (no `<video>` elements on the canvas). Click **Inspect** on a node or in the Right Inspector to open the full-resolution `LibraryPreviewModal` or `ClipTheatre`.
+- **Ergonomics & Import/Export:** Toolbar includes **Undo / Redo** (50-entry cap), **Auto-Layout** (left-to-right Dagre), **Fit**, **Map** (toggleable minimap), **Snap** (16px grid), **Export** (`.json`), and **Import** (file drop or JSON paste).
+
+#### Node Editor Keyboard Shortcuts
+*(Ignored when typing in inputs/textareas/selects, focused on buttons/links, or while modals are open.)*
+| Key | Action |
+|---|---|
+| `Tab` / `Space` *(on canvas)* or `Shift`+`A` | Open searchable **Quick-Add** palette |
+| Drag wire → empty canvas | Open socket-filtered **Quick-Add** & auto-wire compatible input |
+| `Ctrl/Cmd` + `D` | Duplicate selected node(s) (copies internal edges) |
+| `M` | Bypass / Mute selected intermediate node(s) (blocked on `source.*` / `sink.*`) |
+| `Del` / `Backspace` | Delete selected node(s) or edge |
+| `Ctrl/Cmd` + `Z` / `Ctrl/Cmd` + `Shift` + `Z` (`Ctrl`+`Y`) | Undo / Redo |
+| `Ctrl/Cmd` + `Enter` | Run entire pipeline (`Full`) |
+| `Shift` + `Enter` | Run from selected node (`FromNode`) |
+| `Esc` | Close Quick-Add or clear selection |
 
 ---
 

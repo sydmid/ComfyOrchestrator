@@ -51,8 +51,25 @@
 - [x] **E4** `PATCH /api/clips/batch`, sticky `<app-scene-bulk-toolbar>` (`Shift+Click`), Screening Room shuttle/frame-step/version strip + 2-up lockstep `<app-clip-ab-compare>`, and smart `<app-scene-cut-sequence-drawer>`
 - [x] **E5** `/sequences` Resolve-style `<app-sequence-program-monitor>` (instant client-side mixed Still+Video Rough Cut + Assembled MP4 toggle), CDK `<app-sequence-magnetic-timeline>`, `<app-sequence-clip-inspector>` (alternate take swap + `TrimOut` clamping), Storyboard Grid toggle & NLE hotkeys
 
+### Infrastructure Storage Upgrade (PostgreSQL + SeaweedFS S3)
+- [x] **DB & Blob Providers** Added `PostgresStudioDbContext` (`InitialPostgres` migration), SeaweedFS S3 storage provider, migrator, and homelab deployment guide (`33a7e45`, `e5338f0`)
+
+### `/library` Source Monitor, Frame Capture & Direct Template Handoff (`L1` → `L4`, `26ea906`)
+- [x] **L1** `AssetOrigin.ExtractedFromAsset`, `DerivedFromAssetId` / `DerivedAtMs` (`AddAssetDerivedFromAsset` migration), server-side FFmpeg `POST /api/assets/{id}/capture-frame`
+- [x] **L2** `media-chrome` Source Monitor modal (`library-preview-modal.component.ts`) with `,`/`.` frame stepping and 1-click **Capture Frame to Library**
+- [x] **L3** Schema-driven `Use in Template` picker (`template-binding.utils.ts`, `template-picker-modal.component.ts`) and `/compose` handoff
+- [x] **L4** Unit tests (`template-binding.utils.spec.ts`), integration tests, and `web/e2e/library-preview-capture.spec.ts`
+
+### Universal Node-Based Pipeline Editor (`N1` → `N5`)
+- [x] **N1** Canonical `GraphJson` v1 DTOs, `PipelineGraph`/`PipelineRun`/`PipelineNodeRun` entities, dual migrations (`AddPipelineGraphs` SQLite + `AddPipelineGraphsPostgres` Postgres), `PipelineDagValidator`, deterministic `PipelineHashCalculator`, sequential depth-1 `PipelineOrchestrator`/`PipelineWorker`, `FfmpegMediaTool.TrimVideoAsync`, 14 REST routes + SignalR `PipelineRunChanged`/`PipelineNodeChanged`, `ContractBaselineTests` & `ArchitectureBoundaryTests` (`15` endpoint files)
+  - *Maintainer note (EF Core 10 dual-context quirk):* `PostgresStudioDbContext` inherits `StudioDbContext` and sorts alphabetically before it, so generating native SQLite (`TEXT`) migrations via `--context StudioDbContext` requires ensuring `PostgresStudioDbContextFactory` does not intercept design-time discovery.
+- [x] **N2** Installed `@foblex/flow@19.5.0` + `@foblex/flow-dagre-layout@19.5.0`, lockstep TS models/API/SignalR, lazy-loaded `/node-editor` & `/node-editor/:id`, dynamic `template.run` sockets (excluding `__external-import`), template drift detection, Context Inspector & unit tests
+- [x] **N3** Live `Full`/`FromNode`/`ToNode`/`Cancel`/`Resume From Here` execution, SignalR progress & `Cached` badges, static matte `<img>` previews (zero `<video>` tags), full-res `LibraryPreviewModal`/`ClipTheatre` inspection, Library & Gallery `Open in Node Editor` entry points, and `web/e2e/node-editor-library.spec.ts`
+- [x] **N4** Film Studio & Reel Factory adapters (`film-pipeline.adapter.ts`, `reel-pipeline.adapter.ts`), backend domain context/sink verification, real Inspector entity pickers, `?scope=film|reels` URL/workspace preservation, scoped entry buttons (`sb-open-pipeline-btn`, `seq-open-pipeline-btn`, `mk-open-pipeline-btn`, `reel-open-pipeline-btn`), and `web/e2e/node-editor-domains.spec.ts`
+- [x] **N5** Dagre `LR` Auto-Layout, `<f-minimap>` toggle, 16px grid snap, 50-entry Undo/Redo, multi-select, `Ctrl+D` duplicate, `M` bypass guard, `Del` delete, Quick-Add (`Tab`/`Space`/`Shift+A` + drag-wire-to-empty-canvas), JSON Export/Import modal, `node-card` CSS `< 4.00 kB`, WCAG AA `.btn.primary` (`#6746e8`) & `aria-label` fixes, `@axe-core/playwright` (`0` critical / `0` serious), and `web/e2e/node-editor-ergonomics.spec.ts`
+
 ## Verified Baseline
-- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → **34/34** UnitTests + **35/35** IntegrationTests passing (`69/69` total)
-- **Angular:** `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test -- --watch=false` → clean (**20/20** Vitest unit tests across 7 spec files)
-- **Playwright E2E:** `npm --prefix web run e2e && npm --prefix web run e2e:clean` → **29/29** tests passing (across 18 active spec files)
+- **`.NET` Tests:** `dotnet test ComfyOrchestrator.slnx --nologo` → **53/53** UnitTests (`11` classes) + **41/41** IntegrationTests (`16` classes) passing (`94/94` total)
+- **Angular:** `npm --prefix web run lint && npm --prefix web run build && npm --prefix web run test -- --watch=false` → clean (**42/42** Vitest unit tests across `12` spec files; `0` style warnings on `node-editor` components)
+- **Playwright E2E:** `npm --prefix web run e2e && npm --prefix web run e2e:clean` → **34/34** tests passing (across `22` active spec files, incl. `@axe-core/playwright` 0 critical/serious on `/node-editor`)
 - **Repo Hygiene:** `powershell -ExecutionPolicy Bypass -File scripts/check-clean.ps1` → PASSED
