@@ -138,6 +138,13 @@ const DEFAULT_PROFILES: FilmSequenceProfile[] = [
               @if (isDirty()) {
                 <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
               }
+              <a
+                class="btn sm"
+                data-testid="seq-open-pipeline-btn"
+                [routerLink]="['/node-editor']"
+                [queryParams]="{ scope: 'film', sceneBoardId: seq.sceneBoardId || undefined, sequenceId: seq.id }">
+                ◆ Open Pipeline
+              </a>
               <button type="button" class="btn sm" data-testid="seq-settings-toggle" (click)="showSettings.set(!showSettings())">
                 {{ showSettings() ? 'Hide Settings' : 'Settings' }}
               </button>

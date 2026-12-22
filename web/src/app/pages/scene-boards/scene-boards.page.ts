@@ -123,6 +123,13 @@ const IN_FLIGHT_STATES = new Set(['Pending', 'PreparingAssets', 'Submitted', 'Ru
             </div>
 
             <div class="board-head-actions">
+              <a
+                class="btn sm"
+                data-testid="sb-open-pipeline-btn"
+                [routerLink]="['/node-editor']"
+                [queryParams]="{ scope: 'film', sceneBoardId: board.id }">
+                ◆ Open Pipeline
+              </a>
               <button
                 type="button"
                 class="btn sm"

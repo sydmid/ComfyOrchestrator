@@ -92,6 +92,13 @@ import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
               @if (isDirty()) {
                 <span class="badge warn" data-testid="dirty-badge">Unsaved changes</span>
               }
+              <a
+                class="btn sm"
+                data-testid="reel-open-pipeline-btn"
+                [routerLink]="['/node-editor']"
+                [queryParams]="{ scope: 'reels', materialKitId: reel.materialKitId, reelId: reel.id }">
+                ◆ Open Pipeline
+              </a>
               <button type="button" class="btn sm" data-testid="reel-settings-toggle" (click)="showSettings.set(!showSettings())">
                 {{ showSettings() ? 'Hide Settings' : 'Settings' }}
               </button>

@@ -1,7 +1,7 @@
 import { DecimalPipe } from '@angular/common';
 import { ChangeDetectionStrategy, Component, HostListener, OnInit, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { Router } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 import {
   MaterialCategory,
   MaterialKit,
@@ -16,7 +16,7 @@ import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
 @Component({
   selector: 'app-material-kits-page',
   standalone: true,
-  imports: [FormsModule, DecimalPipe],
+  imports: [FormsModule, DecimalPipe, RouterLink],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="kits-page">
@@ -188,6 +188,13 @@ import { TaxonomyStoreService } from '../../core/taxonomy-store.service';
                     (click)="queueMissing(kit)">
                     Queue Missing Shots
                   </button>
+                  <a
+                    class="btn sm"
+                    [attr.data-testid]="'mk-open-pipeline-btn'"
+                    [routerLink]="['/node-editor']"
+                    [queryParams]="{ scope: 'reels', materialKitId: kit.id }">
+                    ◆ Open Pipeline
+                  </a>
                   <button
                     type="button"
                     class="btn sm primary"
